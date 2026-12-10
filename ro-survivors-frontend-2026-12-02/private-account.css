@@ -55,3 +55,28 @@ html:not(.private-logged-in) [data-sp-pane="guest"] {
 
 
 
+
+/* Mochi Gacha Shop */
+#festival-play,
+#festival-inc,
+#festival [data-fe="inc"],
+#festival #fe-inc,
+#festival .fe-frags,
+#festival #fe-bar .fe-sep {
+    display: none !important;
+}
+
+#festival .fe-head > b,
+#festival .fe-head > small {
+    font-size: 0 !important;
+}
+
+#festival .fe-head > b::after {
+    content: "Mochi 轉蛋商店";
+    font-size: 20px;
+}
+
+#festival .fe-head > small::after {
+    content: "常駐轉蛋";
+    font-size: 12px;
+}
