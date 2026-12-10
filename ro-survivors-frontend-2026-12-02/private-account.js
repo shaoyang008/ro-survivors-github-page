@@ -168,6 +168,135 @@ function ownsTab() {
     return id && raw.getItem(leaseKey()) === tab;
 }
 
+
+function exportRecoverySave(save) {
+    const blob = new Blob(
+        [JSON.stringify(save, null, 2)],
+        {type: "application/json"}
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download =
+        "mochi-" + id + "-recovery-" + Date.now() + ".json";
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function chooseRemoteSave(recovery, remoteRevision) {
+    return new Promise(resolve => {
+        const panel = document.createElement("div");
+
+        panel.style.cssText =
+            "background:#302725;color:white;" +
+            "padding:14px;border:1px solid #bc8866;" +
+            "border-radius:8px;margin-top:12px;" +
+            "display:flex;flex-direction:column;gap:8px;";
+
+        const title = document.createElement("strong");
+        title.textContent = "存檔版本衝突";
+        panel.appendChild(title);
+
+        const detail = document.createElement("div");
+        detail.textContent =
+            "本機版本：" + recovery.revision +
+            " / 伺服器版本：" + remoteRevision;
+        panel.appendChild(detail);
+
+        const description = document.createElement("div");
+        description.textContent =
+            "伺服器已有較新的存檔。" +
+            "你可以匯出本機進度，或放棄尚未同步的進度，" +
+            "使用伺服器存檔繼續遊戲。";
+        panel.appendChild(description);
+
+        function button(text, callback) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = text;
+            b.style.cssText =
+                "padding:8px;cursor:pointer;" +
+                "border-radius:5px;pointer-events:auto;";
+            b.addEventListener("click", callback);
+            panel.appendChild(b);
+        }
+
+        button("匯出本機存檔", () => {
+            exportRecoverySave(recovery.save);
+        });
+
+        button("使用伺服器存檔", () => {
+            if (!confirm(
+                "確定放棄尚未同步的本機進度？" +
+                "伺服器存檔不會受到影響。"
+            )) return;
+
+            panel.remove();
+            resolve(true);
+        });
+
+        button("取消", () => {
+            panel.remove();
+            resolve(false);
+        });
+
+        document.getElementById(
+            "private-login-form"
+        ).appendChild(panel);
+    });
+}
+
+function preserveConflictSave() {
+    if (!id || !ownsTab()) return;
+
+    try {
+        raw.setItem(journalKey(), JSON.stringify({
+            revision,
+            save: snapshot()
+        }));
+    } catch (error) {
+        console.error("Recovery journal failed", error);
+    }
+}
+
+function reloadForRecovery() {
+    clearTimeout(timer);
+
+    if (blocked && ownsTab())
+        preserveConflictSave();
+
+    session.setItem(ACTIVE, id);
+    location.reload();
+}
+
+function showRecoveryButton() {
+    if (!document.getElementById("private-sync-status"))
+        return;
+
+    if (document.getElementById("private-recovery-button"))
+        return;
+
+    const b = document.createElement("button");
+    b.id = "private-recovery-button";
+    b.type = "button";
+    b.textContent = "重新同步存檔";
+
+    b.style.cssText =
+        "position:fixed;bottom:38px;right:8px;" +
+        "z-index:10001;background:#a74636;color:white;" +
+        "padding:8px 14px;border:1px solid #dfaa88;" +
+        "border-radius:5px;cursor:pointer;";
+
+    b.addEventListener("click", reloadForRecovery);
+    document.body.appendChild(b);
+}
+
+
 function persistPending() {
     if (!ownsTab() || blocked) return;
 
@@ -185,7 +314,12 @@ function persistPending() {
 }
 
 function changed() {
-    if (!id || blocked || !ownsTab()) return;
+    if (!id || !ownsTab()) return;
+
+    if (blocked) {
+        preserveConflictSave();
+        return;
+    }
 
     try {
         persistPending();
@@ -233,7 +367,10 @@ async function flush() {
 
             if (error.status === 409) {
                 blocked = true;
-                status(pt("conflict"), true);
+                clearTimeout(timer);
+                preserveConflictSave();
+                status("存檔版本衝突，請停止遊玩並重新同步", true);
+                showRecoveryButton();
             } else {
                 status(pt("saveFailed"), true);
             }
@@ -397,9 +534,18 @@ async function login(playerId, migrateGuest) {
         } else if (recovery.revision === revision) {
             selected = recovery.save;
         } else {
-            throw new Error(
-                "本機與伺服器存檔版本衝突，請勿覆蓋"
+            const accepted = await chooseRemoteSave(
+                recovery, revision
             );
+
+            if (!accepted)
+                throw new Error("已取消登入，本機存檔仍保留");
+
+            if (raw.getItem(journalKey()) !== localPending)
+                throw new Error("本機存檔已變動，請重新登入");
+
+            raw.removeItem(journalKey());
+            selected = remote;
         }
     } else if (record.save === null && migrateGuest) {
         selected = guestSave();
@@ -416,13 +562,15 @@ async function login(playerId, migrateGuest) {
         : signature(remote);
 
     raw.setItem(leaseKey(), tab);
-    session.setItem(ACTIVE, id);
-
-    installStorage();
-
     blocked = false;
     persistPending();
     await flush();
+
+    if (blocked)
+        throw new Error("存檔版本已變動，請再次登入");
+
+    session.setItem(ACTIVE, id);
+    installStorage();
 }
 
 function installStatus() {
@@ -440,7 +588,11 @@ function installStatus() {
 
 async function logout() {
     if (blocked || !ownsTab()) {
-        alert("目前存檔未同步，請先處理版本衝突。");
+        if (confirm(
+            "目前存檔未同步，是否重新登入處理版本衝突？"
+        )) {
+            reloadForRecovery();
+        }
         return;
     }
 
@@ -542,6 +694,7 @@ async function startGame() {
         if (event.key === leaseKey() && !ownsTab()) {
             blocked = true;
             status(pt("otherTab"), true);
+            showRecoveryButton();
         }
     });
 }
