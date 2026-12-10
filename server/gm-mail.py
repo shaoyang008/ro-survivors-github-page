@@ -68,87 +68,64 @@ if not 0 <= args.kafra <= MAX_COUNT:
 if args.kafra:
     attach["kafra"] = args.kafra
 
-url = (
-    "http://127.0.0.1:8788/api/private/save/"
-    + quote(args.player, safe="")
-)
 
-def request(method="GET", data=None):
-    req = urllib.request.Request(
-        url,
-        data=(
-            json.dumps(data).encode()
-            if data is not None else None
-        ),
-        method=method,
-        headers={"Content-Type": "application/json"}
-    )
+# Sending uses the local filesystem, not a browser-accessible admin route.
+import os
+import tempfile
+from pathlib import Path
 
-    with urllib.request.urlopen(
-        req, timeout=10
-    ) as response:
-        return json.load(response)
-
-record = request()
-save = record["save"]
-
-key = "ro-survivors.account.v1"
-stash = save["data"][key]
-
-serialized = isinstance(stash, str)
-
-if serialized:
-    stash = json.loads(stash)
-
-mailbox = stash.setdefault("mochiMail", [])
-
-mail_id = max(
-    int(time.time() * 1000),
-    max((m["id"] for m in mailbox), default=0) + 1
-)
+base = 'http://127.0.0.1:8788/api/private/'
+player = quote(args.player, safe='')
+# Validate account existence even in preview mode.
+with urllib.request.urlopen(base + 'save/' + player, timeout=10) as response:
+    json.load(response)
 
 now = datetime.now(timezone.utc).isoformat()
-
 def localized(text):
-    return {
-        "zh": text,
-        "en": text,
-        "es": text
-    }
+    return {'zh': text, 'en': text, 'es': text}
 
 mail = {
-    "id": mail_id,
-    "kind": "gift" if attach else "notice",
-    "at": now,
-    "title": localized(args.title),
-    "body": localized(args.body),
-    "read": False,
-    "claimed": False
+    'id': int(time.time() * 1000),
+    'kind': 'gift' if attach else 'notice',
+    'at': now,
+    'title': localized(args.title),
+    'body': localized(args.body),
+    'read': False,
+    'claimed': False
 }
-
 if attach:
-    mail["attach"] = attach
+    mail['attach'] = attach
 
-print("Recipient:", args.player)
-print(json.dumps(mail, ensure_ascii=False, indent=2))
-
+print('Recipient:', args.player)
 if not args.apply:
-    print("\nPreview only. Use --apply to send.")
+    print(json.dumps(mail, ensure_ascii=False, indent=2))
+    print('Preview only. Use --apply to send.')
     raise SystemExit(0)
 
-mailbox.insert(0, mail)
-
-save["data"][key] = (
-    json.dumps(stash, ensure_ascii=False)
-    if serialized else stash
-)
-
-save["exportedAt"] = now
-
-result = request("PUT", {
-    "revision": record["revision"],
-    "save": save
-})
-
-print("\nMail sent:", mail_id)
-print("Revision:", result["revision"])
+# Initialize / migrate the mailbox before choosing a new ID.
+with urllib.request.urlopen(base + 'mail/' + player, timeout=10) as response:
+    json.load(response)
+folder = Path('/opt/ro-survivors-data/mailboxes') / args.player
+existing = [int(p.stem) for p in folder.glob('*.json') if p.stem.isdigit()]
+mail['id'] = max(mail['id'], max(existing, default=0) + 1)
+# Publish a complete file atomically, without replacing any existing message.
+while True:
+    if mail['id'] > MAX_COUNT:
+        raise SystemExit('Mail ID exceeds safe integer range')
+    fd, name = tempfile.mkstemp(dir=folder, prefix='.send-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as out:
+            json.dump(mail, out, ensure_ascii=False, indent=2)
+            out.flush()
+            os.fsync(out.fileno())
+        try:
+            os.link(name, folder / (str(mail['id']) + '.json'))
+        except FileExistsError:
+            mail['id'] += 1
+            continue
+        break
+    finally:
+        os.unlink(name)
+print(json.dumps(mail, ensure_ascii=False, indent=2))
+print('Mail sent:', mail['id'])
+print('Player save revision unchanged by mail delivery')

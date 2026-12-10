@@ -645,6 +645,13 @@ async function startGame() {
 
     document.documentElement.classList.add("private-logged-in");
 
+    globalThis.mochiMailSync = {
+        canWrite: () => !!id && !blocked && ownsTab(),
+        flush: async () => {
+            if (pending) await pending;
+            return await flush();
+        }
+    };
     await import("./build/main-B5fPZH1M.js");
 
     installPrivateProfile();

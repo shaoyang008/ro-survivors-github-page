@@ -72,6 +72,94 @@ function atomicWrite(file, data) {
     fs.renameSync(temp, file);
 }
 
+
+// Mochi mailbox: one independently written JSON file per message.
+const MAIL_DIR = path.join(DATA_DIR, 'mailboxes');
+const ACCOUNT_KEY = 'ro-survivors.account.v1';
+const failMail = (status, message) => { throw Object.assign(new Error(message), {status}); };
+const mailIdOK = id => Number.isSafeInteger(id) && id > 0;
+function mailAccount(save) {
+    const a = save?.data?.[ACCOUNT_KEY];
+    return typeof a === 'string' ? JSON.parse(a) : a;
+}
+function mailReceipts(save) {
+    const ids = mailAccount(save)?.mochiMailReceipts ?? [];
+    if (!Array.isArray(ids) || !ids.every(mailIdOK) || new Set(ids).size !== ids.length)
+        failMail(400, 'Invalid mail receipts');
+    return new Set(ids);
+}
+function mailDir(id) {
+    const dir = path.join(MAIL_DIR, id);
+    fs.mkdirSync(dir, {recursive: true, mode: 0o700});
+    return dir;
+}
+function mailFile(dir, id) { return path.join(dir, `${id}.json`); }
+function readMail(dir, id) {
+    const file = mailFile(dir, id);
+    if (!fs.existsSync(file)) return null;
+    const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (m.id !== id) failMail(500, 'Invalid mailbox file');
+    return m;
+}
+function migrateMail(record) {
+    const dir = mailDir(record.id);
+    const marker = path.join(dir, '.migrated');
+    if (fs.existsSync(marker)) return dir;
+    const legacy = mailAccount(record.save)?.mochiMail ?? [];
+    if (!Array.isArray(legacy) || !legacy.every(m => m && mailIdOK(m.id)) ||
+        new Set(legacy.map(m => m.id)).size !== legacy.length)
+        failMail(500, 'Invalid legacy mailbox');
+    for (const m of legacy) {
+        const existing = readMail(dir, m.id);
+        if (existing && JSON.stringify(existing) !== JSON.stringify(m))
+            failMail(500, 'Legacy mailbox ID collision');
+        if (!existing) atomicWrite(mailFile(dir, m.id), m);
+    }
+    atomicWrite(marker, {done: true});
+    return dir;
+}
+function reconcileMail(dir, ids) {
+    // The save is the commit point. The mailbox flag is a durable secondary record.
+    for (const id of ids) {
+        try {
+            const m = readMail(dir, id);
+            if (m && !m.claimed) atomicWrite(mailFile(dir, id), {
+                ...m, claimed: true, read: true, claimedAt: new Date().toISOString()
+            });
+        } catch (err) { console.error('Mail reconciliation:', id, err); }
+    }
+}
+function listMail(record, dir) {
+    const receipts = mailReceipts(record.save);
+    reconcileMail(dir, receipts);
+    const mail = fs.readdirSync(dir)
+        .filter(f => /^\d+\.json$/.test(f))
+        .map(f => readMail(dir, Number(f.slice(0, -5))))
+        .filter(m => m && !m.deleted)
+        .map(m => receipts.has(m.id) ? {...m, claimed: true, read: true} : m)
+        .sort((a, b) => b.id - a.id);
+    return {mail, pending: mail.filter(m => m.attach && !m.claimed).length};
+}
+function checkMailSave(record, save) {
+    // Migrate before an updated client can drop its old embedded mailbox.
+    const dir = migrateMail(record);
+    const old = mailReceipts(record.save);
+    const next = mailReceipts(save);
+    const legacy = mailAccount(save)?.mochiMail;
+    if (legacy !== undefined && JSON.stringify(legacy) !==
+        JSON.stringify(mailAccount(record.save)?.mochiMail ?? []))
+        failMail(400, 'Mailbox updated: reload game');
+    for (const id of old) if (!next.has(id)) failMail(400, 'Missing mail receipt: reload game');
+    const added = [];
+    for (const id of next) {
+        if (old.has(id)) continue;
+        const m = readMail(dir, id);
+        if (!m?.attach || m.claimed || m.deleted) failMail(400, 'Invalid or already claimed mail');
+        added.push(id);
+    }
+    return {dir, added};
+}
+
 const server = http.createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://localhost');
@@ -115,6 +203,39 @@ const server = http.createServer(async (req, res) => {
                 ...record,
                 created
             });
+        }
+
+
+        const mm = url.pathname.match(/^\/api\/private\/mail\/([a-zA-Z0-9_-]{1,32})(?:\/(read|delete))?$/);
+        if (mm) {
+            const [, id, action] = mm;
+            const isList = req.method === 'GET' && !action;
+            const isPost = req.method === 'POST' && !!action;
+            if (!isList && !isPost) return send(res, 405, {error: 'Method not allowed'});
+            const body = isPost ? await readBody(req) : null;
+            const record = loadSave(id);
+            if (!record) return send(res, 404, {error: 'Player not found'});
+            const dir = migrateMail(record);
+            const receipts = mailReceipts(record.save);
+            if (action === 'read') {
+                if (!Array.isArray(body?.ids) || !body.ids.every(mailIdOK))
+                    failMail(400, 'Invalid mail IDs');
+                for (const mid of new Set(body.ids)) {
+                    const m = readMail(dir, mid);
+                    if (m && !m.deleted && !m.read)
+                        atomicWrite(mailFile(dir, mid), {...m, read: true});
+                }
+            } else if (action === 'delete') {
+                if (!mailIdOK(body?.id)) failMail(400, 'Invalid mail ID');
+                const m = readMail(dir, body.id);
+                if (m && !m.deleted) {
+                    if (m.attach && !m.claimed && !receipts.has(m.id))
+                        failMail(400, '請先領取附件');
+                    // Keep a tombstone; never reuse a delivered mail ID.
+                    atomicWrite(mailFile(dir, m.id), {...m, deleted: true});
+                }
+            }
+            return send(res, 200, listMail(record, dir));
         }
 
         const match = url.pathname.match(
@@ -163,6 +284,8 @@ const server = http.createServer(async (req, res) => {
                     });
                 }
 
+                const mailCommit = checkMailSave(record, body.save);
+
                 // Keep previous version
                 atomicWrite(
                     path.join(BACKUP_DIR, `${id}.json`),
@@ -177,6 +300,7 @@ const server = http.createServer(async (req, res) => {
                 };
 
                 atomicWrite(savePath(id), updated);
+                reconcileMail(mailCommit.dir, mailCommit.added);
 
                 console.log(
                     `Saved ${id}, revision ${updated.revision}`
