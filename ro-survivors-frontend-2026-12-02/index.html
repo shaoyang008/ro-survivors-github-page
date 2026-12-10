@@ -33,7 +33,7 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script type="module" crossorigin src="./build/main-B5fPZH1M.js"></script>
+    <script type="module" src="./private-account.js?v=11"></script>
     <link rel="modulepreload" crossorigin href="./build/soul_linker-JI7_ZzFw.js">
     <link rel="modulepreload" crossorigin href="./build/CanvasPool-bLqDWbUq.js">
     <link rel="modulepreload" crossorigin href="./build/TextStyle-CK9MK7vO.js">
@@ -44,7 +44,8 @@
     <link rel="stylesheet" href="./standalone-town.css">
   <link rel="stylesheet" href="./standalone-town-rooms.css">
     <link rel="stylesheet" href="./standalone-party.css">
-  </head>
+  <link rel="stylesheet" href="./private-account.css?v=10">
+</head>
   <body>
     <!-- Cloudflare no cifra los correos de la página (su script no corre en la ventana del aviso legal del juego) -->
     <!--email_off-->
@@ -773,9 +774,44 @@
         <div class="sp-tags"><span class="sp-tag">BETA</span><span class="sp-tag light">ro-survivors.com</span></div>
       </div>
       <div class="ro-window sp-card">
-        <div class="ro-title">Geffen te espera</div>
+        <div class="ro-title">歡迎來到Mochi版</div>
         <div class="ro-body">
-          <div class="sp-tabs" role="tablist">
+          
+<form id="private-login-form" autocomplete="off">
+    <fieldset class="sp-form">
+        <label class="sp-field">
+            <span data-private-i18n="playerId">玩家 ID</span>
+            <input
+                id="private-player-id"
+                maxlength="32"
+                spellcheck="false"
+                autocomplete="username"
+                data-private-placeholder="placeholder"
+                required
+            />
+        </label>
+
+        <button class="ro-btn primary sp-submit" type="submit">
+            <span data-private-i18n="enter">進入遊戲</span>
+        </button>
+
+        <small class="sp-note">
+            <span data-private-i18n="description"></span>
+        </small>
+
+        <details>
+            <summary><span data-private-i18n="migration"></span></summary>
+            <label class="sp-check">
+                <input id="private-migrate" type="checkbox" />
+                <span data-private-i18n="migrateGuest"></span>
+            </label>
+        </details>
+
+        <div id="private-login-message" role="status"></div>
+    </fieldset>
+</form>
+
+<div class="sp-tabs" role="tablist">
             <button role="tab" data-sp-tab="guest" class="active">Invitado</button>
             <button role="tab" data-sp-tab="login">Entrar</button>
             <button role="tab" data-sp-tab="register">Crear cuenta</button>

@@ -1,0 +1,57 @@
+.sp-tabs,
+[data-sp-pane="login"],
+[data-sp-pane="register"],
+[data-sp-pane="recover"],
+#sp-town,
+#sp-leave,
+#pb-register,
+#save-transfer-actions {
+    display: none !important;
+}
+
+html:not(.private-logged-in) [data-sp-pane="guest"] {
+    display: none !important;
+}
+
+.private-logged-in .sp-feat {
+    display: none !important;
+}
+
+#private-login-form {
+    padding: 12px;
+}
+
+#private-login-form[hidden] {
+    display: none !important;
+}
+
+#private-login-message {
+    min-height: 20px;
+    font-size: 13px;
+    margin-top: 8px;
+}
+
+/* Mochi: temporarily hide multiplayer features */
+#sp-town,
+#lobby-town,
+#lobby-quick,
+#lobby-friends,
+#lobby-online,
+#lobby-chat,
+#chat-toggle,
+#party-frame,
+#town-party,
+#town-party-invitation,
+#friends,
+.standalone-party,
+.party-action,
+.party-invite-hint,
+.party-row {
+    display: none !important;
+}
+
+
+
+
+
+
