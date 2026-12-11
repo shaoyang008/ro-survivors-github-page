@@ -104,7 +104,7 @@ export async function verifyPyramidSkillSafety(page) {
     }
   });
   assert.equal(result.summons.length, 4);
-  assert.ok(result.summons.every(enemy => enemy.id === "mummy" && enemy.level === 41 && enemy.spawnable));
+  assert.ok(result.summons.every(enemy => enemy.id === "mummy" && enemy.level === 44 && enemy.spawnable));
   assert.ok(result.noSummonsRespected);
   for (const charge of result.charges) {
     assert.ok(charge.positions.every(position => position.walkable && position.clearFromStart), "ground charge crossed a wall");

@@ -170,11 +170,12 @@ try{
   legacyProbe=await createLegacyChatProbe(legacyClient,town.room,legacyPose);
   await c.page.screenshot({path:fileURLToPath(new URL("party-room-mobile.png",results)),animations:"disabled"});
   await openPartyUI(a);await a.page.screenshot({path:fileURLToPath(new URL("party-room-desktop.png",results)),animations:"disabled"});
-  // The leader reuses the native stage picker, limited to original co-op stages and Pyramid.
+  // The leader reuses the native stage picker, limited to original co-op stages, Pyramid and Orc Village.
   assert.equal(await b.page.locator('[data-party-action="trip"]').count(),0);
   await a.page.locator('[data-party-action="trip"]').click();await a.page.locator('#stages:not(.hidden)').waitFor();
-  assert.deepEqual(await a.page.locator('#stg-list .stg-card').evaluateAll(cards=>cards.map(card=>Number(card.dataset.i))),[0,1,2,3,4,5,6,7,8,9,10,13]);
+  assert.deepEqual(await a.page.locator('#stg-list .stg-card').evaluateAll(cards=>cards.map(card=>Number(card.dataset.i))),[0,1,2,3,4,5,6,7,8,9,10,11,13]);
   assert.equal(await a.page.locator('#stg-list .stg-card').count(),PARTY_STAGES.length);
+  assert.doesNotMatch(await a.page.locator('#stg-list .stg-card[data-i="11"]').getAttribute('class'),/\bsoon\b/,'Orc Village is no longer coming soon');
   await a.page.screenshot({path:fileURLToPath(new URL("party-stage-picker.png",results)),animations:"disabled"});
   await a.page.locator('#stg-close').click();await a.page.locator('.standalone-party .party-trip').waitFor();
   await a.page.locator('[data-party-action="trip"]').click();await a.page.locator('#stg-list .stg-card[data-i="0"]').click();await a.page.locator('#stg-go').click();
@@ -222,7 +223,14 @@ try{
     if(await person.page.locator('[data-party-action="close"]').isVisible())await person.page.locator('[data-party-action="close"]').click();
     const size=person.page.viewportSize(),box=await panel.boundingBox();
     assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=size.width+1&&box.y+box.height<=size.height+1);
-    assert.ok(box.x+box.width>size.width*0.6&&box.y+box.height>size.height*0.6,"party window sits bottom right");
+    if(size.width>600)assert.ok(box.x+box.width>size.width*0.6&&box.y+box.height>size.height*0.6,"party window sits bottom right");
+    else{
+      // Phones dock it under the minimap so the bottom row stays free for the NPC prompt.
+      const map=await person.page.locator('.town-minimap').boundingBox();
+      assert.ok(box.x+box.width>size.width*0.9&&box.y>=map.y+map.height,"phone party window sits under the minimap");
+      const prompt=await person.page.evaluate(()=>{const node=document.getElementById('lobby-prompt'),was=node.className,text=node.innerHTML;node.textContent='與圖書館員交談';node.classList.remove('hidden');const r=node.getBoundingClientRect();node.className=was;node.innerHTML=text;return {x:r.x,y:r.y,width:r.width,height:r.height};});
+      assert.ok(box.y+box.height<=prompt.y||box.x>=prompt.x+prompt.width,"phone party window clears the NPC talk prompt");
+    }
   }
   await a.page.screenshot({path:fileURLToPath(new URL("party-window-desktop.png",results)),animations:"disabled"});
   await c.page.screenshot({path:fileURLToPath(new URL("party-window-mobile.png",results)),animations:"disabled"});
@@ -342,6 +350,28 @@ try{
   assert.ok(report.mobileBattleGeometry.chat.bottom<=report.mobileBattleGeometry.skills.y,"chat must clear the skill bar");
   assert.ok(report.mobileBattleGeometry.inputHeight>=42);
   assert.equal(report.mobileBattleGeometry.focusRule,true);
+  // The native touch layout pins an open or typing chat under the top HUD and
+  // re-pins it on resize; in battle it must stay above the skill bar instead.
+  const chatBelowHud=async(label)=>{
+    const {chat,skills,toggle,hud}=await c.page.evaluate(()=>{const rect=id=>{const r=document.getElementById(id).getBoundingClientRect();return{x:r.x,y:r.y,right:r.right,bottom:r.bottom};};return{chat:rect("lobby-chat"),skills:rect("skillbar"),toggle:rect("chat-toggle"),hud:rect("basic-info")};});
+    assert.ok(chat.bottom<=skills.y,`chat clears the skill bar (${label})`);
+    assert.ok(chat.y>hud.bottom,`chat stays below the top HUD (${label})`);
+    // The lifted chat leaves the corner beside the centred skill bar free for its toggle.
+    assert.ok(toggle.y>=chat.bottom&&toggle.right<=skills.x&&toggle.bottom>skills.y,`chat toggle sits in the bottom-left corner (${label})`);
+  };
+  assert.equal(await c.page.evaluate(()=>document.documentElement.classList.contains("touch")),true,"mobile client uses the touch layout");
+  await c.page.locator('#chat-input').focus();await c.page.waitForTimeout(50);
+  assert.equal(await c.page.locator('#lobby-chat.typing.open').count(),1);
+  await chatBelowHud("typing");
+  await c.page.locator('#chat-input').blur();
+  await c.page.locator('#chat-toggle').click();await c.page.locator('#lobby-chat.collapsed').waitFor({state:'attached'});
+  const collapsed=await c.page.evaluate(()=>({toggle:document.getElementById("chat-toggle").getBoundingClientRect().toJSON(),skills:document.getElementById("skillbar").getBoundingClientRect().toJSON()}));
+  assert.ok(collapsed.toggle.bottom<=collapsed.skills.y||collapsed.toggle.right<=collapsed.skills.x,"collapsed chat toggle clears the skill bar");
+  await c.page.locator('#chat-toggle').click();await c.page.locator('#lobby-chat:not(.collapsed)').waitFor();
+  await c.page.evaluate(()=>window.dispatchEvent(new Event("resize")));await c.page.waitForTimeout(50);
+  await chatBelowHud("reopened");
+  const desktopChat=await a.page.evaluate(()=>({chat:document.getElementById("lobby-chat").getBoundingClientRect().toJSON(),height:innerHeight}));
+  assert.ok(desktopChat.height-desktopChat.chat.bottom<=24,"desktop party chat stays at the bottom left");
   await a.page.screenshot({path:fileURLToPath(new URL("party-combat-desktop.png",results)),animations:"disabled"});
   await c.page.screenshot({path:fileURLToPath(new URL("party-combat-mobile.png",results)),animations:"disabled"});
   for(const [label,size] of [['landscape',{width:844,height:390}],['tablet',{width:768,height:1024}]]){
@@ -349,6 +379,9 @@ try{
     const box=await c.page.locator('#lobby-chat').boundingBox(),skills=await c.page.locator('#skillbar').boundingBox();
     assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=size.width&&box.y+box.height<=size.height);
     assert.ok(box.x+box.width<=skills.x||box.x>=skills.x+skills.width||box.y+box.height<=skills.y);
+    if(label==='landscape')assert.ok(box.x<size.width/2&&box.x+box.width<=skills.x,'landscape chat sits bottom left, beside the skill bar');
+    const toggle=await c.page.locator('#chat-toggle').boundingBox();
+    assert.ok(toggle.x<=16&&toggle.x+toggle.width<=skills.x&&toggle.y+toggle.height>skills.y&&(toggle.x+toggle.width<=box.x||toggle.y>=box.y+box.height),`chat toggle sits in the bottom-left corner (${label})`);
     await c.page.screenshot({path:fileURLToPath(new URL(`party-combat-${label}.png`,results)),animations:'disabled'});
   }
   await c.page.setViewportSize({width:390,height:844});

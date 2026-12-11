@@ -5,7 +5,7 @@ export async function verifyPyramidGameplay(page) {
     const t = window.__roTest;
     t.close();
     const c = t.make("knight");
-    c.level = 41; c.jobLevel = 20; t.io(c);
+    c.level = 44; c.jobLevel = 20; t.io(c);
     await t.start(c, undefined, { ...t.An, bank: 1 }, "pyramid");
     const w = t.getWorld();
     await w.world3d.whenReady();
@@ -21,7 +21,7 @@ export async function verifyPyramidGameplay(page) {
       w.forceKill(enemy);
       outcomes.push({ id, level: enemy.def.level, originalLevel: t.Xe[id].level,
         expectedBase: original.exp, baseGained: w.charExp.base - before,
-        previousBase: original.exp * t.eb(41, original.level),
+        previousBase: original.exp * t.eb(44, original.level),
         hp: enemy.maxHp, previousHp: baseline.maxHp, damage: enemy.damage, previousDamage: baseline.damage });
     }
     t.close();
@@ -29,8 +29,8 @@ export async function verifyPyramidGameplay(page) {
   });
   assert.equal(experience.length, 9);
   for (const enemy of experience) {
-    assert.equal(enemy.level, 41, enemy.id);
-    assert.ok(enemy.originalLevel < 41, "shared monster levels must remain unchanged");
+    assert.equal(enemy.level, 44, enemy.id);
+    assert.ok(enemy.originalLevel < 44, "shared monster levels must remain unchanged");
     assert.ok(Math.abs(enemy.baseGained - enemy.expectedBase) < 1e-8, `${enemy.id} still loses stage-appropriate experience`);
     assert.ok(enemy.baseGained > enemy.previousBase * 50);
     assert.equal(enemy.hp, enemy.previousHp, `${enemy.id} combat HP changed`);

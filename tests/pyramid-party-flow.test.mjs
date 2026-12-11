@@ -56,6 +56,12 @@ test("fallen members are not flow sources and the field follows them when they m
   assert.equal(pyramidPartyChaseTarget(game, at(7, 4)), guest);
 });
 
+test("party Orc Village uses the same multi-member field, since houses and fences block sight too", () => {
+  const { game, guest } = party("orc_village");
+  assert.equal(updatePyramidPartyFlow(game), true);
+  assert.equal(pyramidPartyChaseTarget(game, at(5, 3)), guest);
+});
+
 test("solo runs, other stages and a party without living teammates keep the native single-source field", () => {
   assert.equal(updatePyramidPartyFlow(party("geffen").game), false);
   const solo = party();

@@ -56,7 +56,18 @@ try {
   const control = key => page.locator(`[data-battle-control="${key}"]`);
   assert.equal(await control("speed").count(), 1);
   assert.equal(await page.locator("#battle-controls > button").getAttribute("data-battle-control"), "speed");
-  assert.equal(await page.locator("#battle-auto-title").textContent(), "自動");
+  const autoTitle = page.locator("#battle-auto-title");
+  assert.equal(await autoTitle.textContent(), "自動");
+  assert.equal(await autoTitle.getAttribute("aria-expanded"), "true", "Desktop starts with the auto group open");
+  assert.equal(await control("autoPick").isVisible(), true);
+  await autoTitle.click();
+  assert.equal(await autoTitle.getAttribute("aria-expanded"), "false");
+  assert.equal(await control("autoPick").isVisible(), false);
+  assert.equal(await page.evaluate(() => window.__battleTest.speed()), 1, "Collapsing does not touch battle state");
+  await page.evaluate(() => window.__battleTest.start());
+  assert.equal(await autoTitle.getAttribute("aria-expanded"), "false", "The collapsed group is remembered");
+  await autoTitle.click();
+  assert.equal(await control("autoPick").isVisible(), true);
   assert.deepEqual(await page.locator(".battle-auto-controls .battle-control-label").allTextContents(), ["略過展示", "選取卡片", "選取寶箱", "選取神祇"]);
   assert.equal(await page.evaluate(() => window.__battleTest.speed()), 1);
 
@@ -72,7 +83,8 @@ try {
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => window.__battleTest.speed()), 2);
   assert.equal(await page.locator("#speed-btn").isVisible(), false, "Keep a single speed indicator");
-  assert.equal(await control("speed").getAttribute("aria-label"), "速度 2×");
+  assert.equal(await control("speed").getAttribute("aria-label"), "戰鬥加速 2×");
+  assert.equal(await control("speed").locator(".battle-control-label").textContent(), "2×");
 
   await control("autoPick").click();
   await control("autoChest").click();
@@ -224,6 +236,8 @@ try {
       await page.goto(url,{waitUntil:"domcontentloaded"});
       await page.waitForFunction(()=>window.__battleTest&&!document.querySelector("#sp-play").disabled,undefined,{timeout:120000});
       await page.evaluate(()=>window.__battleTest.start());
+      assert.equal(await page.locator("#battle-auto-title").getAttribute("aria-expanded"), String(!touch), "Phones start collapsed, desktops open");
+      if(touch) await page.locator("#battle-auto-title").tap();
       await control("speed")[touch?"tap":"click"]();
       await control("autoPick")[touch?"tap":"click"]();
       assert.equal(await page.evaluate(()=>window.__battleTest.speed()),2);
@@ -241,13 +255,16 @@ try {
         zoom:Number(getComputedStyle(el).zoom)||1,
         touch:matchMedia("(pointer: coarse)").matches,
         width:r.width,height:r.height,
-        heights:[...el.querySelectorAll("button")].map(b=>b.getBoundingClientRect().height)};
+        heights:[...el.querySelectorAll(".battle-control:not([data-battle-control=speed])")].map(b=>b.getBoundingClientRect().height),
+        rows:["[data-battle-control=speed]","#battle-auto-title"].map(s=>el.querySelector(s).getBoundingClientRect().height)};
     });
     assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.right<=width&&bounds.bottom<=height, JSON.stringify({name,bounds}));
     assert.deepEqual(bounds.overlaps, [], JSON.stringify({name,bounds}));
     assert.ok(bounds.width/bounds.zoom<=56, JSON.stringify({name,bounds}));
-    // Five toggles: the four-button budget (12500) scaled by 5/4.
-    assert.ok(bounds.width*bounds.height/(bounds.zoom*bounds.zoom)<15600, JSON.stringify({name,bounds}));
+    // Five toggles plus the open auto-group header row: the four-button budget (12500) scaled by 11/8.
+    assert.ok(bounds.width*bounds.height/(bounds.zoom*bounds.zoom)<17200, JSON.stringify({name,bounds}));
+    assert.equal(bounds.rows[0], bounds.rows[1], JSON.stringify({name,bounds,note:"Speed matches the 自動 header"}));
+    assert.ok(bounds.rows[0]/bounds.zoom>=(bounds.touch?31.9:27.9), JSON.stringify({name,bounds}));
     assert.ok(bounds.heights.every(h=>h/bounds.zoom>=(bounds.touch?43.9:31.9)), JSON.stringify({name,bounds}));
     const selected = await control("autoPick").evaluate(button => {
       const style=getComputedStyle(button);

@@ -108,6 +108,10 @@ export const PYRAMID_WAVES = Object.freeze([
   { from: 600, to: 720, pool: ["ancient_mummy", "isis", "mimic", "skeleton", "mummy"], perSecond: 5.6, maxAlive: 300 },
 ].map(wave => Object.freeze({ ...wave, pool: Object.freeze(wave.pool) })));
 
+// Native-map party stages whose monsters use the party flow field below.
+// Orc Village's houses and fences block sight the same way Pyramid walls do.
+const PARTY_FLOW_STAGES = new Set(["pyramid", "orc_village"]);
+
 // Party Pyramid: the native flow field starts from the local player only, so a
 // monster chasing a teammate behind a wall would walk toward the host instead.
 // Seed the field from every living party member and remember which member each
@@ -124,7 +128,7 @@ function partyFlowSources(game) {
 
 export function updatePyramidPartyFlow(game) {
   const walk = game.walk;
-  if (game.stageId !== "pyramid" || !walk || !game.coop) return false;
+  if (!PARTY_FLOW_STAGES.has(game.stageId) || !walk || !game.coop) return false;
   const players = partyFlowSources(game);
   if (!players) return false;
   const cells = players.map(player => walk.cellOf(player.x, player.y));
@@ -159,10 +163,10 @@ export function updatePyramidPartyFlow(game) {
 }
 
 // The party member whose part of the flow field holds this monster, or null
-// outside party Pyramid (the caller keeps its straight-line choice).
+// outside party Pyramid and Orc Village (the caller keeps its straight-line choice).
 export function pyramidPartyChaseTarget(game, enemy) {
   const walk = game.walk;
-  if (game.stageId !== "pyramid" || !walk || !game.coop || walk.flowCell !== MULTI_FLOW) return null;
+  if (!PARTY_FLOW_STAGES.has(game.stageId) || !walk || !game.coop || walk.flowCell !== MULTI_FLOW) return null;
   const cell = walk.cellOf(enemy.x, enemy.y);
   if (cell < 0 || walk.dist[cell] === UNREACHED) return null;
   const target = walk.flowPlayers?.[walk.flowOwner[cell]];

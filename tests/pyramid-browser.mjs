@@ -100,7 +100,7 @@ export async function verifyPyramid(page) {
       const before = resume.before[i], after = resume.after[i];
       assert.ok(after.walkable && after.reachable, `${after.id} resumed outside reachable ground`);
       if (before.walkable && before.reachable) assert.deepEqual([after.x,after.y], [before.x,before.y]);
-      assert.equal(after.level, { ghostring:42,deviling:43,osiris:44 }[after.id]);
+      assert.equal(after.level, { ghostring:44,deviling:44,osiris:44 }[after.id]);
     }
     assert.equal(resume.restoredTimeUp, resume.timeUp, `${id} resume changed the deadline`);
     if (id === "osiris") assert.ok(Math.abs(resume.timeUp - setup.runLength) < .1, "Osiris must have three minutes before timeout");

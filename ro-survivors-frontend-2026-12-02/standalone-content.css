@@ -64,6 +64,7 @@
 /* A narrow tool strip beside the minimap, using the native HUD chrome. */
 #battle-controls {
   --battle-target: 36px;
+  --battle-row: 28px; /* one-line rows: the speed button and the 自動 header */
   position: absolute;
   top: var(--col-t, 12px);
   right: calc(var(--col-r, 12px) + var(--col-w, 160px) + 8px);
@@ -79,19 +80,51 @@
   box-shadow: var(--hud-shadow);
   pointer-events: auto;
   z-index: 6;
+  /* Very short screens scroll the open auto group instead of running off the bottom. */
+  --battle-controls-y: var(--col-t, 12px);
+  max-height: calc(100dvh - var(--battle-controls-y) - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
+#battle-controls::-webkit-scrollbar { display: none; }
 #battle-controls[hidden] { display: none; }
+/* The run-stats window is opened on purpose, so it sits above the battle strip and the
+   party loot feed (both z-index 6 in #hud) instead of being covered by them. */
+#run-stats { z-index: 7; }
 #hud.has-battle-controls #speed-btn { display: none; }
-.battle-auto-controls { display: grid; gap: 2px; }
-.battle-controls-title {
-  padding: 4px 0 1px;
-  border-top: 1px solid var(--ro-line);
+.battle-auto-controls, .battle-auto-list { display: grid; gap: 2px; }
+.battle-auto-list[hidden] { display: none; }
+#battle-controls .battle-controls-title {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--battle-row);
+  margin: 0;
+  padding: 0;
+  font: inherit;
   color: var(--ro-blue-3);
   font-size: 11px;
   font-weight: 800;
   line-height: 14px;
   text-align: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
 }
+#battle-controls > button + .battle-auto-controls { padding-top: 2px; border-top: 1px solid var(--ro-line); }
+#battle-controls .battle-controls-title:hover { background: #dae4f7; }
+#battle-controls .battle-controls-title:focus-visible { outline: 2px solid var(--ro-blue-3); outline-offset: 1px; }
+.battle-auto-chevron { display: flex; transition: transform .15s ease; }
+.battle-auto-chevron svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.battle-controls-title[aria-expanded="true"] .battle-auto-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .battle-auto-chevron { transition: none; } }
 #battle-controls .battle-control {
   position: relative;
   display: flex;
@@ -115,6 +148,12 @@
   border-radius: 5px;
   cursor: pointer;
   touch-action: manipulation;
+}
+/* Speed reads as one short row, "2×" then its icon, as tall as the 自動 header. */
+#battle-controls .battle-control[data-battle-control="speed"] {
+  flex-direction: row-reverse;
+  gap: 3px;
+  min-height: var(--battle-row);
 }
 .battle-control-icon { display: flex; }
 .battle-control-icon svg { width: 14px; height: 14px; }
@@ -146,13 +185,17 @@
 @media (pointer: coarse) {
   #battle-controls {
     --battle-target: 44px;
-    top: calc(var(--col-t, 12px) + 52px);
+    --battle-row: 32px;
+    --battle-controls-y: calc(var(--col-t, 12px) + 52px);
+    top: var(--battle-controls-y);
   }
 }
 @media (max-width: 720px) and (orientation: portrait) {
   #battle-controls {
     --battle-target: 44px;
-    top: max(108px, var(--battle-controls-top, 0px));
+    --battle-row: 32px;
+    --battle-controls-y: max(108px, var(--battle-controls-top, 0px));
+    top: var(--battle-controls-y);
     left: max(8px, env(safe-area-inset-left));
     right: auto;
   }

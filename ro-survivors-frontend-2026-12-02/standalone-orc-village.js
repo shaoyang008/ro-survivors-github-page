@@ -9,6 +9,15 @@ export const ORC_VILLAGE_MONSTERS = Object.freeze([
 
 export const ORC_VILLAGE_NAMES_ZH = Object.freeze({ "Orc Baby": "獸人寶寶", "Orc Archer": "獸人弓箭手" });
 
+// Orc Village is a Lv 44–48 stage, but most of its residents keep the low
+// levels they have elsewhere (Prontera Castle uses the same orcs). Base EXP
+// halves for every level the character is above the monster, so these levels
+// apply only to kills on this stage. They do not change monster strength,
+// which comes from the stage's own scaling.
+export const ORC_VILLAGE_MOB_LEVELS = Object.freeze({
+  orc_skeleton: 44, orc_warrior: 45, orc_lady: 46, orc_baby: 47, orc_archer: 48,
+});
+
 // Keep the replaced roles' gear rewards. Cards are not aliased.
 export const ORC_VILLAGE_GEAR_SOURCES = Object.freeze({ orc_baby: "kobold_3", orc_archer: "goblin_archer" });
 

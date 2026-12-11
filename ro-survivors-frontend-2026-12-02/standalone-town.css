@@ -69,7 +69,9 @@
   /* The heading fills the top left: sit above the minimap, sharing its right edge and width. */
   #south-gate-town #town-quick { top: max(8px, env(safe-area-inset-top)); left: auto; right: max(8px, env(safe-area-inset-right)); transform: none; box-sizing: border-box; width: 98px; min-height: 42px; padding-inline: 6px; font-size: 13px; }
   .town-minimap { top: 60px; right: max(8px, env(safe-area-inset-right)); width: 98px; }
-  .town-minimap .ro-title { display: grid; justify-content: center; gap: 0; text-align: center; font-size: 11px; }
+  /* One row: place on the left, head count on the right; no diamond at this width. */
+  .town-minimap .ro-title { align-items: center; gap: 4px; padding: 5px 7px; font-size: 11px; letter-spacing: 0; white-space: nowrap; }
+  .town-minimap .ro-title::before { display: none; }
   .town-minimap-image { margin: 4px; }
 }
 @media (max-width: 360px) {
@@ -91,6 +93,8 @@
 .in-south-gate-town .town-player-name:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 2px; }
 @media (max-width: 600px) {
   .in-south-gate-town #lobby-ui #lobby-chat { top: auto; bottom: calc(max(62px, env(safe-area-inset-bottom)) + var(--kb, 0px)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); width: auto; }
+  /* The keyboard covers the toggle, so a typing chat sits just above the keyboard. */
+  .in-south-gate-town #lobby-ui #lobby-chat.typing { bottom: max(62px, env(safe-area-inset-bottom), calc(var(--kb, 0px) + 8px)); }
   .in-south-gate-town #chat-input, .in-south-gate-town #chat-channel, .in-south-gate-town #chat-emote { min-height: 42px; }
 }
 @media (max-height: 450px) {

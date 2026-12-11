@@ -63,7 +63,11 @@
 #npc-options .party-row-quiet .party-action[data-party-action="leave"]:hover:not(:disabled) { background: #fbece7; border-color: #e1b8aa; }
 #npc-options .party-action:disabled { color: #7a879d; background: #e6ebf4; border-color: #cbd4e4; text-shadow: none; box-shadow: none; filter: none; opacity: 1; cursor: not-allowed; }
 #npc-options .party-action:focus-visible { outline: 2px solid #385da5; outline-offset: 2px; }
-body.in-standalone-party-battle #lobby-chat { zoom: 1; bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--kb, 0px)); }
+/* #hud > #lobby-chat outranks the native touch layout, which pins an open or typing
+   chat under the top HUD. --party-chat-clear (standalone-party-chat.js) lifts the
+   chat past the skill bar where they would overlap; an open keyboard lifts it more. */
+body.in-standalone-party-battle #hud > #lobby-chat { zoom: 1; top: auto; bottom: max(calc(max(12px, env(safe-area-inset-bottom)) + var(--kb, 0px)), var(--party-chat-clear, 0px)); }
+body.in-standalone-party-battle #hud > #lobby-chat #chat-log:empty { display: none; }
 body.in-standalone-party-battle #chat-log { color: #263b56; }
 body.in-standalone-party-battle #party-chat-status { padding: 4px 8px; background: #eef3fc; color: #445878; font-size: 12px; line-height: 1.4; }
 body.in-standalone-party-battle #party-chat-status[hidden] { display: none; }
@@ -74,9 +78,14 @@ body.in-standalone-party-battle .chat-ch.party { color: #fff; background: linear
 body.in-standalone-party-battle #chat-input,
 body.in-standalone-party-battle #chat-channel,
 body.in-standalone-party-battle #chat-emote { min-height: 42px; }
+/* The touch build sets 16px against iOS focus zoom; index.html's maximum-scale=1 already prevents it. */
+body.in-standalone-party-battle #chat-input { font-size: 14px; }
 body.in-standalone-party-battle #chat-input::placeholder { color: #52667b; }
 body.in-standalone-party-battle #chat-input:focus-visible { outline: 2px solid #385da5; outline-offset: 2px; }
-body.in-standalone-party-battle #chat-toggle { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--party-chat-height, 70px) + 8px + var(--kb, 0px)); }
+body.in-standalone-party-battle #chat-toggle { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom), var(--party-chat-clear, 0px)) + var(--party-chat-height, 70px) + 8px); }
+/* standalone-party-chat.js sets .party-chat-corner when the bottom-left corner is clear
+   of the chat and the bars: under a lifted chat, or left of the bar when the chat sits right. */
+body.in-standalone-party-battle #chat-toggle.party-chat-corner { left: max(10px, env(safe-area-inset-left)); right: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
 /* Party battles keep running while a player picks cards, skills or a deity.
    The picker becomes a compact row under the top HUD with no backdrop, and only
    its buttons take input: a thumb can keep steering anywhere else while another
@@ -101,11 +110,13 @@ body.in-standalone-party-battle #picker .pk-badge { top: -9px; padding: 1px 8px;
 body.in-standalone-party-battle #picker .pk-lines { margin-top: 4px; padding-top: 4px; gap: 2px; }
 body.in-standalone-party-battle #picker .pk-lines li { font-size: var(--fs-sm); line-height: 1.3; }
 body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40px; font-size: var(--fs-xs); }
+/* Long descriptions are cut at a max-height per layout below. The fade is set in
+   px at that cut, so a short list that fits stays fully clear. */
 /* Wide screens: a centred row above the skill bar, below the player. */
 @media (orientation: landscape) and (min-height: 501px) {
   body.in-standalone-party-battle #picker { align-items: flex-end; padding-top: 0; padding-bottom: calc(env(safe-area-inset-bottom) + 140px); }
   body.in-standalone-party-battle #picker .pk-slot { width: 144px; }
-  body.in-standalone-party-battle #picker .pk-lines { max-height: 76px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); }
+  body.in-standalone-party-battle #picker .pk-lines { max-height: 76px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 66px, transparent 76px); mask-image: linear-gradient(#000 66px, transparent 76px); }
 }
 @media (orientation: portrait) {
   body.in-standalone-party-battle #picker { --party-pick-top: 236px; }
@@ -117,9 +128,22 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
   body.in-standalone-party-battle #picker .pk-slot { width: calc((100vw - 48px) / var(--n, 3) / var(--ui) - 6px); }
   body.in-standalone-party-battle #picker .pk-card { padding: 22px 5px 6px; }
   body.in-standalone-party-battle #picker .pk-art { display: none; }
-  body.in-standalone-party-battle #picker .pk-lines { max-height: 57px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+  body.in-standalone-party-battle #picker .pk-lines { max-height: 57px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 47px, transparent 57px); mask-image: linear-gradient(#000 47px, transparent 57px); }
   body.in-standalone-party-battle #picker .pk-name { font-size: var(--fs-md); }
   body.in-standalone-party-battle #picker .pk-sub, body.in-standalone-party-battle #picker .pk-lines li { font-size: var(--fs-xs); }
+  /* Narrow cards: the key number sits in the top-right corner and the rarity
+     label follows the card type on its line ("祝福 [史詩]"); order keeps the
+     label after the type. */
+  body.in-standalone-party-battle #picker .pk-card { display: grid; grid-template-columns: auto 1fr; align-content: start; justify-items: start; align-items: center; gap: 2px 4px; }
+  body.in-standalone-party-battle #picker .pk-card > :is(.pk-art, .pk-name, .pk-lines, .pk-swap) { grid-column: 1 / -1; grid-row: auto; }
+  body.in-standalone-party-battle #picker .pk-card > .pk-sub { grid-column: 1; order: 1; }
+  body.in-standalone-party-battle #picker .pk-card > .pk-badge { grid-column: 2; order: 2; }
+  body.in-standalone-party-battle #picker .pk-card:not(:has(> .pk-sub)) > .pk-badge { grid-column: 1; }
+  body.in-standalone-party-battle #picker .pk-card > .pk-lines { order: 3; justify-self: stretch; }
+  body.in-standalone-party-battle #picker .pk-card > .pk-swap { order: 4; justify-self: stretch; }
+  body.in-standalone-party-battle #picker .pk-key { z-index: 1; left: auto; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 5px; }
+  body.in-standalone-party-battle #picker .pk-badge { position: static; transform: none; padding: 0 6px; line-height: 1.5; box-shadow: none; }
+  body.in-standalone-party-battle #picker .pk-ribbon span { top: 17px; right: -36px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
   body.in-standalone-party-battle #picker { --party-pick-top: 4px; }
@@ -127,7 +151,7 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
   body.in-standalone-party-battle #picker #pk-cards { flex-wrap: nowrap; gap: 6px; padding: 10px 4px 4px; }
   body.in-standalone-party-battle #picker .pk-slot { width: min(138px, calc(420px / var(--n, 3) / var(--ui) - 6px)); }
   body.in-standalone-party-battle #picker .pk-card { padding: 20px 6px 5px; }
-  body.in-standalone-party-battle #picker .pk-lines { max-height: 44px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 66%, transparent); mask-image: linear-gradient(#000 66%, transparent); }
+  body.in-standalone-party-battle #picker .pk-lines { max-height: 44px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 34px, transparent 44px); mask-image: linear-gradient(#000 34px, transparent 44px); }
   body.in-standalone-party-battle #picker .pk-name { font-size: var(--fs-md); }
   body.in-standalone-party-battle #picker .pk-sub, body.in-standalone-party-battle #picker .pk-lines li { font-size: var(--fs-xs); }
 }
@@ -136,27 +160,25 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
   #south-gate-town .town-actions.has-party { top: calc(var(--town-heading-bottom, 92px) + 8px); left: max(8px, env(safe-area-inset-left)); right: auto; max-width: calc(100vw - 128px); flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
 }
 @media (max-width: 720px), (max-height: 500px) {
-  body.in-standalone-party-battle #lobby-chat { left: max(8px, env(safe-area-inset-left)); right: auto; width: min(360px, calc(100vw - 16px)); }
-  body.in-standalone-party-battle #chat-log { max-height: 48px; }
-  body.in-standalone-party-battle #lobby-chat.open #chat-log { max-height: min(160px, 30vh); }
+  body.in-standalone-party-battle #hud > #lobby-chat { left: max(8px, env(safe-area-inset-left)); right: auto; width: min(360px, calc(100vw - 16px)); }
+  body.in-standalone-party-battle #hud > #lobby-chat #chat-log { min-height: 0; max-height: 48px; }
+  body.in-standalone-party-battle #hud > #lobby-chat.open #chat-log { max-height: min(160px, 30vh); }
 }
 @media (max-width: 720px) and (orientation: portrait) {
   body.in-standalone-party-battle #battle-controls { top: max(230px, var(--battle-controls-top, 0px)); }
 }
+/* Short landscape: the chat sits bottom left, right of its corner toggle and left of
+   the centred skill bar; standalone-party-chat.js lifts it if a long bar reaches it. */
 @media (min-width: 600px) and (max-height: 500px) {
-  body.in-standalone-party-battle #lobby-chat {
-    left: auto;
-    right: max(8px, env(safe-area-inset-right));
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--kb, 0px));
-    width: min(280px, calc(50vw - 150px));
+  body.in-standalone-party-battle #hud > #lobby-chat {
+    left: calc(max(10px, env(safe-area-inset-left)) + 50px);
+    right: auto;
+    width: min(280px, calc(50vw - 150px - max(10px, env(safe-area-inset-left)) - 50px));
   }
-  body.in-standalone-party-battle #lobby-chat.open #chat-log { max-height: 64px; }
+  body.in-standalone-party-battle #hud > #lobby-chat.open #chat-log { max-height: 64px; }
   body.in-standalone-party-battle #chat-channel { display: none; }
-  body.in-standalone-party-battle #chat-toggle {
-    left: auto;
-    right: calc(max(8px, env(safe-area-inset-right)) + min(280px, calc(50vw - 150px)) - 42px);
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--party-chat-height, 190px) + 8px);
-  }
+  body.in-standalone-party-battle #chat-input,
+  body.in-standalone-party-battle #chat-emote { min-height: 36px; }
 }
 
 /* Classic party window: south gate only, bottom right, collapsible to its title bar. */
@@ -196,12 +218,37 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
 .pw-footer .ro-btn.pw-leave { margin-right: auto; color: #8c3d26; }
 .pw-footer .ro-btn.pw-leave.armed { border-color: #a8442a; background: linear-gradient(#c4583b, #a8442a); color: #fff; }
 #town-party-window.collapsed { width: auto; min-width: 168px; max-width: 248px; }
+#town-party-window .ro-title { cursor: pointer; user-select: none; -webkit-user-select: none; }
 @media (max-width: 600px) {
-  /* Sit above the mobile chat toggle and keep 40px touch targets. */
-  #town-party-window { right: max(8px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); width: min(232px, calc(100vw - 16px)); }
-  #town-party-window .pw-toggle { width: 40px; height: 32px; }
-  .pw-footer .ro-btn.small { min-height: 40px; }
-  .pw-state.pw-ready { min-height: 36px; padding: 2px 12px; }
+  /* Phones: docked under the minimap (standalone-party-window.js sets top and
+     max-height), so the bottom row stays free for the NPC prompt and chat.
+     Same weight as the minimap: light frame, small title, tight rows. */
+  #town-party-window { top: 60px; bottom: auto; right: max(8px, env(safe-area-inset-right)); width: min(204px, calc(100vw - 16px)); border-radius: 10px; box-shadow: 0 0 0 2px #ffffff59, 0 3px 10px #0006; -webkit-tap-highlight-color: transparent; }
+  #town-party-window .ro-title { min-height: 34px; box-sizing: border-box; gap: 4px; padding: 0 0 0 10px; font-size: 12px; letter-spacing: 0; }
+  #town-party-window .ro-title::before { width: 6px; height: 6px; margin-right: 1px; }
+  /* The toggle becomes a chevron; the whole title bar is its tap target. */
+  #town-party-window .pw-toggle { align-self: stretch; width: 34px; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: 0; color: transparent; }
+  #town-party-window .pw-toggle::before { content: ""; display: inline-block; width: 7px; height: 7px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(2px) rotate(-135deg); filter: drop-shadow(1px 1px 0 #1d2d57); }
+  #town-party-window .pw-toggle[aria-expanded="false"]::before { transform: translateY(-2px) rotate(45deg); }
+  #town-party-window .pw-toggle:focus-visible { outline-offset: -3px; }
+  .pw-members { padding: 0 8px; }
+  .pw-member { grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 5px; padding: 4px 0; font-size: 13px; line-height: 1.3; }
+  .pw-leader { font-size: 11px; }
+  .pw-name small { font-size: 11px; }
+  .pw-job { font-size: 11px; }
+  .pw-state { padding: 1px 6px; font-size: 11px; }
+  .pw-state.pw-ready { min-height: 32px; padding: 2px 10px; font-size: 12px; }
+  .pw-footer { gap: 4px; padding: 4px 6px 6px; }
+  .pw-trip { font-size: 11px; }
+  .pw-actions { gap: 4px; }
+  .pw-footer .ro-btn.small { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 2px 6px; }
+  .pw-footer .ro-btn.pw-leave { margin-right: 0; }
+  /* Collapsed: a one-line chip exactly as wide as the minimap above it. */
+  #town-party-window.collapsed { width: 98px; min-width: 0; max-width: none; border-radius: 9px; }
+  #town-party-window.collapsed .ro-title { gap: 0; padding-left: 8px; border-bottom: 0; font-size: 11px; }
+  #town-party-window.collapsed .ro-title::before { display: none; }
+  #town-party-window.collapsed .pw-heading { text-overflow: clip; }
+  #town-party-window.collapsed .pw-toggle { width: 22px; }
 }
 
 /* Shared party drops: a passive feed beside the minimap that never pauses play. */
@@ -297,8 +344,11 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
   #hud.has-battle-controls #party-loot-feed {
     --loot-right: var(--col-r, 10px);
     top: calc(var(--col-t, 8px) + var(--col-w, 112px) + 120px);
-    width: min(156px, 42vw);
+    /* Match the minimap column width exactly. */
+    width: var(--col-w, 112px);
   }
+  .party-loot-text b { font-size: 11px; }
+  .party-loot-text small { font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .party-loot, .party-loot::after, .party-loot-art { animation: none; }
@@ -337,3 +387,22 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
 #lobby-place #lobby-quick { display: block; margin: 4px auto 2px; padding: 4px 14px; min-height: 30px; pointer-events: auto; white-space: nowrap; }
 #lobby-place #lobby-quick[hidden] { display: none; }
 @media (pointer: coarse) { #lobby-place #lobby-quick { min-height: 40px; } }
+
+/* Party battle: teammate frames sit straight under the player frame, in the
+   slot the base HUD keeps for the buff row, and the buff row moves below them.
+   Otherwise an empty buff row reads as a missing third party member, and buffs
+   coming and going would shove the teammate frames up and down. These tops
+   mirror the base #buffs rules for each breakpoint. */
+#hud > #run-party { top: 92px; }
+html.touch #hud > #run-party { left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 82px); }
+@media (max-width: 720px), (max-height: 500px) {
+  #hud > #run-party { left: 8px; top: 74px; }
+  html.touch #hud > #run-party { left: max(8px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 64px); }
+}
+@media (max-width: 440px) {
+  #hud > #run-party { top: 78px; }
+  html.touch #hud > #run-party { top: calc(max(10px, env(safe-area-inset-top)) + 68px); }
+}
+/* One shown teammate row is 44px tall plus the 6px gap. */
+#hud:has(> #run-party > .rp-row:not([hidden])) > #buffs { translate: 0 50px; }
+#hud:has(> #run-party > .rp-row:not([hidden]) ~ .rp-row:not([hidden])) > #buffs { translate: 0 100px; }

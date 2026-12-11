@@ -18,12 +18,15 @@ const stageRank = id => stages.find(stage => stage.id === id).tier >= 3 ? 2 : 1;
 function jobMultiplier(stageId, charRank, jobLevel) {
   const cap = jobCap(stageId) + jobRankOffset(stageRank(stageId)) - jobRankOffset(charRank);
   const over = jobLevel - cap;
-  return over < 0 ? 1 : 0.1 ** (over + 1);
+  const decay = stageRank(stageId) < charRank ? 0.1 : 0.5;
+  return over < 0 ? 1 : decay ** (over + 1);
 }
 
 test("the run's job EXP cap is compared on the cumulative first + second job ladder", () => {
   assert.match(main, /this\.jobCap=\(t\.jobCap\?\?1\/0\)\+jobRankOffset\(t\.jobRank\?\?1\)-jobRankOffset\(e\.job\?_e\(e\.job\)\.rank\?\?1:1\),/);
-  assert.match(main, /const n=this\.jobLevel-this\.jobCap,o=s\*NL\*this\.jobMult\*\(n<0\?1:tR\*\*\(n\+1\)\)/);
+  assert.match(main, /const n=this\.jobLevel-this\.jobCap,o=s\*NL\*this\.jobMult\*\(n<0\?1:this\.jobDecay\*\*\(n\+1\)\)/);
+  assert.match(main, /this\.jobDecay=\(t\.jobRank\?\?1\)<\(e\.job\?_e\(e\.job\)\.rank\?\?1:1\)\?tR:jobHalving\}/);
+  assert.match(main, /const tR=\.1,jobHalving=\.5;/);
   assert.match(main, /W\.charExp=new Iw\(a,\{jobCap:m\.jobCap,jobRank:stageJobRank\(s\),/);
   assert.equal(jobRankOffset(1), 0);
   assert.equal(jobRankOffset(2), 50);
@@ -37,6 +40,16 @@ test("second jobs get no job EXP from first-job stages and full job EXP on the G
   assert.equal(jobMultiplier("geffen", 2, 1), 1);
   assert.equal(jobMultiplier("orc_village", 2, 39), 1);
   assert.equal(jobMultiplier("orc_village", 1, 49), 1);
+});
+
+test("past the cap, job EXP halves per level on stages of the character's own job rank", () => {
+  // A Job Lv 42-43 Crusader in Orc Village (cap 42) used to get 10% and then 1%.
+  assert.equal(jobMultiplier("orc_village", 2, 42), 0.5);
+  assert.equal(jobMultiplier("orc_village", 2, 43), 0.25);
+  assert.equal(jobMultiplier("pyramid", 2, 42), 0.5 ** 5);
+  assert.equal(jobMultiplier("payon_cave", 1, 50), 0.5 ** 2);
+  // A second job on a first-job stage keeps the tenfold drop per level.
+  assert.ok(jobMultiplier("payon_cave", 2, 1) < 0.0011);
 });
 
 test("second-job caps rise along the tier 3 stage order with Orc Village at Job Lv 42 and Labyrinth Forest at 46", () => {

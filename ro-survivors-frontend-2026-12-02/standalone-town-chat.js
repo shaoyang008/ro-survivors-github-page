@@ -1,5 +1,6 @@
 import {rememberTownChat,recentTownChat,nativeTownMessage} from "./standalone-town-chat-feed.js";
 import { MAX_CHAT_LENGTH, cleanText } from "./standalone-town-protocol.js";
+import { keepChatAboveKeyboard } from "./standalone-chat-keyboard.js";
 
 // Reuse the game's chat controller and existing DOM, including its tabs,
 // history, expression picker, keyboard focus and mobile collapse controls.
@@ -70,6 +71,7 @@ export function createNativeTownChat({ lobby, createChat, getNetwork, name, form
   input.addEventListener("compositionend", endComposition);
   input.addEventListener("input", edit);
   form.addEventListener("submit", submit, true);
+  const releaseKeyboard = keepChatAboveKeyboard({ root, input });
   function visibleRecipient() {
     return selected && input.value.startsWith(prefix(selected.name)) ? selected : null;
   }
@@ -173,6 +175,7 @@ export function createNativeTownChat({ lobby, createChat, getNetwork, name, form
       input.removeEventListener("compositionend", endComposition);
       input.removeEventListener("input", edit);
       form.removeEventListener("submit", submit, true);
+      releaseKeyboard();
       root.removeAttribute("aria-label");
       chat.destroy();
     },
