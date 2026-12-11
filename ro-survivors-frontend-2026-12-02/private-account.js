@@ -668,7 +668,7 @@ async function startGame() {
     const play = document.getElementById("sp-play");
 
     const startWhenReady = () => {
-        if (play.disabled) return false;
+        if (play.disabled || !play.classList.contains("ready")) return false;
 
         document.getElementById("private-login-form").hidden = true;
         play.click();
@@ -682,7 +682,7 @@ async function startGame() {
 
         observer.observe(play, {
             attributes: true,
-            attributeFilter: ["disabled"]
+            attributeFilter: ["disabled", "class"]
         });
 
         setTimeout(() => observer.disconnect(), 60000);

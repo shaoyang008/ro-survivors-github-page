@@ -10,7 +10,7 @@ export function readPartyInvitation(address) {
 export function partyInvitationURL(address,code) {
   if(!validRoomCode(code))throw Error("Invalid party invitation");
   const url=new URL(address);
-  if(url.username||url.password||!(url.protocol==="https:"||url.protocol==="http:"&&["127.0.0.1","localhost"].includes(url.hostname)))throw Error("Invalid game URL");
+  if(url.username||url.password||!(url.protocol==="https:"||url.protocol==="http:"&&(["127.0.0.1","localhost"].includes(url.hostname) || url.origin === globalThis.location?.origin)))throw Error("Invalid game URL");
   url.search="";url.hash=new URLSearchParams({party:code}).toString();return url.href;
 }
 

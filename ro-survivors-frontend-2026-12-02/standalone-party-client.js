@@ -13,7 +13,7 @@ export const partyErrorText = code => messages[code] ?? "戰鬥連線發生問�
 
 export function partyServerURL(address) {
   const url = new URL(address);
-  if (url.username || url.password || url.search || url.hash || !(url.protocol === "https:" || url.protocol === "http:" && ["127.0.0.1","localhost"].includes(url.hostname))) throw Error("Invalid party server URL");
+  if (url.username || url.password || url.search || url.hash || !(url.protocol === "https:" || url.protocol === "http:" && (["127.0.0.1","localhost"].includes(url.hostname) || url.origin === globalThis.location?.origin))) throw Error("Invalid party server URL");
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url;
 }
@@ -59,7 +59,7 @@ export async function openParty({serverUrl,profile,code=null,trip=PARTY_DEFAULT_
     const normalized=code===null?null:String(code).trim().toUpperCase();
     if(normalized!==null&&!validRoomCode(normalized))throw Error("missing");
     const response=await fetchImpl(new URL(normalized?`rooms/${normalized}/join`:"rooms",base),{
-      method:"POST",credentials:"omit",headers:{"content-type":"application/json"},body:JSON.stringify({v:PARTY_VERSION,profile:own,...normalized?{}:{trip}}),signal:AbortSignal.timeout(15000),
+      method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({v:PARTY_VERSION,profile:own,...normalized?{}:{trip}}),signal:AbortSignal.timeout(15000),
     });
     credentials=await response.json();
     if(!response.ok)throw Error(credentials.error ?? "bad_request");

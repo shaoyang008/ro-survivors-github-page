@@ -2,7 +2,6 @@
 [data-sp-pane="login"],
 [data-sp-pane="register"],
 [data-sp-pane="recover"],
-#sp-town,
 #sp-leave,
 #pb-register,
 #save-transfer-actions {
@@ -32,21 +31,13 @@ html:not(.private-logged-in) [data-sp-pane="guest"] {
 }
 
 /* Mochi: temporarily hide multiplayer features */
-#sp-town,
-#lobby-town,
 #lobby-quick,
 #lobby-friends,
 #lobby-online,
 #lobby-chat,
 #chat-toggle,
-#party-frame,
-#town-party,
 #town-party-invitation,
-#friends,
-.standalone-party,
-.party-action,
-.party-invite-hint,
-.party-row {
+#friends {
     display: none !important;
 }
 

@@ -89,7 +89,23 @@ function createUI(lobby, area, onExit, onCharacter, onRetry, chatUI) {
 }
 
 export async function mountSouthGateTown({ lobby, area, camera, tileSize, name, look, jobs, equipment, encodeFacing, applyPeerPose, createChat, formatEmote, onCharacter, onExit, configLoader, party, captain, services = null, quick = null }) {
-  const whisperIdentity = await createWhisperIdentity();
+  // Mochi: local town does not use encrypted peer messaging.
+  const mochiLocal = document.documentElement.classList.contains("private-logged-in");
+  const whisperIdentity = mochiLocal
+    ? (() => {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+        const id = `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+        return Object.freeze({
+          id,
+          publicKey: null,
+          async seal() { throw new Error("Mochi town messaging disabled"); },
+          async open() { throw new Error("Mochi town messaging disabled"); }
+        });
+      })()
+    : await createWhisperIdentity();
   const id = whisperIdentity.id, remote = new Map();
   const restoreCamera = installTownCameraGuard(lobby, area, camera, tileSize);
   let disposed = false, network = null, bootGeneration = 0, rooms = null;
@@ -193,6 +209,13 @@ export async function mountSouthGateTown({ lobby, area, camera, tileSize, name, 
     if (bubble) { bubble.el.remove(); lobby.bubbles.delete(peerId); }
   }
   async function boot() {
+    // Mochi: keep the town local; multiplayer uses our party server.
+    if (document.documentElement.classList.contains("private-logged-in")) {
+      ui.status("offline");
+      ui.root.querySelector("#town-connection").textContent = "Mochi 組隊廣場";
+      ui.count(1);
+      return;
+    }
     const generation = ++bootGeneration;
     ui.status("connecting");
     const old = network; network = null;
@@ -284,7 +307,7 @@ export async function mountSouthGateTown({ lobby, area, camera, tileSize, name, 
     originalDestroy();
   };
   await partyReady;
-  if(!disposed&&partyUI&&partyInvites)quickParty=createQuickParty({
+  if(!disposed&&partyUI&&partyInvites&&!document.documentElement.classList.contains("private-logged-in"))quickParty=createQuickParty({
     myId:id,getNetwork:()=>network,getParty:()=>partyUI,root:ui.root.querySelector(".town-heading"),system:chatUI.system,
     canStart:trip=>party.canStart(trip),stageName:stage=>party.stageName?.(stage),
     onPresence:()=>{void network?.refresh?.();},

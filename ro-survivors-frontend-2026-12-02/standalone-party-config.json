@@ -1,4 +1,4 @@
 {
-  "enabled": false,
-  "serverUrl": "https://party.philforge.com/v2/"
+  "enabled": true,
+  "serverUrl": "http://35.252.232.100/party/"
 }
