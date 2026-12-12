@@ -20,10 +20,12 @@ export const TOWN_GATE_DX = -4.5;
 export const TOWN_PLAZA_LAYOUT = Object.freeze({
   event: { x: 0, y: -15, dir: 0 },
   festival: { x: 7, y: -18, dir: 1 },
+  mochi_special_refine: { x: 12, y: -17, dir: 1 },
   chronicle: { x: -4, y: -15, dir: 7 },
   captain: { x: 4, y: -15, dir: 0 },
   petkeeper: { x: -9, y: -14, dir: 7 },
   smith: { x: 9, y: -14, dir: 1 },
+
   stylist: { x: -11, y: -9, dir: 6 },
   jeweler: { x: 11, y: -9, dir: 2 },
   presets: { x: -9, y: -4, dir: 5 },

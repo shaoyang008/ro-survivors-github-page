@@ -5610,3 +5610,5 @@ registerPyramidGearDrops(Ff); registerOrcVillageGearDrops(Ff);registerLabyrinthG
 export function ultimateLockReason(...args){return __mochiTalentRules.ultimateLockReason(...args)}
 export function ultimateConflictGroups(...args){return __mochiTalentRules.ultimateConflictGroups(...args)}
 export function registerDevDoubleAttack(){return __mochiThiefIntegration.initial()}
+
+export { ty as mochiRefineSkillPool, E8 as mochiRefineBasicCap };
