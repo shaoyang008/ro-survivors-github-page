@@ -78,8 +78,10 @@ export async function verifyPyramidStatusPull(page) {
         let pair;
         outer: for (let y = 5; y < w.walk.h - 5; y++) for (let x = 5; x < w.walk.w - 9; x++) {
           const a = { x: (x + .5) * 32, y: (y + .5) * 32 }, b = { x: a.x + 256, y: a.y };
+          // A blocked pull needs room before the wall: actors keep half a cell from walls.
           if (w.spawnable(a.x, a.y) && w.spawnable(b.x, b.y)
-              && w.walk.lineClear(a.x, a.y, b.x, b.y) !== blocked) { pair = { a, b }; break outer; }
+              && w.walk.lineClear(a.x, a.y, b.x, b.y) !== blocked
+              && w.walk.lineClear(b.x, b.y, b.x - 64, b.y)) { pair = { a, b }; break outer; }
         }
         if (!pair) throw Error(`No ${kind} pull fixture`);
         Object.assign(w.player, pair.a); w.walk.updateFlow(w.player.x, w.player.y);

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { LABYRINTH_MONSTERS, LABYRINTH_WAVES, LABYRINTH_GEAR_SOURCES, registerLabyrinthGearDrops } from "../ro-survivors-frontend-2026-12-02/standalone-labyrinth.js";
+import { LABYRINTH_MONSTERS, LABYRINTH_WAVES, LABYRINTH_MOB_LEVELS, LABYRINTH_GEAR_SOURCES, registerLabyrinthGearDrops } from "../ro-survivors-frontend-2026-12-02/standalone-labyrinth.js";
 
 const assets = new URL("../ro-survivors-frontend-2026-12-02/assets/", import.meta.url);
 const read = path => readFileSync(new URL(path, assets));
@@ -48,7 +48,7 @@ test("Labyrinth Forest plays on the native prt_maze02 forest with the client's m
   assert.equal(provenance.bgm.track, "16.mp3");
   const bgm = read(manifest.bgm.labyrinth);
   assert.ok(provenance.sources.some(source => source.file === "extracted/app/BGM/16.mp3" && source.sha256 === sha(bgm)));
-  assert.match(data, /labyrinth:\{map:"prt_maze02",bgm:"labyrinth",waves:laO,runLength:720,jobCap:46,/);
+  assert.match(data, /labyrinth:\{map:"prt_maze02",bgm:"labyrinth",waves:laO,mobLevels:LABYRINTH_MOB_LEVELS,runLength:720,enemyLevels:\{vagabond_wolf:50,ghostring:51\},mobExp:1\.94,jobCap:46,/);
   assert.match(data, /laO=LABYRINTH_WAVES,/);
   assert.match(data, /bosses:\[\{t:180,id:"vagabond_wolf"\},\{t:360,id:"ghostring"\},\{t:540,id:"baphomet"\}\]/);
   assert.doesNotMatch(data, /mood:"maze"/);
@@ -75,4 +75,13 @@ test("Labyrinth Forest waves only spawn prt_maze03 residents with client sprites
     assert.deepEqual(table[id], table[source]);
     assert.notEqual(table[id], table[source]);
   }
+});
+
+test("every Labyrinth Forest regular counts as a Lv 48–52 monster for EXP on this stage only", () => {
+  const regulars = new Set(LABYRINTH_WAVES.flatMap(wave => wave.pool));
+  regulars.add("baphomet_jr"); // Baphomet's summons
+  assert.deepEqual(Object.keys(LABYRINTH_MOB_LEVELS).sort(), [...regulars].sort());
+  for (const [id, level] of Object.entries(LABYRINTH_MOB_LEVELS)) assert.ok(level >= 48 && level <= 52, id);
+  // Other stages keep the shared monster levels.
+  assert.match(data, /Q\(\{id:"baphomet_jr",name:"Baphomet Jr\.",level:50,/);
 });

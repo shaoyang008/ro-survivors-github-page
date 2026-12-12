@@ -68,6 +68,8 @@ function fixture({ standalone = true } = {}) {
     pt: {},
     W: null, Ht: null, Js: false, Ot: null, We: [],
     td() {}, Wf() {}, Tw() {}, bT() {}, ID: () => null, DC() {},
+    // These settle wins; the death-only Revive offer is covered in standalone-revive-perk.test.mjs.
+    standaloneReviveOffer: () => false,
   };
   vm.createContext(context);
   vm.runInContext(implementations, context);

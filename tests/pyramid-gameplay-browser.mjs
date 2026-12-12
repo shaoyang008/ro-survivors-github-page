@@ -20,7 +20,7 @@ export async function verifyPyramidGameplay(page) {
       const before = w.charExp.base;
       w.forceKill(enemy);
       outcomes.push({ id, level: enemy.def.level, originalLevel: t.Xe[id].level,
-        expectedBase: original.exp, baseGained: w.charExp.base - before,
+        expectedBase: original.exp * w.script.mobExp, baseGained: w.charExp.base - before,
         previousBase: original.exp * t.eb(44, original.level),
         hp: enemy.maxHp, previousHp: baseline.maxHp, damage: enemy.damage, previousDamage: baseline.damage });
     }

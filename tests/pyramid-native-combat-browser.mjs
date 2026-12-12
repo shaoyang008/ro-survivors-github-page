@@ -66,12 +66,16 @@ export async function verifyPyramidNativeCombat(page) {
       if (!(nw && se && !ne && !sw) && !(ne && sw && !nw && !se)) continue;
       const a = { x: (x + 1) * 32 + (nw ? -.25 : .25), y: (y + 1) * 32 - .25 };
       const b = { x: (x + 1) * 32 + (nw ? .25 : -.25), y: (y + 1) * 32 + .25 };
+      const cell = p => w.walk.cellOf(p[0], p[1]);
       corners.push({ a, b, forward: w.walk.resolve(a.x, a.y, b.x, b.y),
         swept: w.walk.resolveSwept(a.x, a.y, b.x, b.y),
         reverse: w.walk.resolveSwept(b.x, b.y, a.x, a.y),
         lineClear: w.walk.lineClear(a.x, a.y, b.x, b.y),
         pathLength: w.walk.pathTo(a.x, a.y, b.x, b.y)?.length,
-        otherStage: legacy.resolveSwept(a.x, a.y, b.x, b.y) });
+        otherStage: legacy.resolveSwept(a.x, a.y, b.x, b.y),
+        cellA: w.walk.cellOf(a.x, a.y), cellB: w.walk.cellOf(b.x, b.y) });
+      const last = corners.at(-1);
+      Object.assign(last, { forwardCell: cell(last.forward), sweptCell: cell(last.swept), reverseCell: cell(last.reverse) });
     }
     t.close();
     return { fixture, contacts: results, chases, corners, blockedHits: hits.filter(hit => hit.blocked) };
@@ -87,9 +91,14 @@ export async function verifyPyramidNativeCombat(page) {
   }
   assert.equal(navigation.corners.length, 9, "all nine zero-width wall corners must be covered");
   for (const corner of navigation.corners) {
-    assert.deepEqual(corner.forward, [corner.a.x, corner.a.y]);
-    assert.deepEqual(corner.swept, [corner.a.x, corner.a.y]);
-    assert.deepEqual(corner.reverse, [corner.b.x, corner.b.y]);
+    // Wall clearance may move the actor away from the corner, but never into the other cell.
+    assert.equal(corner.forwardCell, corner.cellA);
+    assert.equal(corner.sweptCell, corner.cellA);
+    assert.equal(corner.reverseCell, corner.cellB);
+    for (const point of [corner.forward, corner.swept, corner.reverse]) {
+      assert.ok(point[0] % 32 >= 15.99 && point[0] % 32 <= 16.01 && point[1] % 32 >= 15.99 && point[1] % 32 <= 16.01,
+        `an actor beside a zero-width corner keeps half a cell from both walls: ${point}`);
+    }
     assert.equal(corner.lineClear, false);
     assert.ok(corner.pathLength > 1, "click-to-move must use the real corridor");
     assert.deepEqual(corner.otherStage, [corner.b.x, corner.b.y], "ordinary maps retain their existing collision policy");

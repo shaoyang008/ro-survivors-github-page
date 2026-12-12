@@ -27,6 +27,7 @@ function fixture({ saved = null, mvps = [], record = {} } = {}) {
     Qu: (level, exp, gain) => [level, exp + gain], Wi: () => 50,
     kh: 99, Zr() {}, xh() {}, YI() {}, hB() {}, z_() {}, $o: n => n, hk: n => n,
     io: character => { hero = structuredClone(character); },
+    castleAwaitsPromotion: () => false,
   };
   vm.createContext(context);
   vm.runInContext(extract("const wu=", "function sC()") + extract("function Rw(", "function Lh("), context);

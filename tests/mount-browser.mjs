@@ -22,5 +22,27 @@ export async function verifyMount(page) {
     return out;
   });
   assert.deepEqual(report, { knight: "knight_peco", crusader: "crusader_peco" });
+  report.shield = await page.evaluate(async () => {
+    const t = window.__roTest, check = (ok, message) => { if (!ok) throw Error(message); };
+    const look = { gender: "m", hair: 1, hairColor: 0, cloth: 0 }, equip = { shield: 2101 };
+    const shieldAt = (sheets, dir) => {
+      const layer = t.RE(sheets, "ready", dir, 0, 0).layers.find(l => l.role.startsWith("shield"));
+      return layer && [layer.x, layer.y];
+    };
+    const out = {};
+    for (const job of ["knight", "crusader"]) {
+      const plain = await t.Ta(job, look, equip), ride = await t.Ta(`${job}_peco`, look, equip);
+      check(!plain.shieldBase, `A ${job} on foot moves its shield`);
+      check(ride.shieldBase, `A ${job} on a Peco does not know where its borrowed shield sat`);
+      out[job] = [0, 3].map(dir => {
+        check(String(shieldAt(plain, dir)) === "0,0", `A ${job} on foot draws its shield away from the body`);
+        return shieldAt(ride, dir);
+      });
+    }
+    return out;
+  });
+  // A Peco rider borrows the shield drawn for the job on foot. It moves with
+  // the rider, by how far the rider's anchor sits from the body on foot.
+  assert.deepEqual(report.shield, { knight: [[2, -21], [8, -21]], crusader: [[11, -25], [13, -19]] });
   return report;
 }

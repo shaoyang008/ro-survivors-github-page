@@ -1,12 +1,22 @@
 import { TOWN_MAP, cleanText, validPeerId, validWhisperKey } from "./standalone-town-protocol.js";
 
 import {validTownPartyMessage} from "./standalone-town-party-protocol.js";
+import {validTownInspectMessage, MAX_INSPECT_JSON} from "./standalone-town-inspect-protocol.js";
 
 const encode = value => btoa(String.fromCharCode(...new Uint8Array(value))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const decode = value => Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), character => character.charCodeAt(0));
 const utf8 = new TextEncoder();
 const header = (packet, room) => utf8.encode(JSON.stringify([1, TOWN_MAP, room, packet.from, packet.to, packet.messageId, packet.kind]));
 const receipts = new WeakMap();
+// Encrypted payloads by kind. Each structured kind has its own validator, so a
+// chat line can never be read as an invitation or an equipment profile.
+const CODECS = {
+  message: { ack: "ack", wrap: text => ({ text: cleanText(text) }), unwrap: value => cleanText(value?.text), max: 1024 },
+  party: { ack: "party-ack", wrap: data => ({ party: validTownPartyMessage(data) }), unwrap: value => validTownPartyMessage(value?.party), max: 1024 },
+  inspect: { ack: "inspect-ack", wrap: data => ({ inspect: validTownInspectMessage(data) }), unwrap: value => validTownInspectMessage(value?.inspect), max: Math.ceil((MAX_INSPECT_JSON * 3 + 200) * 4 / 3) },
+};
+const ACKS = new Set(Object.values(CODECS).map(codec => codec.ack));
+const codecOf = kind => typeof kind === "string" && Object.hasOwn(CODECS, kind) ? CODECS[kind] : null;
 async function peerId(publicKey) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(`ro-town-whisper-key-v1:${publicKey}`)));
   const hex = Array.from(digest.slice(0, 16), value => value.toString(16).padStart(2, "0")).join("");
@@ -40,24 +50,25 @@ export async function createWhisperIdentity() {
       const peer = await key(peerKey);
       if (packet.from !== id || packet.to !== peer.id) throw new Error("Whisper session key mismatch");
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const body = utf8.encode(JSON.stringify(packet.kind === "party" ? {party: validTownPartyMessage(text)} : { text: cleanText(text) }));
+      const body = utf8.encode(JSON.stringify((codecOf(packet.kind) ?? CODECS.message).wrap(text)));
       const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: header(packet, room), tagLength: 128 }, peer.aes, body);
       return { ...packet, iv: encode(iv), body: encode(ciphertext) };
     },
     async open(peerKey, packet, room) {
+      const max = codecOf(packet?.kind)?.max ?? (ACKS.has(packet?.kind) ? 1024 : 0);
       if (!packet || !validPeerId(packet.from) || !validPeerId(packet.to) || !validPeerId(packet.messageId)
-          || !["message", "ack", "party", "party-ack"].includes(packet.kind) || typeof packet.iv !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(packet.iv)
-          || typeof packet.body !== "string" || !/^[A-Za-z0-9_-]{24,1024}$/.test(packet.body)) throw new Error("Invalid whisper packet");
+          || !max || typeof packet.iv !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(packet.iv)
+          || typeof packet.body !== "string" || packet.body.length < 24 || packet.body.length > max || !/^[A-Za-z0-9_-]+$/.test(packet.body)) throw new Error("Invalid whisper packet");
       const peer = await key(peerKey);
       if (packet.to !== id || packet.from !== peer.id) throw new Error("Whisper session key mismatch");
       const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode(packet.iv), additionalData: header(packet, room), tagLength: 128 }, peer.aes, decode(packet.body));
       const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
-      return packet.kind === "party" ? validTownPartyMessage(value.party) : cleanText(value.text);
+      return (codecOf(packet.kind) ?? CODECS.message).unwrap(value);
     },
   });
 }
 
-export function createWhisperTransport({ id, room, identity, getPeer, online, sendInbox, onWhisper, onParty = () => {}, timeout = 6000 }) {
+export function createWhisperTransport({ id, room, identity, getPeer, online, sendInbox, onWhisper, onParty = () => {}, onInspect = () => {}, timeout = 6000 }) {
   const pending = new Map(), received = receipts.get(identity) ?? new Set();
   receipts.set(identity, received);
   let closed = false, receiving = 0;
@@ -69,7 +80,8 @@ export function createWhisperTransport({ id, room, identity, getPeer, online, se
   };
   return {
     async send(peer, text, kind = "message") {
-      if (!["message", "party"].includes(kind) || kind === "party" && !validTownPartyMessage(text)) return {ok: false, reason: "invalid"};
+      const codec = codecOf(kind);
+      if (!codec || kind !== "message" && !codec.unwrap(codec.wrap(text))) return {ok: false, reason: "invalid"};
       if (closed || !online()) return { ok: false, reason: "offline" };
       if (!validWhisperKey(peer?.whisperKey)) return { ok: false, reason: "unsupported" };
       if (pending.size >= 8) return { ok: false, reason: "wait" };
@@ -79,7 +91,7 @@ export function createWhisperTransport({ id, room, identity, getPeer, online, se
       catch { return { ok: false, reason: "unsupported" }; }
       if (closed || !online()) return { ok: false, reason: "offline" };
       return new Promise(resolve => {
-        pending.set(messageId, { peer: peer.id, ack: kind === "party" ? "party-ack" : "ack", resolve, timer: setTimeout(() => finish(messageId, { ok: false, reason: "timeout" }), timeout) });
+        pending.set(messageId, { peer: peer.id, ack: codec.ack, resolve, timer: setTimeout(() => finish(messageId, { ok: false, reason: "timeout" }), timeout) });
         void sendInbox(peer.id, encrypted).then(ok => {
           if (!ok) finish(messageId, { ok: false, reason: "offline" });
         }).catch(() => finish(messageId, { ok: false, reason: "offline" }));
@@ -93,7 +105,7 @@ export function createWhisperTransport({ id, room, identity, getPeer, online, se
       try {
         const text = await identity.open(peer.whisperKey, value, room);
         if (closed || !online() || getPeer(peer.id)?.whisperKey !== peer.whisperKey) return;
-        if (["ack", "party-ack"].includes(value.kind)) {
+        if (ACKS.has(value.kind)) {
           if (pending.get(value.messageId)?.peer === peer.id && pending.get(value.messageId)?.ack === value.kind) finish(value.messageId, { ok: true });
           return;
         }
@@ -103,9 +115,10 @@ export function createWhisperTransport({ id, room, identity, getPeer, online, se
           received.add(seen);
           if (received.size > 500) received.delete(received.values().next().value);
           if (value.kind === "party") onParty({ id: peer.id, name: peer.name, data: text });
+          else if (value.kind === "inspect") onInspect({ id: peer.id, name: peer.name, data: text });
           else onWhisper({ id: peer.id, name: peer.name, text, messageId: value.messageId });
         }
-        const ack = await identity.seal(peer.whisperKey, packet(peer.id, value.messageId, value.kind === "party" ? "party-ack" : "ack"), room);
+        const ack = await identity.seal(peer.whisperKey, packet(peer.id, value.messageId, codecOf(value.kind).ack), room);
         if (!closed && online()) await sendInbox(peer.id, ack);
       } catch { /* Reject undecryptable, forged or malformed inbox messages. */ }
       finally { receiving--; }

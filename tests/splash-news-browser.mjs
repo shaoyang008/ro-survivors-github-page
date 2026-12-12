@@ -12,6 +12,12 @@ const gameRoot = path.join(repo, "ro-survivors-frontend-2026-12-02");
 const output = path.join(repo, "test-results/splash");
 await mkdir(output, { recursive: true });
 const release = JSON.parse(await readFile(path.join(gameRoot, "release.json"), "utf8"));
+// 今日更新 lists the current release plus the archived ones from the same day.
+const today = [release];
+for (const entry of release.history ?? []) {
+  if (!release.date || entry.date !== release.date) break;
+  today.push(entry);
+}
 const prefix = "/ro-survivors-github-page/";
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2", ".ogg": "audio/ogg", ".mp3": "audio/mpeg" };
 const server = createServer(async (request, response) => {
@@ -119,8 +125,8 @@ try {
   await ready(page);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(800);
-  assert.equal(await page.locator("[data-sp-today-meta]").innerText(), `${release.version} — ${release.date}`);
-  assert.equal(await page.locator(".sp-today-list li").count(), release.changes.length);
+  assert.equal(await page.locator("[data-sp-today-meta]").innerText(), `${today.map(entry => entry.version).join("、")} — ${release.date}`);
+  assert.equal(await page.locator(".sp-today-list li").count(), today.reduce((count, entry) => count + entry.changes.length, 0));
   assert.equal(requests, 1, "the preview and full history share one release request");
   const contrast = await page.evaluate(() => {
     const rgb = value => [...value.matchAll(/rgba?\(([^)]+)\)/g)].map(match => match[1].split(/[,/\s]+/).filter(Boolean).map(Number)).filter(color => color[3] === undefined || color[3] === 1);

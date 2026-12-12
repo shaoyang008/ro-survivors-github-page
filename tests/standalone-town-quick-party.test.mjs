@@ -216,7 +216,7 @@ test("cancelling leaves the quick room and stops advertising", async () => {
 test("start refuses an existing party, a blocked character and invalid trips", () => {
   const world = town();
   const a = world.add("a","甲");
-  assert.match(a.quick.start({stage:"labyrinth",diff:{}}), /不開放快速組隊/);
+  assert.match(a.quick.start({stage:"sunken_story",diff:{}}), /不開放快速組隊/);
   const blocked = createQuickParty({myId:"x",getNetwork:()=>null,getParty:()=>({room:null}),canStart:()=>"請先完成單人戰鬥。",every:()=>0,stopEvery:()=>{}});
   assert.equal(blocked.start(tripA), "請先完成單人戰鬥。");
   const busy = createQuickParty({myId:"y",getNetwork:()=>null,getParty:()=>({room:{phase:"lobby"}}),every:()=>0,stopEvery:()=>{}});

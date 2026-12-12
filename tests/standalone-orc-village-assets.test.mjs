@@ -83,7 +83,7 @@ test("every Orc Village regular counts as a Lv 44–48 monster for EXP on this s
   regulars.add("orc_warrior"); // Orc Hero's reinforcements
   assert.deepEqual(Object.keys(ORC_VILLAGE_MOB_LEVELS).sort(), [...regulars].sort());
   for (const [id, level] of Object.entries(ORC_VILLAGE_MOB_LEVELS)) assert.ok(level >= 44 && level <= 48, id);
-  assert.match(data, /orc_village:\{map:"gef_fild10",bgm:"orc_village",waves:orO,mobLevels:ORC_VILLAGE_MOB_LEVELS,/);
+  assert.match(data, /orc_village:\{map:"gef_fild10",bgm:"orc_village",waves:orO,mobLevels:ORC_VILLAGE_MOB_LEVELS,runLength:720,enemyLevels:\{high_orc:46,goblin_leader:47\},mobExp:1\.35,/);
   // Prontera Castle and other stages keep the shared monster levels.
   assert.match(data, /Q\(\{id:"orc_warrior",name:"Orc Warrior",level:31,/);
   const main = readFileSync(new URL("../build/main-B5fPZH1M.js", assets), "utf8");

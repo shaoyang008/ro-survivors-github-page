@@ -2,9 +2,10 @@ import {createTownChatFeed} from "./standalone-town-chat-feed.js";
 import { TOWN_MAP, TOWN_VERSION, CHAT_INTERVAL, cleanText, validPeerId, parsePeer, validateMotion, validateLook } from "./standalone-town-protocol.js";
 import { createWhisperIdentity, createWhisperTransport } from "./standalone-town-whisper.js";
 
-export async function createTownNetwork({ config, id, metadata, area, jobs, equipment, onPeer, onMotion, onLook = () => {}, onLeave, onChat, onWhisper = () => {}, onRelayStatus = () => {}, onParty = () => {}, partyInvites = false, onEmote = () => {}, onStatus, onCount, clientFactory, whisperIdentity }) {
+export async function createTownNetwork({ config, id, metadata, area, jobs, equipment, onPeer, onMotion, onLook = () => {}, onLeave, onChat, onWhisper = () => {}, onRelayStatus = () => {}, onParty = () => {}, onInspect = () => {}, partyInvites = false, onEmote = () => {}, onStatus, onCount, clientFactory, whisperIdentity }) {
   const identity = await (whisperIdentity ?? createWhisperIdentity());
-  const snapshot = () => ({ ...metadata(), whisperKey: identity.publicKey, partyInvites: partyInvites ? 1 : 0 });
+  // inspect: 1 tells peers this client answers 查看裝備 requests.
+  const snapshot = () => ({ ...metadata(), whisperKey: identity.publicKey, partyInvites: partyInvites ? 1 : 0, inspect: 1 });
   const createClient = clientFactory ?? (await import("./vendor/supabase-client.js")).createClient;
   const client = createClient(config.supabaseUrl, config.publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -24,7 +25,7 @@ export async function createTownNetwork({ config, id, metadata, area, jobs, equi
     try { return (await target.httpSend("whisper", payload)).success === true; }
     finally { await client.removeChannel(target); }
   }
-  const whispers = createWhisperTransport({ id, room: channelName, identity, getPeer: peerId => peers.get(peerId), online: isCurrent, sendInbox, onWhisper, onParty });
+  const whispers = createWhisperTransport({ id, room: channelName, identity, getPeer: peerId => peers.get(peerId), online: isCurrent, sendInbox, onWhisper, onParty, onInspect });
 
   const feedAbort=new AbortController();
   const feedTask=createTownChatFeed({config,client,signal:feedAbort.signal,onMessage:message=>{
@@ -246,6 +247,12 @@ export async function createTownNetwork({ config, id, metadata, area, jobs, equi
       if (!isCurrent() || !Number.isInteger(value) || value < 0 || value > 97 || performance.now() - lastEmote < CHAT_INTERVAL) return false;
       lastEmote = performance.now();
       return broadcast("emote", value);
+    },
+    async sendInspect(peerId, data) {
+      const peer = peers.get(peerId);
+      if (!peer) return {ok:false,reason:"missing"};
+      if (!peer.inspect) return {ok:false,reason:"unsupported"};
+      return whispers.send(peer, data, "inspect");
     },
     resync() { if (isCurrent()) void broadcast("hello", {}); },
     async close() {

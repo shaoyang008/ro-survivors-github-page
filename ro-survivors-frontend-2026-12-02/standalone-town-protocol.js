@@ -177,5 +177,5 @@ export function parsePeer(value, id, area, jobs, equipment) {
   const lookSeq = value.lookSeq ?? 0;
   if (!Number.isSafeInteger(lookSeq) || lookSeq < 0) return null;
   const quick = validQuickSeek(value.quick);
-  return { id, name, look, lookSeq, motion, partyInvites: value.partyInvites === 1, ...(validWhisperKey(value.whisperKey) ? { whisperKey: value.whisperKey } : {}), ...(quick && value.partyInvites === 1 ? { quick } : {}) };
+  return { id, name, look, lookSeq, motion, partyInvites: value.partyInvites === 1, inspect: value.inspect === 1 && validWhisperKey(value.whisperKey), ...(validWhisperKey(value.whisperKey) ? { whisperKey: value.whisperKey } : {}), ...(quick && value.partyInvites === 1 ? { quick } : {}) };
 }

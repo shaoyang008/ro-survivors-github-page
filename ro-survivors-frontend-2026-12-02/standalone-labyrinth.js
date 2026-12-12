@@ -9,6 +9,15 @@ export const LABYRINTH_MONSTERS = Object.freeze([
   { id: "killer_mantis", name: "Killer Mantis", level: 29, hp: 3775, speed: 95, damage: 34, exp: 19, radius: 18 },
 ].map(def => Object.freeze(def)));
 
+// Labyrinth Forest is a Lv 48–52 stage, but its residents keep their low native
+// levels (Stem Worm 23 to Hunter Fly 30). Base EXP halves for every level the
+// character is above the monster, so these levels apply only to kills on this
+// stage, in the order of the native levels. They do not change monster
+// strength, which comes from the stage's own scaling.
+export const LABYRINTH_MOB_LEVELS = Object.freeze({
+  stem_worm: 48, side_winder: 49, mantis: 50, killer_mantis: 51, hunter_fly: 52, baphomet_jr: 52,
+});
+
 // zh-TW names from the client's own navigation table.
 export const LABYRINTH_NAMES_ZH = Object.freeze({
   "Stem Worm": "灰森靈", "Side Winder": "黑蛇", "Hunter Fly": "赤蒼蠅", Mantis: "螳螂", "Killer Mantis": "狂暴螳螂",

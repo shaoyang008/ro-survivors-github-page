@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Party Pyramid and Orc Village on the real map: a monster just across a wall from the host but
+// Party Pyramid, Orc Village and Labyrinth Forest on the real map: a monster just across a wall from the host but
 // a short walk from a teammate must chase the teammate and follow the flow
 // field toward them, instead of pressing against the wall toward the host.
 export async function verifyPyramidPartyFlow(page, stage = "pyramid") {
@@ -18,9 +18,14 @@ export async function verifyPyramidPartyFlow(page, stage = "pyramid") {
     // Find a teammate spot and a monster spot on the host's screen where the
     // host is nearer in a straight line but the teammate is nearer on foot.
     // Start from the spawn point; open maps such as Orc Village may need the
-    // host moved next to a house or fence first.
-    const hostCells = [walk.cellOf(host.x, host.y)];
+    // host moved next to a house or fence first. Then try spots spread over the
+    // walkable cells: Labyrinth Forest's narrow paths cover few grid cells, so
+    // the evenly spaced grid spots rarely land on them.
+    const hostCells = [walk.cellOf(host.x, host.y)], walkable = [];
     for (let h = 0; h < walk.mask.length; h += 211) if (walk.mask[h]) hostCells.push(h);
+    for (let h = 0; h < walk.mask.length; h++) if (walk.mask[h]) walkable.push(h);
+    const stride = Math.max(1, Math.floor(walkable.length / 800));
+    for (let k = 0; k < walkable.length; k += stride) hostCells.push(walkable[k]);
     let pick, fromHost;
     search: for (const h of hostCells) {
       if (h !== hostCells[0]) ({ x: host.x, y: host.y } = centre(h));

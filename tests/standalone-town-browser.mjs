@@ -424,6 +424,32 @@ try {
   report.replyTargetsExactPeer = true;
   report.playerMenuStartsWhisper = true;
   report.encryptedAgainstInboxEavesdropper = true;
+  // 查看裝備 opens the original inspect panel with the other player's own save.
+  // 乙 spent a talent point in the character panel step above.
+  const { equipped: bobGear, talents: bobTalents } = await bob.page.evaluate(() => { const c = window.__townHarness.character(); return { equipped: c.equipped, talents: c.talents }; });
+  await alice.page.locator(`.town-player-name[data-peer-id="${bobId}"]`).click();
+  await alice.page.locator('[data-town-party="inspect"]').click();
+  await alice.page.locator("#inspect:not(.hidden)").waitFor({timeout:15000});
+  assert.match(await alice.page.locator("#ins-title").textContent(), /^南門測試乙 · /);
+  assert.equal(await alice.page.locator('#ins-equip .equip-slot:not([data-uid=""])').count(), Object.values(bobGear).filter(Boolean).length);
+  await alice.page.locator('#inspect .tab-btn[data-tab="stats"]').click();
+  await alice.page.locator('#inspect .tab-btn[data-tab="job"]').click();
+  // The game's talent ids contain dots; the job tab must show the points spent.
+  const spent = await alice.page.locator("#ins-trees .tree-tab b").evaluateAll(nodes => nodes.reduce((sum, node) => sum + (parseInt(node.textContent, 10) || 0), 0));
+  assert.ok(spent > 0 && spent === Object.values(bobTalents).reduce((sum, rank) => sum + rank, 0), `the other player's talent points appear in the job tab (${spent})`);
+  await alice.page.screenshot({path:fileURLToPath(new URL("inspect-job-desktop.png",results)),animations:"disabled"});
+  await alice.page.locator('#inspect .tab-btn[data-tab="equip"]').click();
+  await alice.page.screenshot({path:fileURLToPath(new URL("inspect-desktop.png",results)),animations:"disabled"});
+  await alice.page.keyboard.press("Escape");
+  await alice.page.locator("#inspect").waitFor({state:"hidden"});
+  // Reopening at once uses the kept profile instead of meeting the answer limit.
+  await alice.page.locator(`.town-player-name[data-peer-id="${bobId}"]`).click();
+  await alice.page.locator('[data-town-party="inspect"]').click();
+  await alice.page.locator("#inspect:not(.hidden)").waitFor({timeout:1000});
+  await alice.page.locator("#ins-close").click();
+  await alice.page.locator("#inspect").waitFor({state:"hidden"});
+  assert.equal(await alice.page.locator("#chat-log .system").filter({hasText:"沒有回應"}).count(), 0);
+  report.inspectOtherPlayersEquipment = true;
   await alice.page.locator(`.town-player-name[data-peer-id="${bobId}"]`).click();
   await alice.page.locator('[data-town-party="whisper"]').click();
   await alice.page.locator("#chat-tabs .general").click();

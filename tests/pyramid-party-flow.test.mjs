@@ -62,6 +62,12 @@ test("party Orc Village uses the same multi-member field, since houses and fence
   assert.equal(pyramidPartyChaseTarget(game, at(5, 3)), guest);
 });
 
+test("party Labyrinth Forest uses the same multi-member field, since its tree walls block sight too", () => {
+  const { game, guest } = party("labyrinth");
+  assert.equal(updatePyramidPartyFlow(game), true);
+  assert.equal(pyramidPartyChaseTarget(game, at(5, 3)), guest);
+});
+
 test("solo runs, other stages and a party without living teammates keep the native single-source field", () => {
   assert.equal(updatePyramidPartyFlow(party("geffen").game), false);
   const solo = party();

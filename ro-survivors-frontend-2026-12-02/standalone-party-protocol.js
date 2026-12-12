@@ -50,13 +50,13 @@ export function validatePartyProfile(value) {
   return result;
 }
 
-// Original co-op stages plus Pyramid and Orc Village, whose monsters path
-// toward every party member. Other stages with custom solo mechanics have not
-// been verified with party sync.
-export const PARTY_STAGES = Object.freeze(["prontera","sewer","sunken","byalan","payon","payon_cave","prt_castle","geffen","goblin_camp","goblin_throne","louyang","pyramid","orc_village"]);
+// Original co-op stages plus Pyramid, Orc Village and Labyrinth Forest, whose
+// monsters path toward every party member. Other stages with custom solo
+// mechanics have not been verified with party sync.
+export const PARTY_STAGES = Object.freeze(["prontera","sewer","sunken","byalan","payon","payon_cave","prt_castle","geffen","goblin_camp","goblin_throne","louyang","pyramid","orc_village","labyrinth"]);
 const partyStages = new Set(PARTY_STAGES);
 // Tier-3 stages accept the optional challenge checks of the native difficulty dialog.
-const challengeStages = new Set(["geffen","goblin_camp","goblin_throne","pyramid","orc_village"]);
+const challengeStages = new Set(["geffen","goblin_camp","goblin_throne","pyramid","orc_village","labyrinth"]);
 const challengeKeys = ["bossUp","revenge","totem","caster"];
 // Native party difficulty ceilings (solo allows higher values).
 export const PARTY_DIFF_LIMITS = Object.freeze({count:3,damage:1.5,hp:2,speed:1.5,events:2});
@@ -113,7 +113,9 @@ export function validateBattleData(value) {
       && (value.pn===undefined || rows("pn",7)) && (value.pg===undefined || numbers("pg")) && (value.e===undefined || numbers("e")&&value.e.length===7);
     case "hits": return lists(["h"]) && value.h.every(row => Array.isArray(row) && row.length === 2 && row.every(finite))
       && (value.c===undefined || rows("c",7)) && (value.x===undefined || numbers("x")) && (value.z===undefined || rows("z",3));
-    case "me": return ["x","y","f","hp","mhp"].every(key => finite(value[key])) && Math.abs(value.x)<=1000000 && Math.abs(value.y)<=1000000;
+    case "me": return ["x","y","f","hp","mhp"].every(key => finite(value[key])) && Math.abs(value.x)<=1000000 && Math.abs(value.y)<=1000000
+      // A Mirror Image clone standing in for the sender.
+      && (value.dc === undefined || numbers("dc") && value.dc.length === 2 && value.dc.every(n => Math.abs(n) <= 1000000));
     case "acts": return rows("a",3,3);
     case "skills": return lists(["s"]);
     case "help": return finite(value.x) && finite(value.y) && record(value.h) && typeof value.h.src === "string";

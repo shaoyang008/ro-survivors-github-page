@@ -9,6 +9,7 @@
     "test:browser": "node tests/standalone-browser.mjs",
     "test:gameover-loot": "node tests/gameover-loot-browser.mjs",
     "test:battle-controls": "node --test tests/battle-controls.test.mjs && node tests/battle-controls-browser.mjs",
+    "test:revive": "node --test tests/standalone-revive-perk.test.mjs && node tests/revive-perk-browser.mjs",
     "test:town": "node --test tests/standalone-town.test.mjs && node tests/standalone-town-browser.mjs",
     "test:town:load": "node tests/standalone-town-load.mjs",
     "test:town:latency": "node tests/standalone-town-latency.mjs",
@@ -16,6 +17,7 @@
     "test:update": "node --test tests/standalone-update.test.mjs && node tests/standalone-update-browser.mjs",
     "build:realtime": "node scripts/build-realtime-client.mjs",
     "test:talents": "node tests/talent-reachability.mjs",
+    "test:awakening": "node tests/standalone-awakening-browser.mjs",
     "party:server": "node server/party-server.mjs",
     "test:party": "node --test tests/standalone-party-*.test.mjs && node tests/standalone-party-browser.mjs",
     "test:tower": "node tests/standalone-tower-browser.mjs",
@@ -25,6 +27,8 @@
     "test:rooms:load": "node tests/standalone-town-rooms-load.mjs",
     "test:captain": "node --test tests/standalone-town-captain.test.mjs && node tests/standalone-captain-browser.mjs",
     "test:party:snake": "node tests/standalone-party-snake-browser.mjs",
+    "test:party:castle": "node tests/standalone-party-castle-story-browser.mjs",
+    "test:party:labyrinth": "node tests/standalone-party-labyrinth-browser.mjs",
     "test:town-services": "node --test tests/standalone-town-services.test.mjs && node tests/standalone-town-services-browser.mjs"
   },
   "devDependencies": {

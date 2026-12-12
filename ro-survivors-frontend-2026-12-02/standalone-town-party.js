@@ -5,7 +5,7 @@ const failures = {missing:"對方已離開南門。",unsupported:"對方尚未�
 
 // Guest invitations use south-gate session IDs, never a possibly duplicated name.
 // Room admission and the three-person limit remain enforced by the party server.
-export function mountTownPartyInvites({lobby,getNetwork,getParty,system,whisperTo,getQuick=()=>null}) {
+export function mountTownPartyInvites({lobby,getNetwork,getParty,system,whisperTo,getQuick=()=>null,inspect=null}) {
   let incoming=null,accepting=false,destroyed=false,sending=false;
   const outgoing=new Map(),seen=new Set(),cooldowns=new Map(),receivedAt=new Map();
   const panel=document.createElement("aside");panel.id="town-party-invitation";panel.className="ro-window";panel.hidden=true;
@@ -115,7 +115,8 @@ export function mountTownPartyInvites({lobby,getNetwork,getParty,system,whisperT
     lobby.keys.clear();lobby.movePath=null;
     const menu=document.createElement("div");menu.className="player-menu town-player-menu";menu.id="player-menu";
     const name=document.createElement("b");name.textContent=peer.name;menu.append(name);
-    for(const [label,action,run] of [["邀請組隊","invite",()=>void invite(peer.id)],["密語","whisper",()=>whisperTo(peer.id,peer.name)],["關閉","close",()=>{}]]){
+    const actions=[["邀請組隊","invite",()=>void invite(peer.id)],...(inspect?[["查看裝備","inspect",()=>void inspect(peer.id)]]:[]),["密語","whisper",()=>whisperTo(peer.id,peer.name)],["關閉","close",()=>{}]];
+    for(const [label,action,run] of actions){
       const button=document.createElement("button");button.type="button";button.className="ro-btn small";button.textContent=label;button.dataset.townParty=action;
       button.onclick=()=>{lobby.closeMenu();run();};menu.append(button);
     }

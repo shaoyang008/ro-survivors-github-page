@@ -16,7 +16,8 @@ test("party trips accept original co-op stages and Pyramid with party difficulty
   for(const stage of PARTY_STAGES)assert.equal(validatePartyTrip({stage,diff:PARTY_DEFAULT_TRIP.diff})?.stage,stage);
   assert.ok(PARTY_STAGES.includes("pyramid"));
   assert.ok(PARTY_STAGES.includes("orc_village"));
-  for(const stage of ["labyrinth","sunken_story","endless","__proto__",7])assert.equal(validatePartyTrip({...PARTY_DEFAULT_TRIP,stage}),null);
+  assert.ok(PARTY_STAGES.includes("labyrinth"));
+  for(const stage of ["sunken_story","endless","__proto__",7])assert.equal(validatePartyTrip({...PARTY_DEFAULT_TRIP,stage}),null);
   const hard={count:3,damage:1.5,hp:2,speed:1.5,events:2,bank:1,pick:1.5,pace:3,bossUp:1,totem:1,extra:"ignored"};
   assert.deepEqual(validatePartyTrip({stage:"goblin_throne",diff:hard}),{stage:"goblin_throne",diff:{count:3,damage:1.5,hp:2,speed:1.5,events:2,bank:1,bossUp:1,totem:1,pick:1.5,pace:1}});
   // Challenge checks belong to tier-3 stages and never apply in easy mode.
@@ -24,6 +25,7 @@ test("party trips accept original co-op stages and Pyramid with party difficulty
   assert.equal(validatePartyTrip({stage:"geffen",diff:{...hard,easy:1}}).diff.bossUp,undefined);
   assert.equal(validatePartyTrip({stage:"pyramid",diff:hard}).diff.bossUp,1);
   assert.equal(validatePartyTrip({stage:"orc_village",diff:hard}).diff.bossUp,1);
+  assert.equal(validatePartyTrip({stage:"labyrinth",diff:hard}).diff.bossUp,1);
   for(const patch of [{count:3.5},{damage:1.75},{hp:0.5},{speed:"1"},{events:NaN},{bossUp:2},{easy:true}])
     assert.equal(validatePartyTrip({stage:"geffen",diff:{...PARTY_DEFAULT_TRIP.diff,...patch}}),null);
   assert.equal(validatePartyTrip({stage:"sewer",diff:{...PARTY_DEFAULT_TRIP.diff,count:1.2000000000000002}}).diff.count,1.2);
@@ -33,7 +35,7 @@ test("the leader's battle speed is shared by the party, except on tier-3 challen
   for(const pace of PARTY_PACES)assert.equal(validatePartyTrip({stage:"sewer",diff:{...PARTY_DEFAULT_TRIP.diff,pace}}).diff.pace,pace);
   const {pace,...withoutPace}=PARTY_DEFAULT_TRIP.diff;
   assert.equal(validatePartyTrip({stage:"sewer",diff:withoutPace}).diff.pace,1);
-  for(const stage of ["geffen","goblin_camp","goblin_throne","pyramid","orc_village"])assert.equal(validatePartyTrip({stage,diff:{...PARTY_DEFAULT_TRIP.diff,pace:3}}).diff.pace,1);
+  for(const stage of ["geffen","goblin_camp","goblin_throne","pyramid","orc_village","labyrinth"])assert.equal(validatePartyTrip({stage,diff:{...PARTY_DEFAULT_TRIP.diff,pace:3}}).diff.pace,1);
   for(const bad of [0,4,1.5,"2",null,NaN])assert.equal(validatePartyTrip({stage:"sewer",diff:{...PARTY_DEFAULT_TRIP.diff,pace:bad}}),null);
 });
 
