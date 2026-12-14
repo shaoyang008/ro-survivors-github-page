@@ -1,4 +1,5 @@
 /ro-survivors-frontend-2026-12-02.zip
+/ro-survivors-frontend-2026-12-02/.mochi-backups/
 .DS_Store
 node_modules/
 server/.env

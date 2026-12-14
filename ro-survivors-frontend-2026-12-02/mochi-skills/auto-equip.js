@@ -28,7 +28,7 @@ export function planMochiGear(c, api) {
     const visit=(index,map,used,value)=>{
       if(index===group.length){
         const w=items.get(map.weapon);
-        if(w&&twoHand(definition(w))&&map.shield)return;
+        if(c.job!=="gunslinger"&&w&&twoHand(definition(w))&&map.shield)return;
         if(value>bestScore){best={...map};bestScore=value;}return;
       }
       const s=group[index];
