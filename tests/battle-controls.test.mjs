@@ -5,6 +5,15 @@ import { nextBattleSpeed, resolveBattleAutoChoice, canSimplifyBattleDrop, battle
 test("party speed and skip controls stay absent before coop initialization while auto choices remain available",()=>{
   assert.deepEqual(battleControlKeys({standaloneParty:{}}),["autoPick","autoChest","autoDeity"]);
   assert.deepEqual(battleControlKeys({}),["speed","compact","autoPick","autoChest","autoDeity"]);
+  // A world boss run keeps its fixed speed: no speed button (practice keeps it).
+  assert.deepEqual(battleControlKeys({script:{worldRun:true}}),["autoPick","autoChest","autoDeity"]);
+  assert.deepEqual(battleControlKeys({script:{}}),["speed","compact","autoPick","autoChest","autoDeity"]);
+});
+
+test("direct duel drafting cannot bypass its counted choices with expedition auto controls",()=>{
+ const game={standaloneParty:{room:{pvpRules:"duel"}},state:"levelup",autoPick:true,pendingLevelUps:1,hand:{level:[{id:"bash"}]}};
+ assert.deepEqual(battleControlKeys(game),[]);
+ assert.equal(resolveBattleAutoChoice(game,"autoPick",{closePicker:()=>assert.fail("Must retain the counted draft offer")}),false);
 });
 
 test("auto chest keeps replacement-only choices manual, even with a deity missing", () => {

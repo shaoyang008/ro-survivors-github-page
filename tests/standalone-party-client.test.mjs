@@ -2,11 +2,44 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {WebSocket} from "ws";
 import {createPartyServer} from "../server/party-server.mjs";
-import {openParty,partyServerURL,partyHeartbeat,savedParty,waitingPartyBattle} from "../ro-survivors-frontend-2026-12-02/standalone-party-client.js";
+import {openParty,partyServerURL,partyHeartbeat,savedParty,waitingPartyBattle,subscribeBattleCount} from "../ro-survivors-frontend-2026-12-02/standalone-party-client.js";
 import {PARTY_VERSION} from "../ro-survivors-frontend-2026-12-02/standalone-party-protocol.js";
 
 const profile=name=>({name:"玩家"+name,look:{job:"swordsman",gender:"m",equip:{}}});
+test("character PvP never creates a room on a server without character rules",async()=>{
+  const calls=[];
+  await assert.rejects(openParty({serverUrl:"https://party.example/",profile:profile("甲"),mode:"pvp",pvpRules:"character",storage:null,
+    fetchImpl:async(address,options)=>{calls.push({path:new URL(address).pathname,method:options.method??"GET"});return {ok:true,json:async()=>({modes:["pvp"],pvpTeamSizes:[1,2]})};}}),/pvp_unsupported/);
+  assert.deepEqual(calls,[{path:"/health",method:"GET"}]);
+});
 async function until(predicate){const end=Date.now()+5000;while(!predicate()){if(Date.now()>end)throw Error("party client did not converge");await new Promise(r=>setTimeout(r,10));}}
+
+test("town counts distinguish zero from a stale, missing or disconnected battle service", t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let source;
+  class News extends EventTarget {
+    constructor(url){ super(); source=this; this.url=url; }
+    close(){ this.closed=true; }
+  }
+  const counts=[];
+  const stop=subscribeBattleCount("https://example.org/v2",n=>counts.push(n),News);
+  assert.equal(source.url,"https://example.org/v2/town/stream");
+  const update=data=>source.dispatchEvent(new MessageEvent("battle-count",{data}));
+  assert.deepEqual(counts,[]);
+  update("18");
+  source.dispatchEvent(new Event("error"));
+  update("0");
+  update("-1");
+  update("3");
+  t.mock.timers.tick(60000);
+  assert.deepEqual(counts,[18,null,0,null,3,null]);
+  update("2");
+  stop();
+  assert.ok(source.closed);
+  update("1");
+  t.mock.timers.tick(60000);
+  assert.equal(counts.at(-1),2);
+});
 
 test("browser transport connects three guests, relays combat, and rejoins its original slot after a drop",async t=>{
   const app=createPartyServer(),url=await app.listen();t.after(()=>app.close());
@@ -42,6 +75,106 @@ test("browser configuration permits secure endpoints and loopback development on
   assert.equal(partyServerURL("http://127.0.0.1:8787").protocol,"http:");
   for(const url of ["http://battle.example.com","javascript:alert(1)","https://user:password@battle.example.com","https://battle.example.com/?token=secret"])
     assert.throws(()=>partyServerURL(url));
+});
+
+async function pvpFixture(t,SocketImpl){
+  const app=createPartyServer(),url=await app.listen();t.after(()=>app.close());
+  class LocalSocket extends WebSocket {constructor(address){super(address,{origin:"http://127.0.0.1"});}}
+  const clients=[];
+  for(const [i,name] of ["配點甲","配點乙","配點丙","配點丁"].entries()){
+    const client=await openParty({serverUrl:url,profile:profile(name),mode:"pvp",code:clients[0]?.room.code??null,WebSocketImpl:i===0?SocketImpl:LocalSocket});
+    clients.push(client);t.after(()=>client.close());await until(()=>client.online);
+  }
+  const [owner]=clients;
+  for(const client of clients)client.ready(true);
+  await until(()=>owner.room.members.length===4&&owner.room.members.every(m=>m.ready));owner.start();
+  await until(()=>owner.room.phase==="running");
+  return {owner,room:app.rooms.get(owner.room.code)};
+}
+
+test("a preparation receipt lost during reconnect resolves the original request and retains the player slot",async t=>{
+  const packets=[];let drop=true;
+  class InterruptedSocket extends WebSocket {
+    constructor(address){super(address,{origin:"http://127.0.0.1"});}
+    send(raw){const packet=JSON.parse(raw);if(packet.t==="pvpPrepare")packets.push(packet);return super.send(raw);}
+    addEventListener(type,listener,options){
+      if(type!=="message")return super.addEventListener(type,listener,options);
+      return super.addEventListener(type,event=>{
+        if(drop&&JSON.parse(event.data).t==="pvpPrepareAck"){drop=false;this.terminate();return;}
+        listener(event);
+      },options);
+    }
+  }
+  const {owner,room}=await pvpFixture(t,InterruptedSocket);
+  assert.equal(await owner.preparePvp(true),true);
+  assert.equal(packets.length,2);assert.equal(packets[0].id,packets[1].id,"reconnect must replay the pending receipt ID");
+  assert.equal(owner.me,1);assert.equal(room.members.size,4);assert.deepEqual(room.pvp.view().preparing,[1]);
+  assert.equal(await owner.preparePvp(false),true);assert.deepEqual(room.pvp.view().preparing,[]);
+});
+
+test("a preparation confirmation timeout releases an accepted server gate without opening an editor",async t=>{
+  let dropped,drop=true;const lost=new Promise(resolve=>dropped=resolve);
+  class MissingReceiptSocket extends WebSocket {
+    constructor(address){super(address,{origin:"http://127.0.0.1"});}
+    addEventListener(type,listener,options){
+      if(type!=="message")return super.addEventListener(type,listener,options);
+      return super.addEventListener(type,event=>{
+        if(drop&&JSON.parse(event.data).t==="pvpPrepareAck"){drop=false;dropped();return;}
+        listener(event);
+      },options);
+    }
+  }
+  const {owner,room}=await pvpFixture(t,MissingReceiptSocket);
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const pending=owner.preparePvp(true);await lost;
+  assert.deepEqual(room.pvp.view().preparing,[1]);
+  const rejected=assert.rejects(pending,/無法確認開場狀態/);t.mock.timers.tick(10000);await rejected;
+  t.mock.timers.reset();await until(()=>room.pvp.view().preparing.length===0);
+  assert.equal(owner.online,true);assert.equal(room.phase,"running");
+});
+
+test("overlapping loading and editor preparation requests both recover their receipts after reconnect",async t=>{
+  const packets=[];let drop=true;
+  class InterruptedSocket extends WebSocket {
+    constructor(address){super(address,{origin:"http://127.0.0.1"});}
+    send(raw){const packet=JSON.parse(raw);if(packet.t==="pvpPrepare")packets.push(packet);return super.send(raw);}
+    addEventListener(type,listener,options){
+      if(type!=="message")return super.addEventListener(type,listener,options);
+      return super.addEventListener(type,event=>{
+        if(drop&&JSON.parse(event.data).t==="pvpPrepareAck"){drop=false;this.terminate();return;}
+        listener(event);
+      },options);
+    }
+  }
+  const {owner,room}=await pvpFixture(t,InterruptedSocket);
+  const loading=owner.preparePvp(true,null,false),editing=owner.preparePvp(true);
+  assert.deepEqual(await Promise.all([loading,editing]),[true,true]);
+  assert.deepEqual(packets.map(p=>p.id),[1,2,1,2]);
+  assert.equal(room.members.get(1).editing,true);
+  assert.deepEqual(room.pvp.view().preparing,[1]);
+  assert.equal(await owner.preparePvp(false),true);
+});
+
+test("an editor confirmation timeout preserves a pre-existing asset-loading gate",async t=>{
+  let dropped,drop=false;const lost=new Promise(resolve=>dropped=resolve);
+  class MissingReceiptSocket extends WebSocket {
+    constructor(address){super(address,{origin:"http://127.0.0.1"});}
+    addEventListener(type,listener,options){
+      if(type!=="message")return super.addEventListener(type,listener,options);
+      return super.addEventListener(type,event=>{
+        if(drop&&JSON.parse(event.data).t==="pvpPrepareAck"){drop=false;dropped();return;}
+        listener(event);
+      },options);
+    }
+  }
+  const {owner,room}=await pvpFixture(t,MissingReceiptSocket);
+  assert.equal(await owner.preparePvp(true,null,false),true);
+  drop=true;t.mock.timers.enable({apis:["setTimeout"]});
+  const pending=owner.preparePvp(true);await lost;assert.equal(room.members.get(1).editing,true);
+  const rejected=assert.rejects(pending,/無法確認開場狀態/);t.mock.timers.tick(10000);await rejected;t.mock.timers.reset();
+  await until(()=>room.members.get(1).editing===false);
+  assert.deepEqual(room.pvp.view().preparing,[1]);
+  assert.equal(await owner.preparePvp(false),true);assert.deepEqual(room.pvp.view().preparing,[]);
 });
 
 test("a finished battle keeps the party: everyone returns to the lobby and can go again",async t=>{

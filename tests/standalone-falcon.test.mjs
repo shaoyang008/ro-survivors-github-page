@@ -151,7 +151,8 @@ test("the game draws the falcon and flies it for every falcon skill", () => {
   assert.match(main, /import \{ hasFalcon as hasFalcon\$ \} from "\.\.\/standalone-falcon\.js";/);
   assert.match(main, /cart:\$E\.has\(a\.job\)\?EE\(a\.level\):void 0,falcon:hasFalcon\$\(a\)\|\|void 0\}/);
   assert.match(linker, /from "\.\.\/standalone-falcon\.js";/);
-  assert.match(linker, /i\(a\.falcon===!0\?Ma\.manifest\.characters\.falcon:void 0\)/);
+  assert.match(linker, /loadOptional\(falcon === true \? characters\.falcon : undefined\)/);
+  assert.match(linker, /falcon:\s*falconSheet\b/);
   assert.match(linker, /const hV=\["falconBack",[^\]]*"falconFront"\];/);
   assert.equal(linker.split('f("falconBack",t.falcon,!0)').length - 1, 1);
   assert.equal(linker.split('f("falconFront",t.falcon,!0)').length - 1, 1);

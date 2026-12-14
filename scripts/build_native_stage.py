@@ -24,7 +24,7 @@ def bgm_name(client, map_name):
     raise KeyError(f"No BGM for {map_name}")
 
 
-def import_native_stage(MAP, FOLDER, MONSTERS, description):
+def import_native_stage(MAP, FOLDER, MONSTERS, description, *, crop=None):
     """MONSTERS: (asset id, client sprite name) pairs to import into sprites/FOLDER/."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--source", type=Path, required=True)
@@ -41,7 +41,7 @@ def import_native_stage(MAP, FOLDER, MONSTERS, description):
     with tempfile.TemporaryDirectory(prefix=f"{FOLDER}-import-", dir=ASSETS.parent.parent/"test-results") as temporary:
         stage = Path(temporary)
         (stage/f"sprites/{FOLDER}").mkdir(parents=True)
-        report = build_map(client, stage/f"maps/{MAP}", name=MAP, map_id=MAP)
+        report = build_map(client, stage/f"maps/{MAP}", name=MAP, map_id=MAP, crop=crop)
         monsters = [build_sprite(client, name, stage/f"sprites/{FOLDER}", manifest, source=f"data/sprite/몬스터/{source}",
                                  sound_files=sound_files, folder=FOLDER, truecolor=True) for name, source in MONSTERS]
         for relative in [f"maps/{MAP}", f"sprites/{FOLDER}", f"sounds/{FOLDER}"]:

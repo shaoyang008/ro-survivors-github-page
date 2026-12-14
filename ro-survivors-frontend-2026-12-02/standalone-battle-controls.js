@@ -44,6 +44,7 @@ function resolveAutoDeity(game, adapters) {
 // Reuse the current offer, including rerolls, and leave incompatible chest
 // replacements in the player's hands.
 export function resolveBattleAutoChoice(game, kind, adapters) {
+  if (game.standaloneParty?.room?.pvpRules === "duel") return false;
   if (kind === "autoDeity") return resolveAutoDeity(game, adapters);
   if (game.state !== "levelup") return false;
   if (kind === "autoPick" && game.autoPick && game.pendingLevelUps > 0 && game.hand?.level?.length) {
@@ -71,13 +72,15 @@ export function canSimplifyBattleDrop(drop) {
 }
 
 export function battleControlKeys(game) {
-  return game.standaloneParty ? ["autoPick", "autoChest", "autoDeity"] : ["speed", "compact", "autoPick", "autoChest", "autoDeity"];
+  // Party runs and world boss runs keep a fixed speed: no speed button.
+  if (game.standaloneParty?.room?.pvpRules === "duel") return [];
+  return game.standaloneParty || game.script?.worldRun ? ["autoPick", "autoChest", "autoDeity"] : ["speed", "compact", "autoPick", "autoChest", "autoDeity"];
 }
 
 export function mountBattleControls({ game, enabled, text, getSpeed, setSpeed,
   pickLevel, pickChest, closePicker, checkpoint, dropName, toast,
   root = document.getElementById("battle-controls"), storage }) {
-  if (!root || !enabled || game.endless || game.isStory || game.coop && !game.standaloneParty) return null;
+  if (!root || !enabled || game.standaloneParty?.room?.pvpRules === "duel" || game.endless || game.isStory || game.coop && !game.standaloneParty) return null;
   // The auto group starts open on desktop and collapsed on phones (touch or narrow screens),
   // where it would cover the battle; the player's last choice is remembered either way.
   let compact = false, settingsStorage;

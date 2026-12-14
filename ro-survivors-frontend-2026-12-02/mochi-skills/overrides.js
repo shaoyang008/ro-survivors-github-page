@@ -205,6 +205,7 @@ function attachUltimateConflicts(points, job) {
   return points;
 }
 function o5(t, e) {
+  if (t.advanced) return true;
   const required = t.isUltimate ? t.ultimatePointRequirement ?? 30 : __R.talentRowRequirement(t.job, t.branch, t.row);
   return __R.e5(t.job, t.branch, e) - __R.n5(t, e) >= required;
 }

@@ -7,13 +7,22 @@ services:
     environment:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set the allowed game origins}
       MAX_ROOMS: ${MAX_ROOMS:-32}
+      # World boss (server/world-boss.mjs): WORLD_BOSS=off disables it.
+      WORLD_BOSS: ${WORLD_BOSS:-on}
+      WORLD_BOSS_TIMES: ${WORLD_BOSS_TIMES:-always}
+      WORLD_BOSS_MINUTES: ${WORLD_BOSS_MINUTES:-30}
+      WORLD_BOSS_FILE: /data/world-boss.json
     ports:
       - "127.0.0.1:${PARTY_LOCAL_PORT:-8787}:8787"
     read_only: true
     tmpfs:
       - /tmp:size=16m
+    volumes:
+      - world-boss:/data
     mem_limit: 1g
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+volumes:
+  world-boss:

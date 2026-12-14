@@ -151,9 +151,7 @@ export const PYRAMID_WAVES = Object.freeze([
 ].map(wave => Object.freeze({ ...wave, pool: Object.freeze(wave.pool) })));
 
 // Native-map party stages whose monsters use the party flow field below.
-// Orc Village's houses and fences and Labyrinth Forest's tree walls block
-// sight the same way Pyramid walls do.
-const PARTY_FLOW_STAGES = new Set(["pyramid", "orc_village", "labyrinth"]);
+const PARTY_FLOW_STAGES = new Set(["pyramid", "orc_village", "labyrinth", "glast_heim", "geffen_dungeon"]);
 
 // Party Pyramid: the native flow field starts from the local player only, so a
 // monster chasing a teammate behind a wall would walk toward the host instead.
@@ -205,9 +203,7 @@ export function updatePyramidPartyFlow(game) {
   return true;
 }
 
-// The party member whose part of the flow field holds this monster, or null
-// outside party Pyramid, Orc Village and Labyrinth Forest (the caller keeps its
-// straight-line choice).
+// Keep the caller's straight-line choice when there is no party flow field.
 export function pyramidPartyChaseTarget(game, enemy) {
   const walk = game.walk;
   if (!PARTY_FLOW_STAGES.has(game.stageId) || !walk || !game.coop || walk.flowCell !== MULTI_FLOW) return null;

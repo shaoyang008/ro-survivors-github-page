@@ -1,6 +1,9 @@
+import {maxFileBytes} from "./save-code.js";
+import {showCopyCode, showPasteCode} from "./save-code-ui.js";
+import {saveHistory} from "./save-history.js";
+
 const format = "ro-survivors-save";
 const version = 1;
-const maxFileBytes = 16 * 1024 * 1024;
 const charactersKey = "ro-survivors.characters.v1";
 const accountKey = "ro-survivors.account.v1";
 const petsKey = "ro-survivors.pets.v1";
@@ -24,10 +27,10 @@ function readProgress(storage) {
   return entries;
 }
 
-function makeSave(entries) {
+function makeSave(entries, exportedAt = new Date().toISOString()) {
   const data = Object.fromEntries([...entries].map(([key, value]) => [key, JSON.parse(value)]));
   data[charactersKey] ??= [];
-  return {format, version, exportedAt: new Date().toISOString(), data};
+  return {format, version, exportedAt, data};
 }
 
 function validGear(item) {
@@ -149,16 +152,150 @@ function download(link) {
 }
 
 export function installSaveTransfer({translate, dialog, describeCharacter, describeEquipment, refresh, ...rules}) {
+  return; // Mochi: disable local save transfer/history until account isolation is verified.
+
   const actions = document.getElementById("save-transfer-actions");
   if (!actions) return;
   const exportButton = document.getElementById("save-export");
   const importButton = document.getElementById("save-import");
   const input = document.getElementById("save-import-file");
+  const historyButton = document.getElementById("save-history");
+  const copyButton = document.getElementById("save-copy-code");
+  const pasteButton = document.getElementById("save-paste-code");
   const isSelecting = () => !document.getElementById("charselect").classList.contains("hidden");
   const exportTitle = () => translate("Exportar partida", "Export save", "匯出存檔", "Exportar save", "セーブを書き出す");
   const importTitle = () => translate("Importar partida", "Import save", "匯入存檔", "Importar save", "セーブを読み込む");
   const okay = () => translate("Vale", "OK", "確定", "OK", "OK");
-  let backupUrl;
+  const historyTitle = () => translate("Historial de partidas", "Save history", "存檔紀錄", "Histórico de saves", "セーブ履歴");
+  const restoreTitle = () => translate("Restaurar partida", "Restore save", "還原存檔", "Restaurar save", "セーブを復元");
+  const historyError = () => translate("No se pudo acceder al historial.", "Save history unavailable. Check browser storage.",
+    "無法讀寫存檔紀錄，請檢查瀏覽器的儲存權限及剩餘空間。", "Histórico indisponível. Verifique o armazenamento.", "履歴にアクセスできません。空き容量と権限を確認してください。");
+  let backupUrl, writing = false;
+
+  function openPanel(title) {
+    dialog(title, "", [{label: translate("Cerrar", "Close", "關閉", "Fechar", "閉じる")}]);
+    const panel = document.createElement("div");
+    panel.className = "save-panel";
+    document.getElementById("npc-text").append(panel);
+    panel.closest(".ro-body").scrollTop = 0;
+    return panel;
+  }
+
+  function checkedSave(text) {
+    if (new Blob([text]).size > maxFileBytes) throw new Error("Save too large");
+    return readSave(text, rules);
+  }
+
+  function snapshot(entries, reason) {
+    const sorted = new Map([...entries].sort(([a], [b]) => a.localeCompare(b)));
+    const savedAt = new Date().toISOString();
+    try {
+      const save = makeSave(sorted, savedAt);
+      checkedSave(JSON.stringify(save));
+      return {savedAt, reason, content: JSON.stringify(save.data)};
+    } catch (error) {
+      // A broken active save must not prevent restoring an intact one. Keep
+      // its original strings for recovery, but never let the game import them.
+      if (reason === "manual") throw error;
+      return {savedAt, reason, damaged: true, content: JSON.stringify(Object.fromEntries(sorted))};
+    }
+  }
+
+  function unpack(row) {
+    if (row.damaged) throw new Error("Damaged progress");
+    return checkedSave(JSON.stringify({format, version, exportedAt: row.savedAt, data: JSON.parse(row.content)}));
+  }
+
+  function backupFile(row) {
+    if (!row.damaged) return prepareDownload(unpack(row), "backup");
+    return prepareDownload({format: "ro-survivors-recovery", exportedAt: row.savedAt, raw: JSON.parse(row.content)}, "recovery");
+  }
+
+  function historyRow(row) {
+    const item = document.createElement("div");
+    item.className = "save-history-row";
+    const info = document.createElement("div");
+    const source = document.createElement("strong");
+    source.textContent = row.reason === "import"
+      ? translate("Antes de importar", "Before import", "匯入前", "Antes da importação", "読み込み前")
+      : row.reason === "restore" ? translate("Antes de restaurar", "Before restore", "還原前", "Antes da restauração", "復元前")
+      : translate("Manual", "Manual backup", "手動備份", "Backup manual", "手動バックアップ");
+    const time = document.createElement("time");
+    time.dateTime = row.savedAt;
+    time.textContent = new Date(row.savedAt).toLocaleString(document.documentElement.lang);
+    const summary = document.createElement("p");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ro-btn small";
+    info.append(source, time, summary);
+    item.append(info, button);
+    try {
+      const save = unpack(row);
+      const chars = save.data[charactersKey];
+      const top = [...chars].sort((a, b) => (b.level ?? 1) - (a.level ?? 1))[0];
+      summary.textContent = translate("Personajes", "Characters", "角色", "Personagens", "キャラクター") +
+        " " + chars.length + (top ? ` · ${top.name} Lv.${top.level ?? 1}` : "");
+      button.textContent = translate("Vista previa", "Preview", "預覽", "Prévia", "プレビュー");
+      button.onclick = () => preview(save, false, true);
+    } catch {
+      summary.className = "save-warning";
+      summary.textContent = translate("Datos dañados", "Cannot restore damaged data", "資料損毀，無法還原", "Dados corrompidos", "データ破損");
+      if (!row.damaged) button.remove();
+      else {
+        button.textContent = translate("Descargar", "Download raw", "下載原始資料", "Baixar", "ダウンロード");
+        button.onclick = () => {
+          const file = backupFile(row);
+          download(file.link);
+          setTimeout(() => URL.revokeObjectURL(file.url), 60000);
+        };
+      }
+    }
+    return item;
+  }
+
+  async function showHistory() {
+    const panel = openPanel(historyTitle());
+    const note = document.createElement("p");
+    note.className = "save-note";
+    note.textContent = translate("Solo las 3 últimas copias distintas en este navegador. Borrar datos del sitio las elimina.",
+      "Keeps the last 3 distinct backups in this browser. Clearing site data deletes them.",
+      "保留最近 3 份不同進度。僅存於此瀏覽器，清除網站資料也會刪除紀錄。",
+      "Mantém os 3 backups diferentes mais recentes. Limpar os dados do site apaga o histórico.",
+      "このブラウザーに異なる直近3件を保存。サイトデータの消去で履歴も消えます。");
+    const list = document.createElement("div");
+    list.className = "save-history-list";
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    const manual = document.createElement("button");
+    manual.type = "button";
+    manual.className = "ro-btn primary";
+    manual.id = "save-history-backup";
+    manual.textContent = translate("Guardar copia ahora", "Back up now", "立即備份", "Fazer backup agora", "今すぐバックアップ");
+    panel.append(note, list, manual, status);
+    async function update(backup) {
+      manual.disabled = true;
+      status.textContent = "";
+      let record;
+      try {
+        if (backup) record = snapshot(readProgress(localStorage), "manual");
+        const rows = await saveHistory(record);
+        if (!panel.isConnected) return;
+        list.replaceChildren(...rows.map(historyRow));
+        if (!rows.length) list.textContent = translate("Aún no hay copias.", "No backups yet.", "尚無紀錄。可立即備份，匯入或還原前也會自動備份。", "Nenhum backup.", "履歴はまだありません。");
+        status.className = "save-status";
+        if (backup) status.textContent = translate("Copia guardada.", "Backed up.", "已備份目前進度。", "Backup salvo.", "バックアップしました。");
+      } catch {
+        status.className = "save-warning";
+        status.textContent = backup && !record
+          ? translate("Partida no válida.", "Current save failed validation.", "目前存檔未通過檢查，未新增紀錄。", "Save inválido.", "現在のセーブが無効です。")
+          : historyError();
+      } finally {
+        manual.disabled = false;
+      }
+    }
+    manual.onclick = () => update(true);
+    await update(false);
+  }
 
   function showMessage(title, message, backup) {
     dialog(title, "", [{label: okay(), primary: true}]);
@@ -172,24 +309,41 @@ export function installSaveTransfer({translate, dialog, describeCharacter, descr
     }
   }
 
-  function importSave(save) {
-    if (!isSelecting()) return;
-    let backup;
+  async function importSave(save, restoring) {
+    if (!isSelecting() || writing) return;
+    writing = true;
+    const title = restoring ? restoreTitle() : importTitle();
+    let backup, committed = false;
     try {
       const previous = readProgress(localStorage);
+      const record = snapshot(previous, restoring ? "restore" : "import");
+      dialog(title, "", []);
+      document.getElementById("npc-text").textContent = translate("Guardando copia…", "Backing up…", "正在備份目前進度…", "Fazendo backup…", "バックアップ中…");
+      await saveHistory(record);
+      committed = true;
+      const current = readProgress(localStorage);
+      if (!isSelecting() || current.size !== previous.size || [...previous].some(([key, value]) => current.get(key) !== value)) {
+        throw new Error("Progress changed while saving");
+      }
       if (backupUrl) URL.revokeObjectURL(backupUrl);
-      const file = prepareDownload(makeSave(previous), "backup");
+      const file = backupFile(record);
       backupUrl = file.url;
       backup = file.link;
-      download(backup);
       replaceProgress(localStorage, previous, save.data);
     } catch (error) {
-      console.error("Import save", error);
-      showMessage(importTitle(), translate("No se pudo importar la partida.", "The save could not be imported.", "無法匯入存檔。", "Não foi possível importar o save.", "セーブを読み込めませんでした。"), backup);
+      console.error("Save transfer", error);
+      const reason = committed ? translate("No se pudo cambiar la partida.", "Could not replace the save. Check your history.",
+        "未能取代存檔，請檢查存檔紀錄。", "Não foi possível substituir o save.", "セーブの変更に失敗しました。")
+        : historyError() + " " + translate("Sin cambios.", "Save unchanged.", "目前進度未變更。", "Save inalterado.", "セーブは変更されていません。");
+      showMessage(title, reason, backup);
       return;
+    } finally {
+      writing = false;
     }
     refresh();
-    showMessage(importTitle(), translate("Partida importada.", "Save imported.", "存檔已匯入。", "Save importado.", "セーブを読み込みました。"), backup);
+    showMessage(title, restoring
+      ? translate("Partida restaurada.", "Save restored.", "已還原存檔。", "Save restaurado.", "復元しました。")
+      : translate("Partida importada.", "Save imported.", "存檔已匯入。", "Save importado.", "セーブを読み込みました。"), backup);
   }
 
   function exportSave(save) {
@@ -207,7 +361,7 @@ export function installSaveTransfer({translate, dialog, describeCharacter, descr
     showMessage(exportTitle(), translate("No se pudo exportar la partida.", "The save could not be exported.", "無法匯出存檔。", "Não foi possível exportar o save.", "セーブを書き出せませんでした。"));
   }
 
-  function preview(save, exporting) {
+  function preview(save, exporting, restoring = false) {
     const characters = save.data[charactersKey];
     const runs = characters.filter(character => save.data[runPrefix + character.id]).length;
     const confirm = exporting ? {
@@ -221,15 +375,22 @@ export function installSaveTransfer({translate, dialog, describeCharacter, descr
         }
       },
     } : {
-      label: translate("Respaldar e importar", "Back up and import", "備份並匯入", "Fazer backup e importar", "バックアップして読み込む"),
+      label: restoring
+        ? translate("Cargar partida", "Load save", "讀取存檔", "Carregar save", "セーブを読み込む")
+        : translate("Respaldar e importar", "Back up and import", "備份並匯入", "Fazer backup e importar", "バックアップして読み込む"),
       primary: true,
-      run: () => importSave(save),
+      run: () => importSave(save, restoring),
     };
-    dialog(exporting ? exportTitle() : importTitle(), "", [
-      {label: translate("Cancelar", "Cancel", "取消", "Cancelar", "キャンセル")},
+    dialog(exporting ? exportTitle() : restoring ? restoreTitle() : importTitle(), "", [
+      restoring ? {label: translate("Volver", "Back", "返回", "Voltar", "戻る"), run: showHistory}
+        : {label: translate("Cancelar", "Cancel", "取消", "Cancelar", "キャンセル")},
       confirm,
     ]);
     const body = document.getElementById("npc-text");
+    body.closest(".ro-body").scrollTop = 0;
+    // The game focuses the last dialog action. Require an explicit choice
+    // before destructive operations instead of confirming with a stray Enter.
+    if (!exporting) document.querySelector("#npc-options button")?.focus();
     const date = document.createElement("p");
     date.textContent = translate("Fecha del respaldo", "Save date", "存檔時間", "Data do save", "保存日時") +
       " · " + new Date(save.exportedAt).toLocaleString(document.documentElement.lang);
@@ -243,20 +404,20 @@ export function installSaveTransfer({translate, dialog, describeCharacter, descr
     body.appendChild(count);
 
     const sorted = [...characters].sort((left, right) => left.slot - right.slot);
-    if (exporting) {
-      const account = save.data[accountKey];
-      const inventory = account?.inventory ?? sorted.flatMap(character => character.inventory ?? []);
-      const cardStores = account?.cards ? [account.cards] : sorted.map(character => character.cards ?? {});
-      const cardCount = cardStores.flatMap(Object.values).reduce((total, amount) => total + amount, 0);
-      const overview = document.createElement("p");
-      overview.textContent = [
-        [translate("Piezas de equipo", "Gear pieces", "裝備", "Peças de equipamento", "装備"), inventory.length],
-        [translate("Cartas", "Cards", "卡片", "Cartas", "カード"), cardCount],
-        [translate("Mascotas", "Pets", "寵物", "Pets", "ペット"), Object.keys(save.data[petsKey]?.pets ?? {}).length],
-        [translate("Cosméticos", "Cosmetics", "外觀", "Cosméticos", "外見"), save.data[cosmeticsKey]?.owned?.length ?? 0],
-      ].map(([label, total]) => `${label} ${total}`).join(" · ");
-      body.appendChild(overview);
+    const account = save.data[accountKey];
+    const inventory = account?.inventory ?? sorted.flatMap(character => character.inventory ?? []);
+    const cardStores = account?.cards ? [account.cards] : sorted.map(character => character.cards ?? {});
+    const cardCount = cardStores.flatMap(Object.values).reduce((total, amount) => total + amount, 0);
+    const overview = document.createElement("p");
+    overview.textContent = [
+      [translate("Piezas de equipo", "Gear pieces", "裝備", "Peças de equipamento", "装備"), inventory.length],
+      [translate("Cartas", "Cards", "卡片", "Cartas", "カード"), cardCount],
+      [translate("Mascotas", "Pets", "寵物", "Pets", "ペット"), Object.keys(save.data[petsKey]?.pets ?? {}).length],
+      [translate("Cosméticos", "Cosmetics", "外觀", "Cosméticos", "外見"), save.data[cosmeticsKey]?.owned?.length ?? 0],
+    ].map(([label, total]) => `${label} ${total}`).join(" · ");
+    body.appendChild(overview);
 
+    if (exporting) {
       const entries = document.createElement("div");
       entries.className = "save-preview-characters";
       for (const [index, character] of sorted.entries()) {
@@ -291,24 +452,34 @@ export function installSaveTransfer({translate, dialog, describeCharacter, descr
       body.appendChild(list);
     }
     const note = document.createElement("p");
+    note.className = "save-warning";
     note.textContent = translate(
-      "Se descargará una copia y después se reemplazará la partida de este navegador.",
-      "A backup will download before the save in this browser is replaced.",
-      "確認後會先下載備份，再取代這個瀏覽器的存檔。",
-      "Um backup será baixado antes de substituir o save neste navegador.",
-      "このブラウザーのセーブを置き換える前に、バックアップをダウンロードします。",
+      "Se guardará la partida actual en el historial y se reemplazará todo el progreso.",
+      "Your current save will be backed up in history. All characters and shared progress will be replaced.",
+      "確認後會先將目前進度存入「存檔紀錄」，再取代所有角色與共用資料，無法合併。",
+      "O progresso atual será salvo no histórico. Todos os personagens e dados compartilhados serão substituídos.",
+      "現在のセーブを履歴に保存し、全キャラクターと共有データを上書きします。"
     );
-    body.appendChild(note);
+    body.insertBefore(note, body.firstChild);
   }
 
   function updateLabels() {
     exportButton.textContent = exportTitle();
     importButton.textContent = importTitle();
+    historyButton.textContent = historyTitle();
+    copyButton.textContent = translate("Copiar código", "Copy save code", "複製存檔碼", "Copiar código", "コードをコピー");
+    pasteButton.textContent = translate("Pegar código", "Paste save code", "貼上存檔碼", "Colar código", "コードを貼り付け");
   }
 
   updateLabels();
   window.addEventListener("ro-lang", updateLabels);
   actions.classList.remove("hidden");
+  const codeActions = document.getElementById("save-code-actions");
+  codeActions.classList.remove("hidden");
+  // The character selector also binds Enter to start the game.
+  codeActions.addEventListener("keydown", event => {
+    if (event.key === "Enter") event.stopPropagation();
+  });
   exportButton.onclick = () => {
     try {
       preview(makeSave(readProgress(localStorage)), true);
@@ -316,6 +487,20 @@ export function installSaveTransfer({translate, dialog, describeCharacter, descr
       exportError(error);
     }
   };
+  historyButton.onclick = showHistory;
+  copyButton.onclick = () => {
+    try {
+      const save = checkedSave(JSON.stringify(makeSave(readProgress(localStorage))));
+      showCopyCode(openPanel(copyButton.textContent), save, translate);
+    } catch (error) {
+      exportError(error);
+    }
+  };
+  function previewText(text) {
+    const save = checkedSave(text);
+    if (isSelecting()) preview(save, false);
+  }
+  pasteButton.onclick = () => showPasteCode(openPanel(pasteButton.textContent), previewText, translate);
   importButton.onclick = () => input.click();
   input.onchange = async () => {
     const file = input.files[0];
@@ -324,8 +509,7 @@ export function installSaveTransfer({translate, dialog, describeCharacter, descr
     importButton.disabled = true;
     try {
       if (file.size > maxFileBytes) throw new Error("Save file is too large");
-      const save = readSave(await file.text(), rules);
-      if (isSelecting()) preview(save, false);
+      previewText(await file.text());
     } catch (error) {
       console.error("Read save", error);
       if (isSelecting()) {

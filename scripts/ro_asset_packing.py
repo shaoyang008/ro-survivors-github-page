@@ -34,13 +34,13 @@ def save_png(image, path, metadata=None):
     path.write_bytes(encoded)
 
 
-def pack_sprite_atlas(rendered):
+def pack_sprite_atlas(rendered, share_mirrors=True):
     """Keep logical frames/anchors, sharing identical and mirrored pixels."""
     images, lookup, references = [], {}, []
     for image, anchor in rendered:
         key = (*image.size, hashlib.sha256(image.tobytes()).digest())
         index, mirrored = lookup.get(key), False
-        if index is None:
+        if index is None and share_mirrors:
             mirror = ImageOps.mirror(image)
             mirror_key = (*image.size, hashlib.sha256(mirror.tobytes()).digest())
             index = lookup.get(mirror_key)
@@ -56,8 +56,8 @@ def pack_sprite_atlas(rendered):
     area = sum((image.width + 1) * (image.height + 1) for image in images)
     widths = {max(minimum, width) for width in (256, 384, 512, 768, 1024, 1536, 2048)}
     widths.add(max(minimum, math.ceil(math.sqrt(area) / 64) * 64))
-    layouts = []
-    for width in sorted(widths):
+
+    def layout(width):
         rows, positions = [], {}
         for index in order:
             image = images[index]
@@ -71,8 +71,17 @@ def pack_sprite_atlas(rendered):
             row[0] += image.width + 1
         used_width = max(positions[i][0] + image.width for i, image in enumerate(images))
         used_height = max(positions[i][1] + image.height for i, image in enumerate(images))
-        layouts.append((used_width * used_height, max(used_width, used_height), used_width, used_height, positions))
-    _, _, width, height, positions = min(layouts, key=lambda layout: layout[:4])
+        return (used_width * used_height, max(used_width, used_height), used_width, used_height, positions)
+
+    layouts = [layout(width) for width in sorted(widths)]
+    # Keep every side within what WebGL devices load (2048, else 4096); wider rows are only
+    # tried for large native sprites (mounted knights, MVPs) that do not fit 2048 pixels.
+    if min(layouts, key=lambda layout: layout[:4])[1] > 2048:
+        layouts += [layout(max(minimum, width)) for width in range(2112, 4097, 64) if max(minimum, width) not in widths]
+    fitting = [layout for layout in layouts if layout[1] <= 2048] or [layout for layout in layouts if layout[1] <= 4096]
+    if not fitting:
+        raise ValueError("Sprite atlas does not fit a 4096-pixel texture")
+    _, _, width, height, positions = min(fitting, key=lambda layout: layout[:4])
     sheet = Image.new("RGBA", (width, height))
     for index, image in enumerate(images):
         sheet.paste(image, positions[index])

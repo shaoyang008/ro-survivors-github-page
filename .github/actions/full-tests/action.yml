@@ -27,12 +27,63 @@ runs:
     - name: Run standalone browser tests
       shell: bash
       run: npm run test:browser
+    - name: Verify standalone Kafra presets
+      shell: bash
+      run: npm run test:presets
+    - name: Run Glast Heim story browser tests
+      shell: bash
+      run: node tests/glast-heim-story-browser.mjs
     - name: Run battle control browser tests
       shell: bash
       run: npm run test:battle-controls
     - name: Run three-player party browser tests
       shell: bash
       run: node tests/standalone-party-browser.mjs --direct-invites
+    - name: Run Ant Nest practice browser tests
+      shell: bash
+      run: node tests/ant-hell-browser.mjs
+    - name: Run world boss browser tests
+      shell: bash
+      run: node tests/world-boss-browser.mjs
+    - name: Run world boss party browser tests
+      shell: bash
+      run: node tests/world-boss-party-browser.mjs
+    - name: Run four-player PvP and preparation browser tests
+      shell: bash
+      run: node tests/standalone-pvp-browser.mjs
+    - name: Run one-player-per-team PvP browser tests
+      shell: bash
+      run: node tests/standalone-pvp-browser.mjs --duel
+    - name: Verify ten-second shared PvP chests and native gold costs
+      shell: bash
+      run: node tests/standalone-pvp-timed-chests-browser.mjs
+    - name: Run character equipment PvP browser tests
+      shell: bash
+      run: node tests/standalone-pvp-character-browser.mjs
+    - name: Run character equipment duel browser tests
+      shell: bash
+      run: node tests/standalone-pvp-character-browser.mjs --duel
+    - name: Run premade PvP quick matchmaking browser tests
+      shell: bash
+      run: node tests/standalone-pvp-character-browser.mjs --quick --premade
+    - name: Run named two-party PvP challenge and skill chest browser tests
+      shell: bash
+      run: node tests/standalone-pvp-challenge-browser.mjs
+    - name: Run named PvP duel and skill chest browser tests
+      shell: bash
+      run: node tests/standalone-pvp-challenge-browser.mjs --duel
+    - name: Verify direct duel entries stay hidden
+      shell: bash
+      run: node tests/standalone-duel-browser.mjs --entry-hidden
+    - name: Run direct 1v1 duel draft and combat browser tests
+      shell: bash
+      run: node tests/standalone-duel-browser.mjs --invite
+    - name: Verify native duel shields, reflection and healing
+      shell: bash
+      run: node tests/standalone-duel-browser.mjs --combat-fast
+    - name: Run cross-scene PvP build configuration browser tests
+      shell: bash
+      run: node tests/standalone-pvp-browser.mjs --build-only
     - name: Run south-gate expedition captain browser tests
       shell: bash
       run: npm run test:captain

@@ -1,5 +1,6 @@
 import { validQuickSeek } from "./standalone-town-quick-party.js";
 import { FALCON_JOBS } from "./standalone-falcon.js";
+import {validPvpParty} from "./standalone-town-pvp-protocol.js";
 export const TOWN_MAP = "prt_fild08";
 export const TOWN_VERSION = 1;
 // Collision-grid coordinates, not screen pixels. This is the connected clearing
@@ -109,6 +110,7 @@ export function validateLook(value, jobs, equipment) {
   }
   if (value.promotion) result.promotion = value.promotion;
   if (value.peco === true) result.peco = true;
+  if (value.advancedOutfit === true) result.advancedOutfit = true;
   if (typeof value.pet === "string" && equipment?.pets?.has(value.pet)) result.pet = value.pet;
   result.equip = {};
   const items = equipment?.items ?? equipment;
@@ -177,5 +179,6 @@ export function parsePeer(value, id, area, jobs, equipment) {
   const lookSeq = value.lookSeq ?? 0;
   if (!Number.isSafeInteger(lookSeq) || lookSeq < 0) return null;
   const quick = validQuickSeek(value.quick);
-  return { id, name, look, lookSeq, motion, partyInvites: value.partyInvites === 1, inspect: value.inspect === 1 && validWhisperKey(value.whisperKey), ...(validWhisperKey(value.whisperKey) ? { whisperKey: value.whisperKey } : {}), ...(quick && value.partyInvites === 1 ? { quick } : {}) };
+  const pvpParty=value.pvpChallenges===1?validPvpParty(value.pvpParty):null;
+  return { id, name, look, lookSeq, motion, partyInvites: value.partyInvites === 1, inspect: value.inspect === 1 && validWhisperKey(value.whisperKey), ...(value.pvpChallenges===1?{pvpChallenges:true,...value.pvpDuels===1?{pvpDuels:true}:{},pvpBusy:value.pvpBusy===1,...pvpParty?{pvpParty}:{}}:{}), ...(validWhisperKey(value.whisperKey) ? { whisperKey: value.whisperKey } : {}), ...(quick && value.partyInvites === 1 ? { quick } : {}) };
 }

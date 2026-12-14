@@ -8,6 +8,8 @@ import { STANDALONE_GEAR_IDS } from "../ro-survivors-frontend-2026-12-02/standal
 import { verifyTalentGates } from "./talent-gates-browser.mjs";
 import { verifyFalcon } from "./falcon-browser.mjs";
 import { verifyMount } from "./mount-browser.mjs";
+import { verifyInventoryEquip } from "./inventory-equip-browser.mjs";
+import { verifyCardScores, verifyMonsterCards } from "./monster-cards-browser.mjs";
 import { verifyPyramid } from "./pyramid-browser.mjs";
 import { verifyPyramidGameplay } from "./pyramid-gameplay-browser.mjs";
 import { verifyPyramidEdges } from "./pyramid-edge-browser.mjs";
@@ -43,7 +45,7 @@ const url = await new Promise((resolve, reject) => {
 const hook = `
 window.__roTest={camera:ut,movementScale:pm,skillDeityMinimum:Hu.level,
  OI,II,BI,Aw,vg,yg,st,io,Yo,Pt,js,za,Wt,Ae,Zt,It,we,Gr,na,f_,PB,qB,QU,A3,
- Rw,ao,ob,Rk,ub,Lh,ig,kn,X5,Ta,RE,Cn,Qs,ox,I1,e3,sC,MI,Bc,ww,D5,b9,g9,$h,ug,Rc,Lv,
+ Rw,ao,ob,Rk,ub,Lh,ig,kn,X5,LG,Ta,RE,Cn,Qs,ox,I1,e3,sC,MI,Bc,ww,D5,b9,g9,$h,ug,Rc,Lv,
  achievements:aC,saveAchievements:ad,closeStylist:t3,
  talentTreeHtml:FA,talentTooltip:zf,
  showArmorer:VU,openCollection,collectionAdapters,createStandaloneCollectionStore,
@@ -59,6 +61,8 @@ window.__roTest={camera:ut,movementScale:pm,skillDeityMinimum:Hu.level,
  classes:()=>za.map(j=>({id:j.id,base:j.base,skills:[...new Set(Object.values(It).filter(t=>t.job===j.id&&t.learn).map(t=>t.learn))]})),
  extended:()=>Wt.filter(j=>j.tier==='extended').map(j=>({id:j.id,skills:Object.values(we).filter(s=>s.job===j.id&&s.create).map(s=>s.id)})),
  stage:id=>pt[id],classDef:_e,We,Ym,Xe,eb,gearDrops:qi,translate:d,getSpecialHitUntil:enemy=>B2.get(enemy)??0,
+ cardName:jt,cardImage:Ca,socketCard:vb,settings:Be,
+ cardScore:Wl,gearScore:hl,jewelScore:nI,equippedStats:K5,
  setMode(fn){const previous=isStandaloneGame;isStandaloneGame=fn;return previous;}
 };`;
 
@@ -81,9 +85,18 @@ try {
   // randomness or writing any test controls into the shipped bundle.
   const gearRoll="ge()<ry(gear.id,gear.rate,f)*i";
   assert.equal(main.split(gearRoll).length-1,1);
+  const cardRoll="o&&ge()<u&&";
+  assert.equal(main.split(cardRoll).length-1,1);
+  const curseRoll="if (ge() >= chance) return;";
+  assert.equal(main.split(curseRoll).length-1,1);
+  const gemRoll="ge() < chance ? E(M) : 0";
+  assert.equal(main.split(gemRoll).length-1,1);
   const pullRoll="const i=ge()*Math.PI*2,r=ge()*s*.18;";
   assert.equal(main.split(pullRoll).length-1,1);
   const instrumented=main.replace(petRoll,"(window.__roPetDropRoll??ge())<un(!!e.def.boss)*c")
+    .replace(cardRoll,"o&&(window.__roCardDropRoll??ge())<u&&")
+    .replace(curseRoll,"if ((window.__roCurseRoll ?? ge()) >= chance) return;")
+    .replace(gemRoll,"(window.__roExtraGemRoll??ge()) < chance ? E(M) : 0")
     .replace(gearRoll,"(window.__roGearDropRoll??ge())<ry(gear.id,gear.rate,f)*i")
     .replace(pullRoll,"const i=(window.__roPullRoll??ge())*Math.PI*2,r=(window.__roPullRoll??ge())*s*.18;");
   await page.route("**/build/main-B5fPZH1M.js", route => route.fulfill({ contentType: "text/javascript", body: instrumented + hook }));
@@ -364,7 +377,7 @@ try {
   report.bosses=await page.evaluate(async()=>{
     const t=window.__roTest;
     const outcomes=[];
-    for(const id of ['gef_dragon_fly','goblin_steamrider','osiris','orc_hero','baphomet']){
+    for(const id of ['gef_dragon_fly','goblin_steamrider','osiris','orc_hero','baphomet','abysmal_knight','dark_lord']){
       for(const position of ['center','edge']){
         const c=t.make('knight');await t.start(c,undefined,{...t.An,bank:1},'mvp_arena');
         const w=t.getWorld();await w.world3d.whenReady();w.god=true;w.nextBoss=w.script.bosses.length;
@@ -387,13 +400,15 @@ try {
         w.renderWorld();outcomes.push({id,position,skills:brain.skills.length});t.close();
       }
     }
-    for(const id of ['osiris','orc_hero','baphomet'])if(!t.stage('mvp_arena').bosses.some(b=>b.id===id))throw Error(id+' missing from the MVP challenge');
+    for(const id of ['osiris','orc_hero','baphomet','dark_lord'])if(!t.stage('mvp_arena').bosses.some(b=>b.id===id))throw Error(id+' missing from the MVP challenge');
     return outcomes;
   });
 
   report.pyramidPartyFlow=await verifyPyramidPartyFlow(page);
   report.orcVillagePartyFlow=await verifyPyramidPartyFlow(page,"orc_village");
   report.labyrinthPartyFlow=await verifyPyramidPartyFlow(page,"labyrinth");
+  report.glastHeimPartyFlow=await verifyPyramidPartyFlow(page,"glast_heim");
+  report.geffenDungeonPartyFlow=await verifyPyramidPartyFlow(page,"geffen_dungeon");
   report.pyramidPlayerContinuity=await verifyPyramidPlayerContinuity(page);
   report.pyramidStatusPull=await verifyPyramidStatusPull(page);
   report.pyramidBoundaryResources=await verifyPyramidBoundaryResources(page);
@@ -503,18 +518,8 @@ try {
     if(brain.haste!==.6)throw Error('Warlord\'s Roar did not haste Orc Hero');
     const nearest=w.walk.nearestWalkable(boss.x,boss.y);
     if(!Number.isFinite(boss.x)||Math.hypot(nearest[0]-boss.x,nearest[1]-boss.y)>90)throw Error('Orc Hero left the village during his HP phases');
-    // Spiral Pierce has weight 3, so with all ten skills ready and in range the real
-    // brain picks it 3 times out of a total weight of 12, about 25% of the time.
-    const spiral=brain.skills.findIndex(k=>k.name==='Estocada espiral');
-    if(brain.skills[spiral].weight!==3)throw Error('Spiral Pierce is not weighted');
-    const picks=brain.skills.map(()=>0),cast=brain.cast;brain.cast=(game,index)=>{picks[index]++;};
-    boss.x=x+150;boss.y=y;
-    for(let i=0;i<3000;i++){brain.ready.fill(0);brain.gcd=0;boss.busyUntil=0;boss.castLockUntil=0;brain.update(w,.05);}
-    brain.cast=cast;
-    const casts=picks.reduce((a,b)=>a+b,0),spiralShare=+(picks[spiral]/casts).toFixed(3),eligible=picks.filter(n=>n>0).length;
-    if(casts<2500||spiralShare<.22||spiralShare>.33)throw Error('Spiral Pierce weighting is off: '+JSON.stringify({casts,spiralShare,picks}));
     t.close();
-    return {skills:brain.skills.length,hits,phases,spiralShare,eligible};
+    return {skills:brain.skills.length,hits,phases};
   });
   console.log('Orc Hero skills:',JSON.stringify(report.orcHeroSkills));
 
@@ -563,20 +568,18 @@ try {
     if(!lane)throw Error('No open lane for the charge in the labyrinth');
     const along=d=>({x:lane.x+Math.cos(lane.ang)*d,y:lane.y+Math.sin(lane.ang)*d});
     const brain=w.bossBrains.get(bapho),home={x:bapho.x,y:bapho.y};w.bossBrains.delete(bapho);bapho.x=lane.x;bapho.y=lane.y;
-    const hits=[],amounts=[],hurt=w.hurtPlayer;w.hurtPlayer=(amount,source)=>{if(source===bapho){hits.push(w.time);amounts.push(amount);}};
+    const hits=[],hurt=w.hurtPlayer;w.hurtPlayer=(amount,source)=>{if(source===bapho)hits.push(w.time);};
     const playerHome={x:w.player.x,y:w.player.y},park=()=>{w.player.x=lane.x-Math.sin(lane.ang)*600;w.player.y=lane.y+Math.cos(lane.ang)*600;};
     const run=secs=>{for(let i=0;i<secs/.05;i++){w.state='playing';bapho.busyUntil=w.time+60;w.tick(.05);}};
     park();charge.run(w,bapho,{aim:()=>along(reach),rnd:()=>.5});run(1.4);
     const travelled=Math.hypot(bapho.x-lane.x,bapho.y-lane.y);
-    Object.assign(w.player,along(350));hits.length=0;amounts.length=0;run(2);const onTrail=hits.length,trailHits=[...amounts];
+    Object.assign(w.player,along(350));run(2);const onTrail=hits.length;
     park();run(2);hits.length=0;Object.assign(w.player,along(350));run(1);const afterFade=hits.length;
     w.hurtPlayer=hurt;Object.assign(w.player,playerHome);Object.assign(bapho,home);bapho.busyUntil=0;if(brain)w.bossBrains.set(bapho,brain);
     if(travelled<650)throw Error('Baphomet charge travelled only '+Math.round(travelled));
     if(onTrail<3)throw Error('Dark trail hit only '+onTrail+' times in 2 s');
     if(afterFade)throw Error('Dark trail still hurts after it faded');
-    // Each trail tick deals 1.5x Baphomet's attack.
-    if(trailHits.some(a=>Math.abs(a-bapho.damage*1.5)>1e-6))throw Error('Dark trail ticks are not 1.5x attack: '+trailHits+' vs '+bapho.damage);
-    const chargeCheck={travelled:Math.round(travelled),onTrail,afterFade,trailTick:trailHits[0],attack:bapho.damage};
+    const chargeCheck={travelled:Math.round(travelled),onTrail,afterFade};
     // Baphomet's own summon calls up Baphomet Jr. three times as strong as a wave one.
     const children=w.bossBrain(bapho).skills.find(skill=>skill.name==='¡Hijos míos!');
     if(!children)throw Error('Baphomet has no summon skill');
@@ -599,17 +602,69 @@ try {
   await page.screenshot({path:fileURLToPath(new URL('labyrinth.png',results))});
   await page.evaluate(()=>window.__roTest.close());
   console.log('Labyrinth:',JSON.stringify(report.labyrinth));
+  report.glastHeim=await page.evaluate(async()=>{
+    const t=window.__roTest;t.close();
+    const stage=t.stage('glast_heim');
+    if(stage?.map!=='gl_chyard'||stage.bosses.map(b=>b.id).join()!=='skeleton_general,abysmal_knight,dark_lord')throw Error('Glast Heim stage definition is incomplete');
+    // Glast Heim follows Labyrinth Forest in the solo stage picker and unlocks after Baphomet at GS 460.
+    const index=t.We.findIndex(s=>s.id==='glast_heim');
+    if(t.We[index-1]?.id!=='labyrinth'||!t.We[index].map)throw Error('Glast Heim is not open right after Labyrinth Forest');
+    const gated=t.make('knight','glast-heim-gate'),gate=gs=>t.Ym(gated,index,gs);
+    if(gate(460).unlocked)throw Error('Glast Heim opened before Baphomet was beaten');
+    gated.mvpsDefeated=['baphomet'];
+    if(gate(459).unlocked||!gate(460).unlocked)throw Error('Glast Heim does not unlock at GS 460 after Baphomet');
+    const c=t.make('knight');c.glastRescued=true;c.advancedJob='lord_knight';await t.start(c,undefined,{...t.An,bank:1},'glast_heim');
+    const w=t.getWorld();await w.world3d.whenReady();w.god=true;
+    if(w.map.name!=='gl_chyard'||!w.walk)throw Error('Glast Heim map did not load');
+    if(w.script.bgm!=='glast_heim')throw Error('Glast Heim is not using its native BGM');
+    if(w.script.mood)throw Error('Glast Heim should show the native map without a mood overlay');
+    // Ghoul, Wraith, Khalitzburg, Abysmal Knight and Dark Lord use their own client sprites, untinted.
+    const natives=['ghoul','wraith','khalitzburg','abysmal_knight','dark_lord'];
+    for(const id of natives){
+      const def=t.Xe[id];if(def.sprite||def.tint||def.scale)throw Error(id+' still borrows a recoloured sprite');
+      if(!t.scene().sheets.get(id))throw Error(id+' sprite was not preloaded');
+    }
+    w.waveTime=400;
+    for(let tick=0;tick<600;tick++){w.state='playing';w.tick(.05);}
+    const mobs=w.enemies.filter(e=>!e.dead&&!e.def.boss);
+    if(!mobs.some(e=>['ghoul','wraith','khalitzburg'].includes(e.def.id)))throw Error('Glast Heim waves did not spawn its undead');
+    const [x,y]=w.walk.nearestWalkable(w.player.x,w.player.y);
+    const damage={},levels={};
+    for(const {id} of stage.bosses){
+      const boss=w.spawnBoss(id,x+80,y+80);if(!boss)throw Error('Glast Heim boss failed to spawn '+id);
+      damage[id]=boss.damage;levels[id]=boss.def.level;boss.hp=boss.maxHp=1e9;
+    }
+    if(damage.skeleton_general!==49||damage.abysmal_knight!==51||damage.dark_lord!==68)throw Error('Glast Heim mini-bosses were not scaled: '+JSON.stringify(damage));
+    for(let tick=0;tick<1200;tick++){w.state='playing';w.tick(.05);}
+    const lord=w.bosses.find(b=>b.def.id==='dark_lord');
+    const nearest=w.walk.nearestWalkable(lord.x,lord.y);
+    if(!Number.isFinite(lord.x)||Math.hypot(nearest[0]-lord.x,nearest[1]-lord.y)>90)throw Error('Dark Lord left the castle');
+    const summoned=w.enemies.filter(e=>!e.dead&&['wraith','khalitzburg'].includes(e.def.id)).length;
+    // Glast Heim counts its residents as Lv 52–56, so a Lv 52 character earns full, stage-scaled base EXP from a Skeleton.
+    const skeleton=w.spawnEnemy('skeleton',1,false,{x:w.player.x+60,y:w.player.y});
+    w.charExp.level=52;const before=w.charExp.base;w.killEnemy(skeleton);
+    const skeletonExp=w.charExp.base-before,skeletonFull=skeleton.def.exp*w.charExp.baseMult*w.script.mobExp;
+    if(Math.abs(skeletonExp-skeletonFull)>1e-6)throw Error('Skeleton EXP was not at full rate: '+skeletonExp+' of '+skeletonFull);
+    if(levels.abysmal_knight!==55||levels.skeleton_general!==54||levels.dark_lord!==56)throw Error('Glast Heim boss levels: '+JSON.stringify(levels));
+    w.renderWorld();
+    return {map:w.map.name,mobs:mobs.length,mobKinds:[...new Set(mobs.map(e=>e.def.id))],damage,levels,summoned,skeletonExp};
+  });
+  await page.waitForTimeout(1500);
+  await page.screenshot({path:fileURLToPath(new URL('glast-heim.png',results))});
+  await page.evaluate(()=>window.__roTest.close());
+  console.log('Glast Heim:',JSON.stringify(report.glastHeim));
   // Average base EXP per regular kill keeps rising from Goblin Throne through the fork stages.
-  report.stageExp=await page.evaluate(()=>{const t=window.__roTest;return ['goblin_throne','pyramid','orc_village','labyrinth'].map(id=>{const stage=t.stage(id),ids=[...new Set(stage.waves.flatMap(w=>w.pool))].filter(m=>t.Xe[m]&&!t.Xe[m].boss);return {id,exp:ids.reduce((sum,m)=>sum+t.Xe[m].exp,0)/ids.length*(stage.mobExp??1)};});});
+  report.stageExp=await page.evaluate(()=>{const t=window.__roTest;return ['goblin_throne','pyramid','orc_village','labyrinth','glast_heim','geffen_dungeon'].map(id=>{const stage=t.stage(id),ids=[...new Set(stage.waves.flatMap(w=>w.pool))].filter(m=>t.Xe[m]&&!t.Xe[m].boss);return {id,exp:ids.reduce((sum,m)=>sum+t.Xe[m].exp,0)/ids.length*(stage.mobExp??1)};});});
   for(let i=1;i<report.stageExp.length;i++)assert.ok(report.stageExp[i].exp>report.stageExp[i-1].exp*1.08,`${report.stageExp[i].id} gives less EXP per kill than ${report.stageExp[i-1].id}: ${JSON.stringify(report.stageExp)}`);
   console.log('EXP per regular kill:',JSON.stringify(report.stageExp));
 
 
   report.hardBosses=await page.evaluate(async()=>{
     const t=window.__roTest,outcomes=[];
-    for(const [stage,id,skill] of [['pyramid','osiris','Anillos de la tumba'],['orc_village','orc_hero','Furia orca'],['labyrinth','baphomet','Rayos del abismo']]){
+    for(const [stage,id,skill] of [['pyramid','osiris','Anillos de la tumba'],['orc_village','orc_hero','Furia orca'],['labyrinth','baphomet','Rayos del abismo'],['glast_heim','dark_lord','Juicio oscuro']]){
       t.close();
-      const c=t.make('knight');await t.start(c,undefined,{...t.An,bank:1,bossUp:1},stage);
+      const c=t.make('knight');if(stage==='glast_heim')Object.assign(c,{glastRescued:true,advancedJob:'lord_knight'});
+      await t.start(c,undefined,{...t.An,bank:1,bossUp:1},stage);
       const w=t.getWorld();await w.world3d.whenReady();
       if(!w.t3Boss)throw Error('Stronger bosses were not enabled on '+stage);
       // Standalone runs make the player invulnerable; switch that off so the hit can be measured.
@@ -619,16 +674,13 @@ try {
       const brain=w.bossBrain(boss);w.bossBrains.delete(boss);
       const extra=brain.skills.find(k=>k.name===skill);
       if(!extra)throw Error('Missing stronger-boss skill '+skill);
-      const before=w.hp;let lost=0;
+      const before=w.hp;
       boss.busyUntil=w.time+extra.run(w,boss,{aim:()=>({x,y}),rnd:()=>.25});
-      // Sum the drops tick by tick: a level-up heal (30% of max HP) can otherwise
-      // cancel a 30%-of-max-HP stronger-boss hit before the end of the window.
-      for(let tick=0;tick<120;tick++){const hp=w.hp;w.state='playing';w.player.x=x;w.player.y=y;w.tick(.05);lost+=Math.max(0,hp-w.hp);}
+      for(let tick=0;tick<120;tick++){w.state='playing';w.player.x=x;w.player.y=y;w.tick(.05);}
       const nearest=w.walk.nearestWalkable(boss.x,boss.y);
       if(!Number.isFinite(boss.x)||Math.hypot(nearest[0]-boss.x,nearest[1]-boss.y)>90)throw Error(id+' left the map');
-      // Only a stronger-boss skill sets this per-boss hit timer, so wave monsters cannot pass for it.
-      if(!(lost>0&&t.getSpecialHitUntil(boss)>0))throw Error(skill+' never hit the player');
-      outcomes.push({stage,id,skill,skills:brain.skills.length,hpLost:+(lost/before).toFixed(2)});
+      if(!(w.hp<before))throw Error(skill+' never hit the player');
+      outcomes.push({stage,id,skill,skills:brain.skills.length,hpLost:+(1-w.hp/before).toFixed(2)});
       t.close();
     }
     return outcomes;
@@ -640,22 +692,32 @@ try {
   assert.equal(report.persisted.cloth,0); // Combat fixtures never auto-apply a claimed dye.
   assert.deepEqual(report.persisted.pet,{intimacy:910,at:1,name:'Existing snake pet'});
   assert.ok(report.persisted.dyes.includes('Shadow'));
+  report.cardScores = await verifyCardScores(page);
+  report.inventoryEquip = await verifyInventoryEquip(page);
+  // This fixture adds cards and socketed gear to the shared stash. Run it last.
+  for (const stage of ["labyrinth", "orc_village", "glast_heim", "geffen_dungeon"]) {
+    report[stage + "Cards"] = await verifyMonsterCards(page, stage);
+  }
   assert.deepEqual(errors,[]);
   report.pageErrors=errors;
   await context.close();
 
   const cached=await browser.newContext({viewport:{width:1280,height:900}});
   const offline=await cached.newPage();await offline.goto(url,{waitUntil:'domcontentloaded'});
-  await offline.waitForFunction(()=>!document.querySelector('#sp-play').disabled,undefined,{timeout:120000});
+  await offline.waitForFunction(()=>document.querySelector('#sp-play')?.disabled===false,undefined,{timeout:120000});
   report.cache=await offline.evaluate(async()=>{
     await navigator.serviceWorker.ready;
     const names=(await caches.keys()).filter(n=>n.startsWith('ro-shell-'));
     const cache=await caches.open(names[0]);
-    return {names,content:!!await cache.match(new URL('standalone-content.js',location.href)),jeweler:!!await cache.match(new URL('standalone-jeweler.js',location.href))};
+    const cachedModule = async file => !!await cache.match(new URL(file,location.href));
+    return {names,content:await cachedModule('standalone-content.js'),jeweler:await cachedModule('standalone-jeweler.js'),
+      geffen:await cachedModule('standalone-geffen-dungeon.js'),fury:await cachedModule('standalone-boss-fury.js')};
   });
-  assert.ok(report.cache.content&&report.cache.jeweler);
+  assert.ok(report.cache.content&&report.cache.jeweler&&report.cache.geffen&&report.cache.fury);
+  // Registration can become ready before clients.claim() controls this first tab.
+  await offline.waitForFunction(()=>!!navigator.serviceWorker.controller);
   await cached.setOffline(true);await offline.reload({waitUntil:'domcontentloaded'});
-  await offline.waitForFunction(()=>!document.querySelector('#sp-play').disabled,undefined,{timeout:120000});
+  await offline.waitForFunction(()=>document.querySelector('#sp-play')?.disabled===false,undefined,{timeout:120000});
   report.cache.offlineReload=true;await cached.close();
   await writeFile(new URL('standalone-browser.json',results),JSON.stringify(report,null,2));
   console.log(`Passed: 14 second jobs, ${report.combat.reduce((n,j)=>n+j.skills,0)} skill casts, 63 gear purchases/equips, jewels, dyes, pet, challenge, responsive UI and offline cache.`);

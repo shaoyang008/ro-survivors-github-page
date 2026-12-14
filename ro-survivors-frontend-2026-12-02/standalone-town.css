@@ -39,12 +39,23 @@
 .town-heading-tools { display: flex; gap: 6px; margin-top: 6px; }
 #south-gate-town .town-heading-tools .ro-btn { flex: 1 1 auto; margin: 0; }
 .town-actions { display: flex; gap: 8px; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); }
-/* Quick party: top centre, like the one under the central plaza sign. */
-#south-gate-town #town-quick { position: absolute; z-index: 2; top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); margin: 0; min-height: 38px; padding-inline: 18px; white-space: nowrap; pointer-events: auto; }
+/* Both quick shortcuts share the upper centre of the south gate. */
+#south-gate-town .town-quick-actions { position: absolute; z-index: 2; top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+#south-gate-town .town-quick-actions .ro-btn { margin: 0; min-height: 38px; padding-inline: 14px; white-space: nowrap; }
+/* World boss ticker (south gate only), under the quick shortcuts. */
+#south-gate-town .town-wb-ticker { position: absolute; z-index: 2; top: calc(max(16px, env(safe-area-inset-top)) + 46px); left: 50%; transform: translateX(-50%);
+  max-width: min(520px, calc(100vw - 32px)); padding: 5px 14px; border-radius: 999px; background: rgba(28, 18, 12, .78); color: #ffd98a;
+  font-weight: 800; font-size: 13px; line-height: 1.3; text-align: center; text-shadow: 0 1px 2px #000; pointer-events: none;
+  font-variant-numeric: tabular-nums; box-sizing: border-box; width: max-content; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+#south-gate-town .town-wb-ticker[hidden] { display: none; }
 .town-actions .ro-btn { min-height: 38px; margin: 0; }
 .town-minimap { top: 66px; right: max(16px, env(safe-area-inset-right)); width: 144px; }
-.town-minimap .ro-title { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; }
-#town-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#town-count {
+  text-align: center; padding-inline: 3px;
+  font-size: 12px; letter-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#town-count::before { display: none; }
 .town-minimap-image { position: relative; margin: 6px; aspect-ratio: 1; overflow: hidden; background: #253b27; }
 .town-minimap-image img { display: block; width: 100%; height: 100%; opacity: 0.88; }
 .town-map-bounds { position: absolute; box-sizing: border-box; border: 2px solid #fff1a1; background: #ffffbf36; }
@@ -52,6 +63,11 @@
 .town-coordinates { display: block; padding: 0 6px 4px; text-align: center; color: #3c526d; font-size: 11px; font-variant-numeric: tabular-nums; }
 
 .in-south-gate-town .chat-bubble { max-width: min(240px, calc(100vw - 36px)); white-space: pre-wrap; overflow-wrap: anywhere; font-family: Nunito, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+
+@media (min-width: 601px) and (max-width: 1000px) {
+  #south-gate-town .town-quick-actions { top: max(66px, calc(env(safe-area-inset-top) + 50px)); left: max(248px, calc(50% - 100px)); transform: none; gap: 6px; }
+  #south-gate-town .town-quick-actions .ro-btn { padding-inline: 10px; font-size: 13px; }
+}
 
 @media (max-width: 600px) {
   .town-heading { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); min-width: 174px; }
@@ -66,19 +82,30 @@
   #south-gate-town .town-heading-tools .ro-btn { min-height: 30px; padding: 2px 8px; font-size: 12px; line-height: 1.2; }
   .town-heading > .ro-title { padding-right: 52px; }
   #south-gate-town .town-heading > #town-exit { position: absolute; top: 4px; right: 5px; margin: 0; min-height: 0; height: 24px; padding: 0 9px; font-size: 12px; line-height: 1; }
+  #south-gate-town { --town-map-width: 124px; }
   /* The heading fills the top left: sit above the minimap, sharing its right edge and width. */
-  #south-gate-town #town-quick { top: max(8px, env(safe-area-inset-top)); left: auto; right: max(8px, env(safe-area-inset-right)); transform: none; box-sizing: border-box; width: 98px; min-height: 42px; padding-inline: 6px; font-size: 13px; }
-  .town-minimap { top: 60px; right: max(8px, env(safe-area-inset-right)); width: 98px; }
+  #south-gate-town .town-quick-actions { top: max(8px, env(safe-area-inset-top)); left: auto; right: max(8px, env(safe-area-inset-right)); transform: none; flex-direction: column; gap: 6px; width: var(--town-map-width); }
+  #south-gate-town .town-quick-actions .ro-btn { box-sizing: border-box; width: var(--town-map-width); min-height: 42px; padding-inline: 6px; font-size: 13px; }
+  .town-minimap { top: 60px; right: max(8px, env(safe-area-inset-right)); width: var(--town-map-width); }
   /* One row: place on the left, head count on the right; no diamond at this width. */
   .town-minimap .ro-title { align-items: center; gap: 4px; padding: 5px 7px; font-size: 11px; letter-spacing: 0; white-space: nowrap; }
   .town-minimap .ro-title::before { display: none; }
+  #town-count { padding: 5px 0; font-size: 11px; line-height: 1.35; }
   .town-minimap-image { margin: 4px; }
+}
+@media (max-width: 369px) {
+  #south-gate-town { --town-map-width: 98px; }
+  #town-count > span { display: block; }
+  #town-count .town-divider { display: none; }
 }
 @media (max-width: 360px) {
   .town-actions { flex-direction: column; align-items: flex-end; gap: 6px; }
   .town-minimap { top: 112px; }
   /* With a party the actions move to the left, so the minimap sits right under 快速組隊. */
   #south-gate-town:has(.town-actions.has-party) .town-minimap { top: 60px; }
+}
+@media (max-width: 600px) {
+  #south-gate-town .town-quick-actions:has(#town-quick-pvp):has(#town-quick:not([hidden])) ~ .town-minimap { top: max(108px, calc(env(safe-area-inset-top) + 100px)); }
 }
 /* Keep the native chat controls; only adjust town-specific mobile placement. */
 .in-south-gate-town #lobby-chat { zoom: 1; }

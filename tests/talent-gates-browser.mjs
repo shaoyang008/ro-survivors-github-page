@@ -7,8 +7,9 @@ export async function verifyTalentGates(page, context, baseUrl) {
     const ordinary = [5, 10, 15, 20, 25, 30, 35, 40, 45];
     const mounted = [2, 10, 15, 19, 25, 30, 35, 40, 45];
     const parse = html => new DOMParser().parseFromString(html, "text/html");
+    const baseTalents = Object.values(m.d).filter(node => !node.advanced);
     let changedNodes = 0;
-    for (const node of Object.values(m.d)) {
+    for (const node of baseTalents) {
       const required = m.talentRowRequirement(node.job, node.branch, node.row);
       const target = ["knight", "crusader"].includes(node.job) && node.branch === 0;
       const expected = target && node.row === 1 ? 2 : target && node.row === 4 ? 19 : node.row * m.P;
@@ -17,7 +18,7 @@ export async function verifyTalentGates(page, context, baseUrl) {
     }
     const cases = [];
     for (const job of ["knight", "crusader"]) {
-      const nodes = Object.values(m.d).filter(n => n.job === job && n.branch === 0)
+      const nodes = baseTalents.filter(n => n.job === job && n.branch === 0)
         .sort((a, b) => a.row - b.row || a.col - b.col);
       const groups = [...new Set(Object.keys(m.k[job][0].paths).map(p => p.slice(0, p.lastIndexOf("."))))]
         .map(group => Object.keys(m.k[job][0].paths).filter(p => p.startsWith(group + ".")));

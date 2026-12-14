@@ -12,6 +12,8 @@ import {townRealtimeFixture} from "./fixtures/town-realtime.mjs";
 // The party must still always get Evil Snake Lord, nobody's incense is used,
 // every member has it in its boss list with its sprite loaded, non-hosts see
 // the host's Evil Snake Lord, and the member who takes over keeps it.
+// White Lady's personal ball must reach all three clients, including remote
+// deaths, and the final packet must repair a missed ledger before settlement.
 const root=new URL("../",import.meta.url),results=new URL("../test-results/party-snake/",import.meta.url);
 await mkdir(results,{recursive:true});
 const battle=createPartyServer(),battleURL=await battle.listen();
@@ -24,12 +26,14 @@ const main=await readFile(new URL("../ro-survivors-frontend-2026-12-02/build/mai
 const town=JSON.parse(await readFile(new URL("../ro-survivors-frontend-2026-12-02/standalone-town-config.json",import.meta.url),"utf8"));
 town.room+="-party-snake-"+crypto.randomUUID().slice(0,8);town.chatRelay={...town.chatRelay,enabled:false};
 const townBus=await townRealtimeFixture();
-// Fresh test characters have no gear: lift the festival's gearscore 500 gate in
-// these pages only (the gate itself is covered by the stage picker).
 const hook=`
-We.find(stage=>stage.id==="louyang").gsMin=0;
-window.__qpTest={world:()=>W,lobby:()=>ce,stageIndex:id=>We.findIndex(stage=>stage.id===id),sheet:id=>{try{return!!re.sheetInfo(id)}catch{return false}},incense:()=>Pt().materials[ku]??0,giveIncense(n){const s=Pt();Yo({...s,materials:{...s.materials,[ku]:n}});uT(!0);},
- make(name,job){const c={...OI(job),id:crypto.randomUUID(),name,slot:0,job,look:{gender:'m',hair:1,hairColor:0,cloth:0},record:II(),createdAt:Date.now(),level:1,jobLevel:1};io(c);window.dispatchEvent(new Event('ro-local-save-imported'));}};`;
+Be.fpsCap=true;Be.fpsLimit=15;
+window.__qpTest={world:()=>W,lobby:()=>ce,materials:()=>Pt().materials,stageIndex:id=>We.findIndex(stage=>stage.id===id),sheet:id=>{try{return!!re.sheetInfo(id)}catch{return false}},incense:()=>Pt().materials[ku]??0,giveIncense(n){const s=Pt();Yo({...s,materials:{...s.materials,[ku]:n}});uT(!0);},
+ gs:300,
+ make(name,job){const c={...OI(job),id:crypto.randomUUID(),name,slot:0,job,look:{gender:'m',hair:1,hairColor:0,cloth:0},record:II(),createdAt:Date.now(),level:1,jobLevel:1};
+   const originalScore=hl;
+   hl=character=>character.id===c.id?this.gs:originalScore(character);
+   io(c);window.dispatchEvent(new Event('ro-local-save-imported'));}};`;
 const report={errors:[]};let browser;const people=[];
 
 async function person(name,job,{mobile=false,central=false}={}){
@@ -57,16 +61,21 @@ async function person(name,job,{mobile=false,central=false}={}){
 }
 
 async function pickLouyang(page){
+  // Open the captain's real menu without walking three clients to the NPC.
+  await page.evaluate(()=>window.__qpTest.lobby().npcs.find(npc=>npc.id==="captain").onTalk());
+  await page.locator('[data-captain-action="quick"]').click({timeout:15000});
   await page.locator("#stages:not(.hidden)").waitFor();
   const index=await page.evaluate(()=>window.__qpTest.stageIndex("louyang"));
-  await page.locator(`#stg-list .stg-card[data-i="${index}"]`).click();await page.locator("#stg-go").click();
-  // Quick party asks only for the map: no difficulty dialog follows.
+  const card=page.locator(`#stg-list .stg-card[data-i="${index}"]`);
+  await card.click();
+  assert.match(await card.locator(".stg-lv").textContent(),/30\+$/);
+  assert.match(await page.locator("#stg-detail .stg-banner-lv").textContent(),/30\+$/);
+  assert.match(await page.locator("#stg-detail .stg-req").textContent(),/\b300\b/);
 }
 async function quick(value){
-  await value.page.locator("[data-town-captain]").click();
-  await value.page.locator('[data-captain-action="quick"]').waitFor({timeout:15000});
-  await value.page.locator('[data-captain-action="quick"]').click();
   await pickLouyang(value.page);
+  assert.ok(await value.page.locator("#stg-go").isEnabled(),"GS 300 can enter at level 1");
+  await value.page.locator("#stg-go").click();
   await value.page.locator("#town-quick-party:not([hidden])").waitFor();
 }
 const rareState=value=>value.page.evaluate(()=>{const w=window.__qpTest.world();return{rare:w.rareId??null,inScript:w.script.bosses.some(b=>b.id==="dark_snake_lord"),sheet:window.__qpTest.sheet("dark_snake_lord"),host:!!w.coop?.isHost,snake:w.enemies.some(e=>!e.dead&&e.def.id==="dark_snake_lord"),stage:w.stageId};});
@@ -77,6 +86,12 @@ try{
   const people=[await person("蛇王測試甲","swordsman"),await person("蛇王測試乙","mage"),await person("蛇王測試丙","acolyte")];
   for(const value of people)await value.page.evaluate(async()=>{const m=await import(new URL("build/soul_linker-JI7_ZzFw.js",location.href).href);m.c5.louyang.rare.chance=0;});
   for(const value of people)await value.page.evaluate(()=>window.__qpTest.giveIncense(3));
+  const first=people[0].page;
+  await first.evaluate(()=>window.__qpTest.gs=299);
+  await pickLouyang(first);
+  assert.ok(await first.locator("#stg-go").isDisabled(),"GS 299 cannot queue for the festival");
+  await first.locator("#stg-close").click();
+  await first.evaluate(()=>window.__qpTest.gs=300);
   for(const value of people)await quick(value);
   for(const value of people)await value.page.waitForFunction(()=>!!window.__qpTest.world()?.standaloneParty&&window.__qpTest.world().coop?.started,null,{timeout:90000});
   const states=await Promise.all(people.map(rareState));console.log("after start",JSON.stringify(states));
@@ -87,7 +102,19 @@ try{
     report.incenseLeft=await Promise.all(people.map(value=>value.page.evaluate(()=>window.__qpTest.incense())));
     assert.deepEqual(report.incenseLeft,[3,3,3]);
     const host=people[states.findIndex(s=>s.host)],rest=people.filter(p=>p!==host);
-    await host.page.evaluate(()=>{const w=window.__qpTest.world();w.spawnBoss("dark_snake_lord",w.player.x+220,w.player.y);});
+    for(const value of people)await value.page.evaluate(()=>{const w=window.__qpTest.world();w.autoPick=true;w.damagePlayer=()=>0;});
+    await host.page.evaluate(()=>{const w=window.__qpTest.world();w.spawnBoss("bacsojin",w.player.x+900,w.player.y);});
+    for(const value of rest)await value.page.waitForFunction(()=>window.__qpTest.world().enemies.some(e=>!e.dead&&e.def.id==="bacsojin"),null,{timeout:30000});
+    // Only the host kills White Lady; teammates are far from the pickup and
+    // receive the death through netKill rather than a local finishing blow.
+    await host.page.evaluate(()=>{const w=window.__qpTest.world(),boss=w.enemies.find(e=>!e.dead&&e.def.id==="bacsojin");boss.hp=0;w.killEnemy(boss);});
+    for(const value of people)await value.page.waitForFunction(()=>window.__qpTest.world().runBalls.filter(b=>b===1).length===1,null,{timeout:30000});
+    report.whiteLadyBalls=await Promise.all(people.map(value=>value.page.evaluate(()=>[...window.__qpTest.world().runBalls])));
+    assert.deepEqual(report.whiteLadyBalls,[[1],[1],[1]]);
+    console.log("all three players received White Lady's ball");
+    // The early White Lady fixture precedes the scheduled mini bosses, so
+    // explicitly spawn the rare boss instead of waiting through the festival.
+    await host.page.evaluate(()=>{const w=window.__qpTest.world();if(!w.enemies.some(e=>!e.dead&&e.def.id==="dark_snake_lord"))w.spawnBoss("dark_snake_lord",w.player.x+220,w.player.y);});
     for(const value of rest)await value.page.waitForFunction(()=>window.__qpTest.world().enemies.some(e=>!e.dead&&e.def.id==="dark_snake_lord"&&e.sprite),null,{timeout:30000});
     report.replicasSeeSnake=true;console.log("replicas see Evil Snake Lord");
     await host.context.close();
@@ -95,7 +122,30 @@ try{
     const after=await Promise.all(rest.map(rareState));console.log("after handoff",JSON.stringify(after));
     const next=after.find(s=>s.host);assert.ok(next&&next.rare==="dark_snake_lord"&&next.inScript&&next.snake,"the new host keeps Evil Snake Lord");
     report.handoffKeepsSnake=true;
+    const successor=rest[after.findIndex(s=>s.host)],replica=rest.find(p=>p!==successor);
+    assert.deepEqual(await successor.page.evaluate(()=>[...window.__qpTest.world().runBalls]),[1]);
+    await successor.page.evaluate(()=>{const w=window.__qpTest.world(),boss=w.enemies.find(e=>!e.dead&&e.def.id==="dark_snake_lord");boss.hp=0;w.killEnemy(boss);});
+    for(const value of rest)await value.page.waitForFunction(()=>window.__qpTest.world().runBalls.includes(2),null,{timeout:30000});
+    // Missed snapshots/deaths must still be repaired by the final over packet,
+    // which the room service also replays to a reconnecting member.
+    await replica.page.evaluate(()=>{const w=window.__qpTest.world();w.coop.applyMobs=()=>{};w.runBalls=[];});
+    await successor.page.evaluate(()=>window.__qpTest.world().events.onGameOver(true));
+    for(const value of rest)await value.page.locator("#gameover:not(.hidden)").waitFor({timeout:30000});
+    report.settledBalls=await Promise.all(rest.map(value=>value.page.evaluate(()=>{const m=window.__qpTest.materials();return[m[25764]??0,m[25759]??0];})));
+    assert.deepEqual(report.settledBalls,[[1,1],[1,1]]);
+    await replica.page.evaluate(()=>{const w=window.__qpTest.world();w.coop.onData(w.coop.host,{k:"over",win:true,balls:[1,2]});});
+    assert.deepEqual(await replica.page.evaluate(()=>{const m=window.__qpTest.materials();return[m[25764],m[25759]];}),[1,1]);
+    report.finalPacketRepairsRewards=true;
   }
   assert.deepEqual(report.errors,[]);report.ok=true;
 }catch(error){report.ok=false;report.error=String(error.stack??error);}
-finally{console.log(JSON.stringify(report,null,1));await browser?.close();server.kill();await battle.close?.();townBus.close?.();process.exit(report.ok?0:1);}
+finally{
+  console.log(JSON.stringify(report,null,1));server.kill();
+  // Closing the proxy and browser together prevents idle network connections
+  // from leaving a completed test waiting indefinitely during teardown.
+  await Promise.race([
+    Promise.allSettled([browser?.close(),battle.close?.(),townBus.close?.()]),
+    new Promise(resolve=>setTimeout(resolve,10000)),
+  ]);
+  process.exit(report.ok?0:1);
+}

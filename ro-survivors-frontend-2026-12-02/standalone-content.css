@@ -61,6 +61,98 @@
   min-height: 36px;
   margin: 0;
 }
+
+/* Keep the merchant beside Play, even with the south gate shortcut. */
+@media (min-width: 721px) {
+  .select-window .btn-row:has(#btn-vendor:not(.hidden)) .ro-btn {
+    margin-inline: 2px;
+    padding-inline: 10px;
+  }
+}
+
+body:has(#shop:not(.hidden)) .sp-top {
+  display: none;
+}
+
+.item-pages:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.item-pages .inv-chip {
+  min-width: 36px;
+  min-height: 32px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.item-pages select {
+  min-width: 76px;
+  min-height: 32px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ro-blue-3);
+  background: #fff;
+  border: 1px solid var(--ro-line);
+  border-radius: 8px;
+  text-align: center;
+}
+
+/* Keep the quality colors without a composited glow layer per item. */
+:is(#shop-items, #cp-inventory) .item-cell:is(.q3, .q4, .q5)::before {
+  animation: none;
+  will-change: auto;
+  content: none;
+}
+
+#shop-items .shop-cell.picked::before {
+  content: "✓";
+  opacity: 1;
+}
+
+#cp-inv-head .inv-chip,
+#cp-inv-detail [data-equip-slot] {
+  min-height: 24px;
+}
+
+#cp-inv-head .inv-chip small {
+  font-size: inherit;
+  opacity: 1;
+}
+
+#cp-inv-head .inv-chip.active,
+#cp-inv-detail [data-equip-slot] {
+  color: #fff;
+  background: linear-gradient(var(--ro-blue-2), var(--ro-blue-3));
+}
+
+#cp-inv-detail .inv-equip-options button {
+  flex: 1 1 7.5em;
+  align-self: stretch;
+  min-width: 0;
+  padding-inline: 5px;
+  white-space: normal;
+}
+
+#cp-inv-detail .inv-equip-options small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: normal;
+}
+
+@media (max-width: 720px), (max-height: 500px) {
+  #minimap[data-map="gef_dun01"] .ro-title {
+    padding-inline: 3px;
+    font: bold 11px Arial, sans-serif;
+    text-align: center;
+  }
+}
+
 /* A narrow tool strip beside the minimap, using the native HUD chrome. */
 #battle-controls {
   --battle-target: 36px;
@@ -92,7 +184,8 @@
 /* The run-stats window is opened on purpose, so it sits above the battle strip and the
    party loot feed (both z-index 6 in #hud) instead of being covered by them. */
 #run-stats { z-index: 7; }
-#hud.has-battle-controls #speed-btn { display: none; }
+/* Solo has a speed control. Party members see their shared speed by the timer. */
+body:not(.in-standalone-party-battle) #hud.has-battle-controls #speed-btn { display: none; }
 .battle-auto-controls, .battle-auto-list { display: grid; gap: 2px; }
 .battle-auto-list[hidden] { display: none; }
 #battle-controls .battle-controls-title {
@@ -211,3 +304,133 @@
 .special-dungeons-window .diff-bank { justify-content: flex-start; margin-top: 0; }
 .special-dungeons-window .diff-note { display: block; margin-top: 6px; }
 body.pad-nav #sd-close { display: none; }
+
+.talent.advanced {
+  border-color: #9364bd;
+  background: #f5effb;
+}
+.talent.advanced.can, .talent.advanced.some {
+  border-color: #9364bd;
+  box-shadow: 0 0 6px #9364bd55;
+}
+.talent.advanced.maxed {
+  border-color: #74439e;
+  background: #e4d4f3;
+  box-shadow: 0 0 8px #9364bd66;
+}
+.talent.advanced .rank { color: #74439e; border-color: #9364bd; }
+.talent.advanced.maxed .rank { color: white; background: #74439e; border-color: #633787; }
+.talent.advanced::before {
+  content: "進";
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  padding: 0 3px;
+  border: 1px solid #9364bd;
+  border-radius: 4px;
+  background: #f5effb;
+  color: #633787;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.talent.advanced.locked { filter: none; opacity: .55; }
+.talent.advanced.locked img { filter: grayscale(1); }
+.advanced-talent-kind { margin: 5px 0; color: #74439e; }
+.advanced-skill-info p { margin: 5px 0 0; line-height: 1.5; }
+.advanced-talent-bonuses {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--ro-line);
+}
+.advanced-talent-bonuses p { margin: 2px 0 0; line-height: 1.5; }
+.advanced-talent-current { color: var(--ro-blue-3); }
+.advanced-talent-next { color: var(--ro-muted); }
+
+.tree-head .spec-tag {
+  font-size: var(--fs-sm);
+  text-shadow: none;
+}
+
+/* World boss (standalone-world-boss.js): the shared pool in the special dungeon
+   panel and under the boss bar during a world boss run. */
+.special-dungeons-window .stg-banner:has([data-mvp="maya"]) { height: 150px; }
+.special-dungeons-window [data-mvp="maya"] img { max-height: 136px; }
+.special-dungeons-window .sd-world { font-size: var(--fs-md); line-height: 1.45; }
+.special-dungeons-window .sd-world p { margin: 0 0 4px; }
+.special-dungeons-window .sd-world .wb-note { color: var(--ro-ink-2, #5a6478); }
+.wb-prizes { container-type: inline-size; }
+.wb-prizes ul {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 4px;
+  list-style: none; margin: 0; padding: 0 0 10px;
+}
+.wb-prizes li {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+  color: var(--ro-blue-3); font-weight: 700; font-size: var(--fs-sm); overflow-wrap: anywhere;
+}
+.wb-prizes .stg-loot.card img { image-rendering: auto; }
+.wb-prizes dl {
+  display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 4px 12px;
+  margin: 0; padding-top: 8px; border-top: 1px solid var(--ro-line); font-size: var(--fs-md); line-height: 1.5;
+}
+.wb-prizes dt { color: var(--ro-blue-3); font-weight: 700; }
+.wb-prizes dd { margin: 0; }
+@container (max-width: 460px) {
+  .wb-prizes ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wb-prizes dl { gap: 4px 8px; grid-template-columns: minmax(0, 6em) 1fr; }
+}
+@media (max-width: 720px) {
+  #sd-list .stg-card { flex: 1 0 0; min-width: 0; grid-template-columns: 40px minmax(0,1fr); gap: 2px 6px; padding: 6px; }
+  #sd-list .stg-face { width: 40px; height: 48px; }
+  #sd-list .stg-face img { max-width: 38px; max-height: 46px; }
+  #sd-list .stg-card-info b { font-size: var(--fs-md); overflow-wrap: anywhere; }
+}
+/* On direct entry the announcement and the world health panel appear together. */
+body:has(#wb-hud) #announce { top: auto; bottom: 24%; font-size: var(--fs-xl); }
+.wb-bar { position: relative; height: 10px; border-radius: 5px; background: rgba(40, 26, 20, .35); overflow: hidden; }
+.wb-bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #8f2a1c, #d9692f); border-radius: inherit; transition: width .6s ease; }
+.special-dungeons-window .wb-top { margin: 6px 0 0; padding-left: 20px; }
+.special-dungeons-window .wb-top li { display: flex; gap: 6px; align-items: baseline; }
+.special-dungeons-window .wb-top li span { margin-left: auto; font-variant-numeric: tabular-nums; }
+#wb-hud { position: fixed; top: 184px; left: 50%; transform: translateX(-50%); z-index: 30; width: min(420px, calc(100vw - 24px));
+  padding: 6px 10px 7px; border-radius: 10px; background: rgba(18, 14, 12, .72); color: #f6ead9; font-size: 12px; line-height: 1.35;
+  pointer-events: none; display: grid; gap: 3px; text-shadow: 0 1px 2px #000; }
+#wb-hud .wb-pool { font-weight: 800; }
+#wb-hud .wb-me { font-variant-numeric: tabular-nums; opacity: .92; }
+#wb-hud .wb-off { color: #ffb38a; }
+#wb-hud > div { display: grid; gap: 3px; }
+#wb-hud .wb-run { font-variant-numeric: tabular-nums; color: #ffd98a; }
+#wb-hud .wb-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+#wb-hud .wb-feed:empty { display: none; }
+#wb-hud .wb-feed li { padding-top: 2px; border-top: 1px solid rgba(246, 234, 217, .14); color: #d8e6ff; animation: wb-feed-in .35s ease-out; }
+#wb-hud .wb-feed li.wb-big { color: #ffcf7a; font-weight: 800; }
+@keyframes wb-feed-in { from { opacity: 0; transform: translateY(-4px); } }
+#wb-result { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--ro-line, #d3dbef); border-radius: 10px; background: var(--ro-panel-2, #eaeff9); text-align: left; }
+#wb-result h3 { margin: 0 0 4px; font-size: var(--fs-lg, 14px); }
+#wb-result .wb-why { margin: 0 0 6px; color: var(--ro-muted, #6c7896); }
+#wb-result .wb-rewards { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 9px; }
+#wb-result .wb-reward {
+  display: flex; flex: 1 1 132px; align-items: center; gap: 8px; min-width: 0;
+  padding: 6px 9px; border: 1px solid #9eb9d2; border-radius: 6px; background: #f6fbff; color: #213e5c;
+}
+#wb-result .wb-reward img { width: 32px; height: 40px; object-fit: contain; image-rendering: pixelated; }
+#wb-result .wb-reward small, #wb-result .wb-reward strong { display: block; line-height: 1.35; }
+#wb-result .wb-reward small { font-weight: 600; font-size: 11px; }
+#wb-result .wb-reward strong { font-size: 14px; overflow-wrap: anywhere; }
+#wb-result .wb-card-prize {
+  position: relative; isolation: isolate; overflow: hidden; border-color: #d9a039; color: #fff2b8;
+  background: linear-gradient(110deg, #402009, #713c11 75%, #54300d);
+  box-shadow: inset 0 0 9px #ffc54d55, 0 0 6px #e9aa424d;
+}
+#wb-result .wb-card-prize img { image-rendering: auto; filter: drop-shadow(0 0 4px #ffbd44); }
+#wb-result .wb-card-prize::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, transparent 35%, #ffedaa70, transparent 65%);
+  transform: translateX(-100%); animation: wb-shine 1.2s ease-out 2;
+}
+@keyframes wb-shine { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { #wb-result .wb-card-prize::after { animation: none; } }
+#wb-result .wb-result-grid { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; font-variant-numeric: tabular-nums; }
+#wb-result .wb-result-grid small { grid-column: 1 / -1; justify-self: end; color: var(--ro-muted, #6c7896); }
+#wb-result .wb-off { margin: 6px 0 0; color: #b3541e; }
+@media (max-width: 700px) { #wb-hud { top: 150px; font-size: 11px; } }

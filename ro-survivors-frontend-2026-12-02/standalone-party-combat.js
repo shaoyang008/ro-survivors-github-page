@@ -1,3 +1,32 @@
+import {captureBossFury} from "./standalone-boss-fury.js";
+import {summonPowerRow} from "./standalone-boss-summons.js";
+
+// Spawn rows are also used to rebuild the battlefield after reconnecting.
+// Keep summon power at index 7. A negative burst time means phase one,
+// zero means the boss is enraged and the invulnerable part has ended.
+export function partySpawnExtras(game, enemy) {
+  if (!enemy.tierFury && !enemy.def.bossMelee) return summonPowerRow(enemy);
+  const timers = captureBossFury(game, enemy);
+  return [enemy.summonPower ?? 1, timers.furyLeft ?? -1, timers.frenzyCooldownLeft ?? 0,
+    timers.frenzyLeft ?? 0, timers.meleeCooldown ?? 0];
+}
+
+export function partyBossTimers(row) {
+  const [furyLeft, frenzyCooldownLeft, frenzyLeft, meleeCooldown] = row.slice(8);
+  return {tierFury:furyLeft >= 0, furyLeft, frenzyCooldownLeft, frenzyLeft, meleeCooldown};
+}
+
+// A 2x client can land a large hit before the host has seen it. An older
+// HP snapshot must not undo that hit and look like a burrow. A real refill
+// raises the host's own bar or arrives while Maya is hidden underground.
+export function mayaReplicaHp(enemy, hp, hidden) {
+  const previous = enemy.wbHostHp ?? enemy.maxHp;
+  enemy.wbHostHp = hp;
+  if (hp > enemy.hp + enemy.maxHp * .1 && (hidden || hp > previous))
+    return hp;
+  return Math.min(enemy.hp, hp);
+}
+
 // Preserve locally dealt damage when a host snapshot arrives before sendHits.
 // The original netHp baseline is otherwise overwritten by netUpdate.
 export function capturePendingPartyDamage(enemy) {
@@ -30,6 +59,28 @@ export function createSharedPartyLoot(game) {
       return true;
     },
   };
+}
+
+// Festival balls are personal boss rewards, independent of pickup distance or
+// the replica seeing the killing blow. Carry the full ledger so reconnects and
+// the final packet also cover bosses that disappeared between snapshots.
+export function partyFestivalState(game) {
+  return game.standaloneParty && game.localStageLoot && game.script.season
+    ? {balls:[...game.runBalls]} : {};
+}
+
+export function syncPartyFestivalBalls(game, balls) {
+  if (!game.standaloneParty || !game.localStageLoot || !game.script.season
+    || !Array.isArray(balls) || balls.length > 32 || balls.some(ball => ![0,1,2].includes(ball))) return;
+  game.partyFestivalSynced = true;
+  // Merge counts, keeping rewards already observed locally when a newer host
+  // has an older snapshot. Repeated snapshots must never duplicate rewards.
+  const remaining = [0,0,0];
+  for (const ball of game.runBalls) remaining[ball]++;
+  for (const ball of balls) {
+    if (remaining[ball] > 0) remaining[ball]--;
+    else game.runBalls.push(ball);
+  }
 }
 
 // Announcement for a battle-host change the room service made because the

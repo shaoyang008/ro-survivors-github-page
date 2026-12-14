@@ -233,7 +233,7 @@ def read_sprite_indexed(data):
     return frames, palette
 
 
-def read_actions(data):
+def read_actions(data, include_anchors=False):
     r = Reader(data)
     if r.take(2) != b"AC":
         raise ValueError("Expected ACT")
@@ -246,6 +246,7 @@ def read_actions(data):
     actions = []
     for _ in range(count):
         frames = []
+        anchors = []
         for _ in range(r.one()):
             r.take(32)
             layers = []
@@ -260,10 +261,11 @@ def read_actions(data):
                     r.take(8)
                 layers.append(dict(x=x,y=y,index=index,mirror=mirror,color=color,sx=sx,sy=sy,angle=angle,kind=kind))
             sound = r.one("i")
-            if version >= (2,3):
-                r.take(r.one()*16)
+            attached = [r.unpack("4i") for _ in range(r.one())] if version >= (2,3) else []
+            if include_anchors:
+                anchors.append(attached)
             frames.append((layers,sound))
-        actions.append({"frames": frames})
+        actions.append({"frames": frames, **({"anchors": anchors} if include_anchors else {})})
     sounds = [r.string(40) for _ in range(r.one())] if version >= (2,1) else []
     for action in actions:
         # Before ACT 2.2 the client used its default 4 ticks (100 ms) per frame.

@@ -38,7 +38,8 @@ const progressKeys = new Set([
     "ro-survivors.account.v1",
     "ro-survivors.pets.v1",
     "ro-survivors.achievements.v1",
-    "ro-survivors.cosmetics.v1"
+    "ro-survivors.cosmetics.v1",
+    "ro-survivors.presets.v1"
 ]);
 
 const isProgress = key =>

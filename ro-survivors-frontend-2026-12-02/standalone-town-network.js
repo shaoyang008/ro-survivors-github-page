@@ -121,6 +121,8 @@ export async function createTownNetwork({ config, id, metadata, area, jobs, equi
         // Quick-party seeking changes through Presence only.
         const current = peers.get(peerId);
         if (peer.quick) current.quick = peer.quick; else delete current.quick;
+        if(peer.pvpChallenges){current.pvpChallenges=true;current.pvpDuels=peer.pvpDuels===true;current.pvpBusy=peer.pvpBusy;if(peer.pvpParty)current.pvpParty=peer.pvpParty;else delete current.pvpParty;}
+        else{delete current.pvpChallenges;delete current.pvpDuels;delete current.pvpBusy;delete current.pvpParty;}
       }
       const buffered = pending.get(peerId);
       pending.delete(peerId);
