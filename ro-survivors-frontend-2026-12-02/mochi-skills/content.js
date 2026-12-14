@@ -260,6 +260,8 @@ var names = {
   crit_blow: ["True Edge", "真實之刃"],
   poison_react: ["Toxic Reaction", "毒性反應"],
   double_attack_finisher: ["Stacking Blades", "疊刃"],
+  venom_mix: ["Combined Venoms", "混合毒素"],
+  poison_crit: ["Critical Venom", "致命毒素"],
   venom_splasher: ["Poison Mastery", "施毒精通"],
   double_attack_mastery: ["Double Attack Mastery", "二刀連擊精通"]
 };
@@ -347,6 +349,17 @@ var bladeBranch = {
       hit("double_attack_active", "critBonus", 0.03, (rank, effect) => `Double Attack: +${effect.perRank * 100 * rank}% critical chance.`),
       "double_attack"
     ),
+    node("venom_mix", 3, 0, "Combined Venoms", "tf_poison", 1, {
+      type: "custom",
+      create(runtime, talent) {
+        const description = 'Poisons from different skills deal damage simultaneously.';
+        runtime.translations.en[description] = description;
+        runtime.translations["zh-TW"][description] = '不同技能來源的毒素可同時造成傷害。';
+        return {name: talent.nameKey, icon: talent.icon, maxRank: talent.maxRank,
+          stat: (stats) => { stats.poisonStack += 1; },
+          desc: () => runtime.translate(description)};
+      }
+    }),
     node("potent", 3, 3, "Venenos potentes", "gc_venompressure", 3, stat("poisonFast", 0.1)),
     node(
       "double_attack_hits",
@@ -375,7 +388,18 @@ var bladeBranch = {
       ),
       "double_attack_crit"
     ),
-    node("venom_splasher", 6, 1, "Maestría venenosa", "tf_poison", 1, {
+    node("poison_crit", 6, 0, "Critical Venom", "tf_poison", 1, {
+      type: "custom",
+      create(runtime, talent) {
+        const description = 'Each poison damage pulse can critically hit using your critical chance and critical damage.';
+        runtime.translations.en[description] = description;
+        runtime.translations["zh-TW"][description] = '每次毒素傷害結算皆可依自身爆擊率與爆擊傷害獨立爆擊。';
+        return {name: talent.nameKey, icon: talent.icon, maxRank: talent.maxRank,
+          stat: (stats) => { stats.ext.poisonCrit = 1; },
+          desc: () => runtime.translate(description)};
+      }
+    }),
+    { ...node("venom_splasher", 6, 1, "Maestría venenosa", "tf_poison", 1, {
       type: "custom",
       create(runtime, talent) {
         return {
@@ -388,7 +412,7 @@ var bladeBranch = {
           desc: () => runtime.translate("Cuando muere un enemigo, el veneno de Envenom se transmite a un enemigo no envenenado a 2 m. No provoca explosiones ni propaga otros venenos.")
         };
       }
-    }, "poison_react", ultimate),
+    }, "poison_react", ultimate), learnSkill: "envenom" },
     node("double_attack_mastery", 6, 2, "Double Attack Mastery", "tf_double", 1, {
       type: "custom",
       create(runtime, talent) {
