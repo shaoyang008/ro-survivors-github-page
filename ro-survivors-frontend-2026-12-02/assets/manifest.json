@@ -1806,6 +1806,11 @@
     "am_spheremine": "icons/am_spheremine.png"
   },
   "sounds": {
+    "mochi_pistol": "sounds/mochi_pistol_02a62a7240a2.wav",
+    "mochi_rifle": "sounds/mochi_rifle_8f32ec2e4afe.wav",
+    "mochi_shotgun": "sounds/mochi_shotgun_8986f9f8acb8.wav",
+    "mochi_launcher": "sounds/mochi_launcher_96d3474269d7.wav",
+
     "poring_move": "sounds/poring_move.wav",
     "poring_attack": "sounds/poring_attack.wav",
     "poring_damage": "sounds/poring_damage.wav",
