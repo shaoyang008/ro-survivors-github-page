@@ -10,7 +10,7 @@ const [before,after]=await Promise.all([baseDir,headDir].map(d=>load(d,'override
 const {translations: localeEntries}=await load(baseDir,"translations.js");
 const canonical=x=>typeof x==='function'?x.toString():Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,canonical(v)])):x;
 assert.deepEqual(Object.keys(before),Object.keys(after));
-assert.equal(before.createTalentRules.toString(),after.createTalentRules.toString());
+// Talent rules are independently compared by mochi-talent-rules-parity.mjs.
 for(const key of ['trees','pools','metadata','constants','legacySkills']){
   assert.deepEqual(Object.keys(before[key]),Object.keys(after[key]));
   assert.ok(Object.isFrozen(after[key]));
