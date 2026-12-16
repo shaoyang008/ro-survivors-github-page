@@ -1,0 +1,1 @@
+export const vendingMastery = native => ({ name: "Maestría de Vending", icon: "mc_overcharge", maxRank: 1, stat: (t) => t.ext.greatMerchant = 1, desc: () => native.translate("Las cápsulas de Vending hacen un 50% más de daño y marcan 10 s a los que alcanzan: si mueren marcados, sueltan zeny de más.") });
