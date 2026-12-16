@@ -8,6 +8,7 @@ export const createTalentTree = native => [
     native.talentPosition(1, 0, "deep_cut", native.standardTalent("Tajo profundo", "lk_headcrush", native.criticalDamageStat(0.1), 2), "tempered"),
     native.talentPosition(1, 1, "charge", native.standardTalent("Carga", "cr_spearquicken", native.movementSpeedStat(0.03), 2)),
     native.talentPosition(1, 2, "double_slash", native.standardTalent("Doble tajo", "rk_hundredspear", native.doubleChanceStat(0.02), 5)),
+    native.talentPosition(1, 3, "cleave", native.basicAttackConeTalent("Tajos encadenados", "lg_cannonspear")),
     native.talentPosition(2, 0, "sword_mastery", native.withWeaponRestriction(native.standardTalent("Sword Mastery", "sm_sword", native.damageStat(0.03), 5), ["검"])),
     native.talentPosition(2, 1, "fatal_blow", native.withIcon(native.hitModifierTalent("Fatal Blow", "bash", native.stunHitModifier(0.05), (t) => `Bash tiene un ${5 * Math.max(1, t)}% de aturdir.`), "sm_fatalblow"), "bash_dmg"),
     native.talentPosition(2, 2, "two_hand", native.withWeaponRestriction(native.standardTalent("Two-Hand Mastery", "sm_twohand", native.areaStat(0.04), 5), ["양손검", "양손창"])),

@@ -50,6 +50,8 @@ Mochi 是 RO Survivors 的私人伺服器 fork。我們希望持續跟進 upstre
 
 ## 3. Code map
 
+**技能與天賦開發請先讀 [Mochi Skills 開發指南](ro-survivors-frontend-2026-12-02/mochi-skills/README.md)**。該文件是 Phase 1–4 模組化後的現行開發入口，本 README 保留跨系統工程契約。
+
 此 fork 以 upstream 發布的 JS bundle 為主要執行程式，並含可讀的 standalone modules。檔名中的日期與 hash 不保證會隨每次修改改變。不要假設已存在可直接重新 build 的完整 `src/` tree；外部忍者交付包的 `src/classes/ninja/` 註解不代表這些 source 路徑存在於 Mochi repo。
 
 ### 現有檔案與目錄（以整合產物為準）
@@ -64,13 +66,18 @@ repository/
 │   │   ├── talents-C3qgea03.js          # 獨立天賦瀏覽 UI（不是唯一的天賦 UI）
 │   │   └── ...                         # Renderer、其他 chunks、CSS
 │   ├── mochi-skills/
-│   │   ├── overrides.js                # 客製 tree、pool、hook、talent rules、runtime adapters
-│   │   ├── content.js                  # 結構化技能/天賦內容及 compiler，含 Thief
+│   │   ├── overrides.js                # 舊 native 接口的相容性 re-export
+│   │   ├── content.js                  # registry/class 相容性 re-export
+│   │   ├── engine/                     # bridge、lazy bindings、adapter、legacy injection
+│   │   ├── registry/                   # class/skill/talent compiler 與 validation
+│   │   ├── rules/talents/              # 點數、終極互斥、舊 ID migration
+│   │   ├── swordsman/ archer/ acolyte/ merchant/ # native-style 職業覆寫
+│   │   ├── thief/                      # authored class/skills/talents/mechanics
 │   │   ├── translations.js             # 共用客製技能/天賦字串
 │   │   ├── mage-balance.js             # 法師卡片規則
 │   │   ├── auto-equip.js               # 一鍵最高 GS 換裝 planner/UI
-│   │   └── ninja/                      # 忍者 installer 提供；確認已安裝才視為存在
-│   │       ├── runtime.js              # definitions、mark/deity/talent adapters
+│   │   └── ninja/                      # authored class/skills/talents/mechanics
+│   │       ├── runtime.js              # mark/deity/talent adapters
 │   │       └── fx.js                   # STR/atlas/程序化特效 runtime
 │   ├── mochi-services/
 │   │   └── special-refine.js           # 神奇精煉師
@@ -154,7 +161,7 @@ class/job eligibility -> skill registry -> talent/loadout compilation
 | `yg`, `MJ` | Main loadout 與 stat pipeline（確認目前所在模組和 alias） |
 | `Lo`, `Ae`, `Xo` | 物品/技能定義與查詢介面（以 current imports 為準） |
 
-`overrides.js` 透過 `__mochiSkillRuntime` 接收原生依賴；現行使用 lazy getter 避免尚未初始化的 registry/class。`content.js` 提供 `createContentAPI`、`createClassPool`、`registerThiefSkills`、`registerThiefPassives`、`registerThiefTalents`。新增其他職業可沿用現行模式，或採忍者 adapter 的明確 API 注入方式，不需要再造一份全域 registry。
+原生 bundle 透過 `engine/bridge.js` 接入 Mochi；`engine/bindings.js` 將 lazy native getter 映射為語意名稱，`engine/legacy-injection.js` 維持既有反向注入介面。`overrides.js` 與 `content.js` 僅保留相容性 export，新內容放在對應職業目錄；共用 compiler 在 `registry/`。不得新建第二份 registry。
 
 以下為忍者 installer 中實際接點的縮短示意（不是可直接貼上的完整 patch）：
 
@@ -254,7 +261,7 @@ P(row, col, "existing_key", {
 
 這只是節點結構示意；正式 per-rank `stat`/`mod` 使用現行 native helper（例如 `la`, `Na`, `Ht`, `Zt`, `ut`, `se`, `st`, `yt`），不可把無作用的 placeholder 當作完成效果。`learnSkill`（開場學會或解鎖）與 skill pool 不等價，追蹤 compiler 實際語意。
 
-- `overrides.js` 的 `createTalentRules` / `ultimateLockReason` 管理客製終極互斥與規則。修改終極 ID 時要同步更新。
+- `rules/talents/` 管理客製終極互斥與規則，透過 `engine/legacy-injection.js` 保持 native 呼叫契約。修改終極 ID 時要同步更新。
 - 1.8.0 透過 `standalone-advanced-skills.js` 動態追加進階技能/天賦；`standalone-advanced-progression.js` 管理進階成長。不要在 custom registration 時覆蓋已追加的節點，也不能任意套用普通 tier gate 到進階節點。
 - 進階職業使用既有二轉 ID 加 `advancedJob`、第二專精等欄位，保留舊角色。修改 primary/secondary specialization 必須涵蓋 loadout、點數驗證、重置與兩套天賦 UI。
 - 忍者 installer 新增 optional `reqRanks` / `reqRoute`；未設定的其他職業仍沿用原生前置點滿規則。若增加新前置類型，購買、退點、正規化、連線繪製及獨立 `talents` viewer 均要測。
@@ -282,9 +289,9 @@ P(row, col, "existing_key", {
 | Mochi Gacha | Main/Soul/城鎮接點、item `900001` | 前期加速，原有 T2 池，不自動加入 T4/Relic/寶石孔；維持品質權重 |
 | 神奇精煉師 | `mochi-services/special-refine.js` | 非安全精煉 5 倍費用、失敗降一級不銷毀；詞綴移植品質/來源/目標驗證 |
 | 一鍵最高 GS | `mochi-skills/auto-equip.js` | 遵守 native slot/ownership/雙持規則，不任意移轉卡片 |
-| 一轉重製與中文化 | `overrides.js`, `content.js`, `translations.js` | 已核准的技能、天賦、神器與終極互斥 |
+| 一轉重製與中文化 | `mochi-skills/<job>/`, `registry/`, `translations.js` | 已核准的技能、天賦、神器與終極互斥 |
 | 法師卡片 | `mage-balance.js` + Soul hook | Soul Strike 與 Bolt 目標卡常見至史詩 +1/+1/+2/+4，保留 cap；Bolt 傷害卡 |
-| 盜賊毒素 | `content.js` / Main poison tick | 混合毒素、毒素暴擊、30 點施毒精通開場 Envenom |
+| 盜賊毒素 | `mochi-skills/thief/` / Main poison tick | 混合毒素、毒素暴擊、30 點施毒精通開場 Envenom |
 | 鍊金生命體 | Main/Soul summon、FX、Boss hook | 不重疊、6+12 站位、單次最多 6 / 場上 18、FIFO、Boss ×0.4（Easy 例外） |
 | 神槍手 V27 | Main/Soul `MOCHI_GUNSLINGER_*`、auto-equip | 主副手槍械、傷害歸屬、開場技能、投射物/地面 AoE、神器 |
 | 忍者 port（安裝狀態待核實） | `mochi-skills/ninja/` + Main/Soul/talents hooks | 上傳版技能池、數值、三棵天賦樹、念/禪、元素印記、神器、STR |

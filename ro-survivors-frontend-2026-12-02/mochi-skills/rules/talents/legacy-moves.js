@@ -8,7 +8,7 @@ const LEGACY_ACOLYTE_BLESSING_MOVES = /* @__PURE__ */ new Set(["bless_dur", "ble
 const LEGACY_THIEF_POISON_MOVES = /* @__PURE__ */ new Set(["double_attack", "thief_eye", "dagger", "quick_hands", "crit_blow"]);
 const LEGACY_THIEF_AGILITY_TALENTS = /* @__PURE__ */ new Set(["improve_dodge", "stealth", "hiding_cd", "breath", "hiding_dur", "backslide", "tough", "opportunist", "instinct", "ambush"]);
 const LEGACY_MERCHANT_COMMERCE_TALENTS = /* @__PURE__ */ new Set(["strength", "mammo_dmg", "uproar_cd", "weapon_research", "mammo_cd", "uproar_dur", "aim", "overthrust", "hammerfall", "crit_hit"]);
-const LEGACY_SWORDSMAN_SWORD_TALENTS = /* @__PURE__ */ new Set(["brutality", "charge", "double_slash", "frenzy", "auto_berserk", "bloodthirst", "relentless"]);
+const LEGACY_SWORDSMAN_SWORD_TALENTS = /* @__PURE__ */ new Set(["brutality", "charge", "double_slash", "frenzy", "auto_berserk", "bloodthirst", "relentless", "cleave"]);
 const LEGACY_SWORDSMAN_DEFENSE_TALENTS = /* @__PURE__ */ new Set(["hard_skin", "stance", "endure_cd", "recovery", "provoke_area", "endure_heal", "moving_recovery", "guard_up", "taunt", "presence", "immovable", "wall", "last_breath"]);
 const LEGACY_TALENT_BRANCH_MOVES = [
   { from: "archer.2.", to: "archer.1.", keys: LEGACY_ARCHER_SIEGE_TALENTS },
