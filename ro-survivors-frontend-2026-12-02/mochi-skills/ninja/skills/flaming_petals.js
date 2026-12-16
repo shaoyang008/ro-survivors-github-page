@@ -14,8 +14,8 @@ var flamingPetalsSkill = {
   icon: "nj_kouenka",
   maxLevel: 8,
   description: {
-    en: () => "Strike targets with fire magic and burn them for 50% of resolved hit damage over 4 seconds, amplified by 15% per Fire Mark stack. Direct kills also splash 50% of overkill damage to nearby enemies within 1.8 meters.",
-    "zh-TW": () => "以火屬性魔法攻擊目標，並在4秒內燃燒造成相當於實際命中傷害50%的傷害；每層火焰印記使燃燒傷害提高15%。直接擊殺時，超額傷害的50%也會濺射至1.8公尺內的敵人。",
+    en: () => "Strike targets with fire magic and burn them for 50% of resolved hit damage over 4 seconds. Direct kills also splash 50% of overkill damage to nearby enemies within 1.8 meters.",
+    "zh-TW": () => "以火屬性魔法攻擊目標，並在4秒內燃燒造成相當於實際命中傷害50%的傷害；超額傷害的50%也會濺射至1.8公尺內的敵人。",
     legacy: () => "Golpea los objetivos seleccionados con magia de fuego."
   },
   requirements: { weapons: [] },

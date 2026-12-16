@@ -14,16 +14,15 @@ var ninjutsuTalentConfig = Object.freeze({
   flamingPetalsDamagePerRank: 0.08,
   windBladeHastePerRank: 0.06,
   freezingSpearTargetsPerRank: 1,
+  freezingSpearAreaPerRank: 0.05,
   castHastePerRank: 0.05,
   magicCritChancePerRank: 0.02,
-  magicTargetRangePerRank: 0.05,
   soulHastePerRank: 0.05,
   soulIntBonusPerRank: 0.1,
   maxHpPercentPerRank: 0.03
 });
 var NINJUTSU_ULTIMATE_KEY = "ninjutsu_secret_art";
 var FOCUSED_MIND_EXT = "ninja_focused_mind";
-var EXTENDED_CASTING_EXT = "ninja_extended_casting";
 var c = ninjutsuTalentConfig;
 var pct = (value) => `${Math.round(value * 1e3) / 10}%`;
 var authored = (key, row, col, icon, maxRank, name, description, effect, { requires, ...extra } = {}) => talentNode(1, key, row, col, void 0, icon, maxRank, effect, requires?.[0], {
@@ -99,7 +98,7 @@ var ninjutsuBranch = {
       3,
       2,
       "nj_kamaitachi",
-      2,
+      3,
       { en: "Light Step", "zh-TW": "輕身" },
       {
         en: (rank) => `Movement speed +${pct(c.movementSpeedPerRank * rank)}.`,
@@ -107,7 +106,7 @@ var ninjutsuBranch = {
       },
       statSpec((stats2, rank) => {
         stats2.speedMult += c.movementSpeedPerRank * rank;
-      }, 2)
+      }, 3)
     ),
     element("fire_mastery", 0, "fire", "nj_kaensin", "Fire Mastery", "火術修練", "Fire", "火"),
     element("wind_mastery", 1, "wind", "nj_raigekisai", "Wind Mastery", "風術修練", "Wind", "風"),
@@ -153,10 +152,22 @@ var ninjutsuBranch = {
       2,
       { en: "Freezing Spear Mastery", "zh-TW": "冰閃槍修練" },
       {
-        en: (rank) => `Freezing Spear targets +${c.freezingSpearTargetsPerRank * rank}.`,
-        "zh-TW": (rank) => `冰閃槍目標數 +${c.freezingSpearTargetsPerRank * rank}。`
+        en: (rank) => `Freezing Spear targets +${c.freezingSpearTargetsPerRank * rank}; splash radius +${pct(c.freezingSpearAreaPerRank * rank)}.`,
+        "zh-TW": (rank) => `冰閃槍目標數 +${c.freezingSpearTargetsPerRank * rank}；濺射半徑 +${pct(c.freezingSpearAreaPerRank * rank)}。`
       },
-      customTalent((r, n) => r.count(n.nameKey, "freezing_spear", c.freezingSpearTargetsPerRank, 2, "objetivo")),
+      customTalent((r, n) => ({
+        name: n.nameKey,
+        icon: r.count(n.nameKey, "freezing_spear", c.freezingSpearTargetsPerRank, 2, "objetivo").icon,
+        maxRank: 2,
+        mod: {
+          skill: "freezing_spear",
+          per: {
+            count: c.freezingSpearTargetsPerRank,
+            area: c.freezingSpearAreaPerRank
+          }
+        },
+        desc: () => ""
+      })),
       { requires: ["water_mastery", 3] }
     ),
     authored(
@@ -167,8 +178,8 @@ var ninjutsuBranch = {
       4,
       { en: "Spell Mastery", "zh-TW": "術式精通" },
       {
-        en: (rank) => `Cast speed +${pct(c.castHastePerRank * rank)} (casting time ÷ ${1 + c.castHastePerRank * rank}).`,
-        "zh-TW": (rank) => `詠唱速度 +${pct(c.castHastePerRank * rank)}（詠唱時間 ÷ ${1 + c.castHastePerRank * rank}）。`
+        en: (rank) => `Cast haste +${5 * rank} points.`,
+        "zh-TW": (rank) => `詠唱急速 +${5 * rank} 點。`
       },
       statSpec((stats2, rank) => {
         stats2.castHaste += c.castHastePerRank * rank;
@@ -193,22 +204,6 @@ var ninjutsuBranch = {
         hit: (rank) => ({ critBonus: c.magicCritChancePerRank * rank })
       }, 3)
     ),
-    // Cluster-targeted magic picks any visible enemy, so no engine range exists to extend yet.
-    authored(
-      "extended_casting",
-      4,
-      1,
-      "ko_izayoi",
-      2,
-      { en: "Extended Casting", "zh-TW": "遠術" },
-      {
-        en: (rank) => `Magic skill targeting range +${pct(c.magicTargetRangePerRank * rank)} (reserved: no current effect).`,
-        "zh-TW": (rank) => `魔法技能鎖定距離 +${pct(c.magicTargetRangePerRank * rank)}（保留：目前無效果）。`
-      },
-      statSpec((stats2, rank) => {
-        stats2.ext[EXTENDED_CASTING_EXT] = (stats2.ext[EXTENDED_CASTING_EXT] ?? 0) + c.magicTargetRangePerRank * rank;
-      }, 2)
-    ),
     authored(
       "empty_mind",
       5,
@@ -227,7 +222,7 @@ var ninjutsuBranch = {
       "focused_mind",
       5,
       0,
-      "ko_kaihou",
+      "nj_nen",
       2,
       { en: "Focused Mind", "zh-TW": "心念集中" },
       {
@@ -244,7 +239,7 @@ var ninjutsuBranch = {
       4,
       2,
       "nj_bakuenryu",
-      2,
+      3,
       { en: "Vitality Training", "zh-TW": "養氣" },
       {
         en: (rank) => `Maximum HP +${pct(c.maxHpPercentPerRank * rank)}.`,
@@ -252,7 +247,7 @@ var ninjutsuBranch = {
       },
       statSpec((stats2, rank) => {
         stats2.maxHpPct += c.maxHpPercentPerRank * rank;
-      }, 2)
+      }, 3)
     ),
     authored(
       NINJUTSU_ULTIMATE_KEY,
@@ -268,7 +263,17 @@ var ninjutsuBranch = {
       statSpec((stats2, rank) => {
         stats2.ext[NINJUTSU_ULTIMATE_KEY] = (stats2.ext[NINJUTSU_ULTIMATE_KEY] ?? 0) + rank;
       }, 1),
-      { ultimate: ultimateTalent }
+      {
+        ultimate: ultimateTalent,
+        prerequisites: [
+          "ninja.1.empty_mind",
+          "ninja.1.focused_mind"
+        ],
+        prerequisiteRanks: {
+          "ninja.1.empty_mind": 2,
+          "ninja.1.focused_mind": 3
+        }
+      }
     )
   ]
 };

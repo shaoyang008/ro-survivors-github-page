@@ -20,6 +20,7 @@ export function createNinjaSkillContext(native) {
     },
     engine: {
       ProjectileSkill: native.ProjectileSkill, TargetedStrikeSkill: native.TargetedStrikeSkill,
+      unitsPerMeter: native.unitsPerMeter,
       AuraSkill: native.AuraSkill, BuffSkill: native.BuffSkill, constant: native.constant,
       relativeScale: native.relativeScale, steppedCount: native.steppedCount,
       tintedSpriteModel: native.tintedSpriteModel, hitEffect: native.hitEffect,
