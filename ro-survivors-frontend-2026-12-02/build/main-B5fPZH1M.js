@@ -1,4 +1,4 @@
-import {applyMochiNinjaStats,mochiNinjaMovementMultiplier} from "../mochi-skills/ninja/runtime.js";
+import {applyMochiNinjaStats,mochiNinjaMovementMultiplier} from "../mochi-skills/engine/bridge.js";
 import { openMochiRefine } from "../mochi-services/special-refine.js";
 import { mochiRefineSkillPool, mochiRefineBasicCap } from "./soul_linker-JI7_ZzFw.js";
 import { mountMochiAutoEquip } from "../mochi-skills/auto-equip.js";
