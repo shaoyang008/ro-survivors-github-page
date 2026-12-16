@@ -58,6 +58,12 @@ Automatic spawning is disabled as soon as the native single-player world is
 bound and can be enabled explicitly from the Combat controls. Exiting restores
 the native spawning method.
 
+Natural EXP level-ups default to disabled for the disposable run. The Character
+tab contains a **Natural leveling** toggle that restores or blocks the native
+`gainExp` path. When disabled, drops and chests do not advance the in-run level;
+use the Run level control instead. The native method is always restored when
+the Dev Mode world ends.
+
 The gameplay panel is organized into **Character**, **Skills**, **Combat** and
 **Monsters** tabs. Skill and monster pickers are searchable, skill icons use the
 native icon resolver, and selected skill configuration keeps level, upgrades,

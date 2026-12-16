@@ -511,21 +511,60 @@
     combat.pausedSpawn = pausedSpawn;
   }
 
+  function disableNaturalLeveling(current) {
+    if (!combat || combat.game !== current || combat.gainExpWrapper) return;
+    const original = current.gainExp;
+    if (typeof original !== "function") throw new Error("Native experience progression is unavailable");
+    const descriptor = Object.getOwnPropertyDescriptor(current, "gainExp");
+    const wrapper = () => {};
+    Object.defineProperty(current, "gainExp", { configurable: true, writable: true, value: wrapper });
+    if (current.gainExp !== wrapper) throw new Error("Could not disable natural level progression");
+    current.exp = 0;
+    combat.gainExpWrapper = wrapper;
+    combat.gainExpDescriptor = descriptor;
+  }
+
+  function restoreNaturalLeveling() {
+    if (!combat?.gainExpWrapper) return;
+    const { game, gainExpWrapper, gainExpDescriptor } = combat;
+    if (game.gainExp !== gainExpWrapper) throw new Error("Native experience method changed while disabled");
+    if (gainExpDescriptor) Object.defineProperty(game, "gainExp", gainExpDescriptor);
+    else delete game.gainExp;
+    combat.gainExpWrapper = null;
+    combat.gainExpDescriptor = null;
+  }
+
+  function setNaturalLeveling(enabled) {
+    const current = combatWorld();
+    if (enabled) restoreNaturalLeveling();
+    else {
+      disableNaturalLeveling(current);
+      current.exp = 0;
+      current.pendingLevelUps = 0;
+      current.levelUpQueued = false;
+    }
+    return `Natural leveling ${enabled ? "enabled" : "disabled"}`;
+  }
+
   function releaseCombat() {
     if (!combat) return;
     try {
       restoreSpawning();
     } finally {
       try {
-        clearPauseState();
+        restoreNaturalLeveling();
       } finally {
         try {
-          restoreDeitySync(combat.game);
+          clearPauseState();
         } finally {
-          clearManualMonsterControls();
-          if (combat.invulnerable) combat.game.god = combat.originalGod;
-          combat.monsters.clear();
-          combat = null;
+          try {
+            restoreDeitySync(combat.game);
+          } finally {
+            clearManualMonsterControls();
+            if (combat.invulnerable) combat.game.god = combat.originalGod;
+            combat.monsters.clear();
+            combat = null;
+          }
         }
       }
     }
@@ -590,8 +629,10 @@
       game: candidate, monsters: new Set(), invulnerable: false, originalGod: candidate.god,
       pausedSpawn: null, spawnDescriptor: null, paused: new Set(), wrappers: new Map(),
       deityRankOverride: null, deitySync: null,
+      gainExpWrapper: null, gainExpDescriptor: null,
     };
     disableSpawning(candidate);
+    disableNaturalLeveling(candidate);
     installDeitySync(candidate);
     if (Array.isArray(candidate.cleanup)) candidate.cleanup.push(releaseCombat);
     else throw new Error("Verified single-player world has no cleanup lifecycle");
@@ -1077,6 +1118,12 @@
         current.recomputeStats();
         return `Run level set to ${value}`;
       }, 1, !combatReady, "Requires an active single-player run"));
+      const leveling = card("Natural leveling");
+      const levelingToggle = button(`Natural leveling: ${combat?.gainExpWrapper ? "off" : "on"}`, !combatReady, () => {
+        const enabled = !!combat.gainExpWrapper;
+        return setNaturalLeveling(enabled);
+      });
+      leveling.append(levelingToggle);
       const playerCard = card("Player state");
       playerCard.append(button(`Invulnerability: ${combat?.invulnerable ? "on" : "off"}`, !combatReady, () => {
         const current = combatWorld();
