@@ -134,10 +134,15 @@ var ninjutsuBranch = {
       3,
       { en: "Wind Blade Mastery", "zh-TW": "風刃修練" },
       {
-        en: (rank) => `Wind Blade haste +${pct(c.windBladeHastePerRank * rank)}.`,
-        "zh-TW": (rank) => `風刃加速 +${pct(c.windBladeHastePerRank * rank)}。`
+        en: (rank) => `Wind Blade haste +${pct(c.windBladeHastePerRank * rank)}; chain targets +${Math.min(2, rank)} (${Math.min(3, 1 + rank)} total including the initial target).`,
+        "zh-TW": (rank) => `風刃加速 +${pct(c.windBladeHastePerRank * rank)}；連鎖目標數 +${Math.min(2, rank)}（共${Math.min(3, 1 + rank)}個目標，包含初始目標）。`
       },
-      customTalent((r, n) => r.cooldown(n.nameKey, "wind_blade", c.windBladeHastePerRank, 3)),
+      customTalent((r, n) => ({
+        ...r.cooldown(n.nameKey, "wind_blade", c.windBladeHastePerRank, 3),
+        stat: (stats2, rank) => {
+          stats2.ext.windBladeChainTargets = Math.min(2, rank);
+        },
+      })),
       { requires: ["wind_mastery", 3] }
     ),
     authored(

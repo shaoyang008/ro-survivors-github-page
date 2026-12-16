@@ -1,5 +1,9 @@
 import { ninjaMarkConfig, applyNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn } from "../mechanics/elemental-marks.js";
 
+var flamingPetalsOverkillConfig = Object.freeze({
+  damageRatio: 0.5,
+  radiusMeters: 1.8
+});
 var flamingPetalsSkill = {
   schemaVersion: 1,
   id: "flaming_petals",
@@ -10,8 +14,8 @@ var flamingPetalsSkill = {
   icon: "nj_kouenka",
   maxLevel: 8,
   description: {
-    en: () => "Strike selected targets with fire magic.",
-    "zh-TW": () => "以火屬性魔法攻擊選定目標。",
+    en: () => "Strike targets with fire magic and burn them for 50% of resolved hit damage over 4 seconds, amplified by 15% per Fire Mark stack. Direct kills also splash 50% of overkill damage to nearby enemies within 1.8 meters.",
+    "zh-TW": () => "以火屬性魔法攻擊目標，並在4秒內燃燒造成相當於實際命中傷害50%的傷害；每層火焰印記使燃燒傷害提高15%。直接擊殺時，超額傷害的50%也會濺射至1.8公尺內的敵人。",
     legacy: () => "Golpea los objetivos seleccionados con magia de fuego."
   },
   requirements: { weapons: [] },
@@ -40,12 +44,12 @@ var flamingPetalsSkill = {
   deity: {
     name: { en: "Crimson Petal Scatter", "zh-TW": "紅蓮散華" },
     texts: [{
-      en: (rank) => `Crimson Petal Scatter: each hit burns for ${10} seconds, dealing ${5 * (1 + 0.05 * (rank - 1))}% of the primary strike basis per second; each Burn Mark stack increases burning damage taken by 50% additively. Deaths spread the burn within ${150 * (1 + 0.05 * (rank - 1))} units.`,
-      "zh-TW": (rank) => `紅蓮散華：每次命中造成燃燒，持續 ${10} 秒，每秒造成主要打擊基礎傷害的 ${5 * (1 + 0.05 * (rank - 1))}%；每層灼傷印記使承受的燃燒傷害加成 50%，加法疊加。死亡時在 ${150 * (1 + 0.05 * (rank - 1))} 範圍內傳播。`
+      en: (rank) => `Crimson Petal Scatter: burn damage +${5 * (rank - 1)}% per deity rank after rank 1; burning enemies spread their existing burn on death within ${150 * (1 + 0.05 * (rank - 1))} units.`,
+      "zh-TW": (rank) => `紅蓮散華：神格第1階後每階燃燒傷害 +${5 * (rank - 1)}%；燃燒中的敵人死亡時，會在${150 * (1 + 0.05 * (rank - 1))}範圍內傳播既有燃燒。`
     }],
     description: {
-      en: "Burns targets and spreads on enemy death. Burn Marks amplify burning damage taken.",
-      "zh-TW": "燃燒目標，並在敵人死亡時傳播。灼傷印記會增幅承受的燃燒傷害。"
+      en: "Increases Flaming Petals burn damage by deity rank and spreads existing burns when affected enemies die.",
+      "zh-TW": "依神格階級提高火炎花燃燒傷害，並在受燃燒的敵人死亡時傳播既有燃燒。"
     },
     crimsonPetalScatter: {
       ...ninjaMarkConfig.crimsonPetalScatter,
@@ -53,7 +57,7 @@ var flamingPetalsSkill = {
       }
     },
     effects: () => [{
-      text: (rank) => `Crimson Petal Scatter: ${5 * (1 + 0.05 * (rank - 1))}% base DPS for 10 s; +50% burning damage taken per Burn Mark stack; spread radius ${150 * (1 + 0.05 * (rank - 1))} units.`,
+      text: (rank) => `Crimson Petal Scatter: burn damage +${5 * (rank - 1)}% per deity rank after rank 1; death spread radius ${150 * (1 + 0.05 * (rank - 1))} units.`,
       mod: () => {
       }
     }]
@@ -70,6 +74,47 @@ var flamingPetalsSkill = {
       range: stats2.range,
       delay: stats2.delay,
       castSounds: ["ef_firearrow", "ef_firearrow2", "ef_firearrow3"],
+      hit: () => ({
+        afterHit: (game, target, resolvedDamage) => {
+          if (!target || target.dead || target.removed || !Number.isFinite(resolvedDamage) || resolvedDamage <= 0) return;
+          const overkillDamage = Math.max(0, -target.hp);
+          applyNinjaBurnMark(
+            game,
+            target,
+            resolvedDamage,
+            (subject, talentId) => engine.talentValue(subject, talentId)
+          );
+          applyNinjaCrimsonPetalScatterBurn(
+            game,
+            target,
+            resolvedDamage,
+            game.runItems.deityLevel(id)
+          );
+          if (overkillDamage <= 0) return;
+          const radius = flamingPetalsOverkillConfig.radiusMeters * engine.unitsPerMeter;
+          const splashDamage = overkillDamage * flamingPetalsOverkillConfig.damageRatio;
+          for (const nearby of game.enemiesInRadius(target.x, target.y, radius)) {
+            if (nearby === target || nearby.dead || nearby.removed) continue;
+            game.damageEnemy(nearby, splashDamage, {
+              src: id,
+              part: "Flaming Petals Overkill",
+              fromX: target.x,
+              fromY: target.y,
+              final: true,
+              finalExact: true,
+              ninjaFlamingPetalsOverkill: true
+            });
+            const effect = engine.sprite(
+              "str_firehit",
+              nearby.x,
+              nearby.y,
+              stats2.effectScale,
+              0
+            );
+            if (effect) game.addFx(effect);
+          }
+        }
+      }),
       fxOnHit: true,
       fx: (game, x, y) => engine.sprite(
         "str_firehit",
@@ -79,23 +124,6 @@ var flamingPetalsSkill = {
         0
       ),
       onStrike: (game, _x2, _y2, _radius, target) => {
-        if (target?.dead === false) {
-          const modifiers = weapon.mod(game);
-          const snapshottedCoefficient = weapon.cfg.dmg(weapon.level) * (1 + modifiers.dmg);
-          applyNinjaBurnMark(
-            game,
-            target,
-            snapshottedCoefficient,
-            (subject, talentId) => engine.talentValue(subject, talentId)
-          );
-          const deityRank = game.runItems.deityLevel(id);
-          applyNinjaCrimsonPetalScatterBurn(
-            game,
-            target,
-            snapshottedCoefficient,
-            deityRank
-          );
-        }
         integration.onPrimaryHit(game, target, weapon);
       }
     });
