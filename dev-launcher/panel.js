@@ -522,11 +522,56 @@
         try {
           restoreDeitySync(combat.game);
         } finally {
+          clearManualMonsterControls();
           if (combat.invulnerable) combat.game.god = combat.originalGod;
           combat.monsters.clear();
           combat = null;
         }
       }
+    }
+  }
+
+  function controlManualMonster(enemy, { movement, attack }) {
+    const current = combatWorld();
+    if (!combat.monsters.has(enemy) || !current.enemies.includes(enemy) || enemy.removed) {
+      throw new Error("Manual monster is no longer active");
+    }
+    if (!enemy.__mochiDevCombat) {
+      enemy.__mochiDevCombat = {
+        movement: false,
+        attack: false,
+        speedMult: enemy.speedMult,
+        busyUntil: enemy.busyUntil,
+        blindUntil: enemy.blindUntil,
+        brain: current.bossBrains.get(enemy),
+      };
+    }
+    const original = enemy.__mochiDevCombat;
+    if (movement !== undefined && movement !== original.movement) {
+      original.movement = movement;
+      enemy.speedMult = movement ? 0 : original.speedMult;
+      enemy.kx = 0;
+      enemy.ky = 0;
+    }
+    if (attack !== undefined && attack !== original.attack) {
+      original.attack = attack;
+      enemy.busyUntil = attack ? Infinity : original.busyUntil;
+      enemy.blindUntil = attack ? Infinity : original.blindUntil;
+      if (attack) current.bossBrains.delete(enemy);
+      else if (original.brain) current.bossBrains.set(enemy, original.brain);
+    }
+  }
+
+  function clearManualMonsterControls() {
+    if (!combat) return;
+    for (const enemy of combat.monsters) {
+      const original = enemy.__mochiDevCombat;
+      if (!original) continue;
+      enemy.speedMult = original.speedMult;
+      enemy.busyUntil = original.busyUntil;
+      enemy.blindUntil = original.blindUntil;
+      if (original.brain && combat.game.bossBrains) combat.game.bossBrains.set(enemy, original.brain);
+      delete enemy.__mochiDevCombat;
     }
   }
 
@@ -766,7 +811,9 @@
 
   function renderLegacy() {
     const phase = syncLifecycle();
-    for (const input of content.querySelectorAll("select[id], input[id]")) drafts.set(input.id, input.value);
+    for (const input of content.querySelectorAll("select[id], input[id]")) {
+      drafts.set(input.id, input.type === "checkbox" ? String(input.checked) : input.value);
+    }
     const previous = Object.fromEntries(drafts);
     content.replaceChildren();
     if (!phase.gameplay) return;
@@ -834,8 +881,20 @@
 
       const stageMonsterIds = new Set((game.script.waves ?? []).flatMap(wave => wave.pool ?? []));
       if (Array.isArray(game.mixPool)) for (const id of game.mixPool) stageMonsterIds.add(id);
-      const monsters = [...stageMonsterIds].flatMap(id => Xe[id] ? [[id, Xe[id]]] : []);
-      const canSpawn = ([id, def]) => !def.boss && !def.t3 && !!re.sheets.get(def.sprite ?? id);
+      const monsters = [];
+      for (const id of stageMonsterIds) {
+        const def = Xe[id];
+        if (!def || def.boss || def.t3) continue;
+        monsters.push([`${id}:normal`, id, def, "Normal", false]);
+        monsters.push([`${id}:elite`, id, def, "Elite", true]);
+      }
+      const bossIds = new Set((game.script.bosses ?? []).map(item => item.id));
+      if (game.rareId) bossIds.add(game.rareId);
+      for (const id of bossIds) {
+        const def = Xe[id];
+        if (def) monsters.push([`${id}:boss`, id, def, def.boss === "mvp" ? "MVP" : "Boss", false]);
+      }
+      const canSpawn = ([, id, def]) => !!def && !def.t3 && !!re.sheets.get(def.sprite ?? id);
       const monster = select("mochi-dev-monster", monsters.map(entry => [
         entry[0], `${entry[1].name ?? entry[0]} (${entry[0]})${canSpawn(entry) ? "" : " · unsupported"}`, !canSpawn(entry),
       ]));
@@ -991,7 +1050,9 @@
 
   function render() {
     const phase = syncLifecycle();
-    for (const input of content.querySelectorAll("select[id], input[id]")) drafts.set(input.id, input.value);
+    for (const input of content.querySelectorAll("select[id], input[id]")) {
+      drafts.set(input.id, input.type === "checkbox" ? String(input.checked) : input.value);
+    }
     content.replaceChildren();
     renderTabs();
     if (!phase.gameplay) return;
@@ -1238,8 +1299,20 @@
 
     const stageMonsterIds = new Set((game.script.waves ?? []).flatMap(wave => wave.pool ?? []));
     if (Array.isArray(game.mixPool)) for (const id of game.mixPool) stageMonsterIds.add(id);
-    const monsters = [...stageMonsterIds].flatMap(id => Xe[id] ? [[id, Xe[id]]] : []);
-    const canSpawn = ([id, def]) => !def.boss && !def.t3 && !!re.sheets.get(def.sprite ?? id);
+    const monsters = [];
+    for (const id of stageMonsterIds) {
+      const def = Xe[id];
+      if (!def || def.boss || def.t3) continue;
+      monsters.push([`${id}:normal`, id, def, "Normal", false]);
+      monsters.push([`${id}:elite`, id, def, "Elite", true]);
+    }
+    const bossIds = new Set((game.script.bosses ?? []).map(item => item.id));
+    if (game.rareId) bossIds.add(game.rareId);
+    for (const id of bossIds) {
+      const def = Xe[id];
+      if (def) monsters.push([`${id}:boss`, id, def, def.boss === "mvp" ? "MVP" : "Boss", false]);
+    }
+    const canSpawn = ([, id, def]) => !!def && !def.t3 && !!re.sheets.get(def.sprite ?? id);
     const monsterCard = card("Stage monsters");
     const spawnCard = card("Automatic spawning");
     spawnCard.append(button(`Automatic spawning: ${combat?.pausedSpawn ? "off" : "on"}`, !combatReady, () => {
@@ -1247,18 +1320,47 @@
       if (combat.pausedSpawn) restoreSpawning(); else disableSpawning(current);
       return `Automatic spawning ${combat.pausedSpawn ? "disabled" : "restored"}`;
     }));
-    const picker = searchableSelect("mochi-dev-monster", monsters.map(([id, def]) => [
-      id, `${d(def.name) || id} · ${id}${canSpawn([id, def]) ? "" : " · no sprite"}`, !canSpawn([id, def]),
+    const picker = searchableSelect("mochi-dev-monster", monsters.map(entry => [
+      entry[0], `${d(entry[2].name) || entry[1]} · ${entry[1]} · ${entry[3]}${canSpawn(entry) ? "" : " · no sprite"}`, !canSpawn(entry),
     ]), "Search stage monsters…");
     monsterCard.append(picker.wrapper);
+    const stopRow = document.createElement("div");
+    stopRow.className = "mochi-dev-row";
+    const stopMovement = document.createElement("label");
+    stopMovement.className = "mochi-dev-toggle";
+    const stopMovementInput = document.createElement("input");
+    stopMovementInput.id = "mochi-dev-stop-movement";
+    stopMovementInput.type = "checkbox";
+    stopMovementInput.checked = drafts.get(stopMovementInput.id) === "true";
+    stopMovementInput.addEventListener("change", () => {
+      drafts.set(stopMovementInput.id, String(stopMovementInput.checked));
+      try { for (const enemy of combat.monsters) controlManualMonster(enemy, { movement: stopMovementInput.checked }); }
+      catch (error) { message.textContent = error.message; }
+    });
+    stopMovement.append(stopMovementInput, document.createTextNode("Stop movement"));
+    const stopAttack = document.createElement("label");
+    stopAttack.className = "mochi-dev-toggle";
+    const stopAttackInput = document.createElement("input");
+    stopAttackInput.id = "mochi-dev-stop-attack";
+    stopAttackInput.type = "checkbox";
+    stopAttackInput.checked = drafts.get(stopAttackInput.id) === "true";
+    stopAttackInput.addEventListener("change", () => {
+      drafts.set(stopAttackInput.id, String(stopAttackInput.checked));
+      try { for (const enemy of combat.monsters) controlManualMonster(enemy, { attack: stopAttackInput.checked }); }
+      catch (error) { message.textContent = error.message; }
+    });
+    stopAttack.append(stopAttackInput, document.createTextNode("Stop attacks"));
+    stopRow.append(stopMovement, stopAttack);
+    monsterCard.append(stopRow);
     const quantity = number("mochi-dev-quantity", 1, 1, maxSpawn);
     quantity.disabled = !combatReady;
     monsterCard.append(quantity, button("Spawn", !combatReady || !picker.control.value, async () => {
       let current = combatWorld();
-      const id = picker.control.value;
+      const selected = monsters.find(entry => entry[0] === picker.control.value);
+      if (!selected) throw new Error("Monster selection expired");
+      const [, id, def, kind, elite] = selected;
       const count = Number(quantity.value);
-      const def = Object.hasOwn(Xe, id) ? Xe[id] : null;
-      if (!def || !canSpawn([id, def])) throw new Error("Monster has no loadable native sprite in this stage");
+      if (!canSpawn(selected)) throw new Error("Monster has no loadable native sprite in this stage");
       if (!Number.isInteger(count) || count < 1 || count > maxSpawn) throw new Error(`Quantity must be 1–${maxSpawn}`);
       for (const enemy of combat.monsters) if (enemy.removed || !current.enemies.includes(enemy)) combat.monsters.delete(enemy);
       if (combat.monsters.size + count > maxTracked) throw new Error(`At most ${maxTracked} manual monsters can be tracked`);
@@ -1274,9 +1376,15 @@
           if (current.spawnable(x, y)) { point = { x, y }; break; }
         }
         if (!point) throw new Error(`No valid spawn position after ${spawned} monster(s)`);
-        const enemy = current.spawnEnemy(id, (1 + current.waveTime / (current.script.hpGrowth ?? 240)) * current.mobHp, false, point);
+        const enemy = kind === "Boss" || kind === "MVP"
+          ? current.spawnBoss(id, point.x, point.y)
+          : current.spawnEnemy(id, (1 + current.waveTime / (current.script.hpGrowth ?? 240)) * current.mobHp, false, point, elite);
         if (!enemy) throw new Error(`Native spawn rejected ${id}`);
         combat.monsters.add(enemy);
+        controlManualMonster(enemy, {
+          movement: stopMovementInput.checked,
+          attack: stopAttackInput.checked,
+        });
         spawned++;
       }
       return `Spawned ${spawned} monster(s)`;
