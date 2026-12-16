@@ -7,7 +7,10 @@ import {installSoulMasteryRuntimeHook} from "./skills/soul.js";
 import {ninjaBranches} from "./talents/index.js";
 import {installNinjaMarkRuntimeHooks,ninjaMarkVisualTint} from "./mechanics/elemental-marks.js";
 
-export const ninjaSkillPool=Object.freeze([...ninjaClass.skillPool]);
+import {defineClassContent,registerActive,registerPassive} from "../registry/index.js";
+
+const content=defineClassContent({class:ninjaClass,skillPhases:{initial:ninjaDefinitions},passives:ninjaPassives,talentBranches:ninjaBranches});
+export const ninjaSkillPool=Object.freeze([...content.class.skillPool]);
 const fxByGame=new WeakMap();
 const ninjaHooks={statModifiers:[],enemyMovementModifiers:[]};
 let installed=false;
@@ -38,7 +41,7 @@ export function registerMochiNinjaSkills(r){
     if(!fx){fx=createSharedFxRuntime(game,r.constructors);fxByGame.set(game,fx);}
     return fx;
   }};
-  for(const def of ninjaDefinitions){
+  content.registerSkills("initial",def=>{
     const {id,classification,stats,upgrades,deity,registryMetadata}=def;
     if(r.skills[id])throw Error("Ninja skill already registered: "+id);
     r.targeting[id]=classification.registryType;
@@ -57,20 +60,18 @@ export function registerMochiNinjaSkills(r){
     r.deities[id]=effects;
     const authored=def.localization?.mode==="authored";
     const name=addText(r.translations,authored?`content.skill.${id}.name`:def.legacyName,def.name);
-    r.register(id,name,def.icon,rank=>authored?localized(def.description,r.language(),rank):def.description.legacy(rank),skillId=>def.behavior(skillId,engine,def),def.maxLevel);
+    registerActive((...args)=>r.register(...args),def,name,rank=>authored?localized(def.description,r.language(),rank):def.description.legacy(rank),skillId=>def.behavior(skillId,engine,def));
     if(authored){
       // Match the source authored-text behavior without loading its global registry.
       Object.defineProperty(r.skills[id],"name",{configurable:true,enumerable:true,get:()=>localized(def.name,r.language())});
       r.skills[id].desc=rank=>localized(def.description,r.language(),rank);
     }
-  }
-  for(const def of ninjaPassives){
+  });
+  content.registerPassives(def=>{
     const name=addText(r.translations,def.name.en,def.name);
     addText(r.translations,def.descriptionKey,def.description);
-    r.registerPassive(def.id,name,def.icon,def.maxLevel,def.legacyDescription,(stats,rank)=>{
-      for(const effect of def.effects)stats[effect.stat]+=effect.perRank*rank;
-    });
-  }
+    registerPassive((...args)=>r.registerPassive(...args),def,name,def.legacyDescription);
+  });
   r.translations.en["Requiere {talent} en rango {r} ({n}/{r})."]="Requires {talent} at rank {r} ({n}/{r}).";
   r.translations["zh-TW"]["Requiere {talent} en rango {r} ({n}/{r})."]="需要 {talent} 達到等級 {r}（{n}/{r}）。";
   // The original tick and kill hooks stay on the native arrays; only the two new
@@ -85,26 +86,28 @@ export function mochiNinjaMovementMultiplier(game,enemy){
 }
 export {ninjaMarkVisualTint};
 export function registerMochiNinjaTalents(r){
-  const branches=ninjaBranches.map(branch=>{
-    const authored=branch.localization?.mode==="authored";
-    const name=authored?addText(r.translations,`content.talent_branch.ninja.${branch.id}.name`,branch.name):branch.nameKey;
-    const desc=authored?addText(r.translations,`content.talent_branch.ninja.${branch.id}.description`,branch.description):branch.descriptionKey;
-    const talents=branch.nodes.map(node=>{
-      const authored=node.localization?.mode==="authored";
-      const nameKey=authored?addText(r.translations,`content.talent.${node.id}.name`,node.name):node.nameKey;
-      const spec=node.effect.create(r.helpers,{...node,nameKey});
-      if(spec.name!==nameKey||spec.maxRank!==node.maxRank||typeof spec.desc!=="function")throw Error("Invalid ninja talent "+node.id);
-      spec.icon=node.icon;
-      if(authored)spec.desc=rank=>rankText(r.translations,`content.talent.${node.id}.description`,node.description,Math.max(1,rank));
-      if(node.prerequisiteRanks)spec.reqRanks={...node.prerequisiteRanks};
-      if(node.prerequisiteRoute)spec.reqRoute=node.prerequisiteRoute;
-      if(node.ultimate)Object.assign(spec,{isUltimate:true,exclusiveGroup:node.ultimate.exclusiveGroup,ultimatePointRequirement:node.ultimate.requiredBranchPoints});
-      const [req,req2]=node.prerequisites.map(id=>id.split(".").pop());
-      return r.position(node.position.row,node.position.col,node.id.split(".").pop(),spec,req,req2);
+  content.registerTalents((job,definitions)=>{
+    const branches=definitions.map(branch=>{
+      const authored=branch.localization?.mode==="authored";
+      const name=authored?addText(r.translations,`content.talent_branch.ninja.${branch.id}.name`,branch.name):branch.nameKey;
+      const desc=authored?addText(r.translations,`content.talent_branch.ninja.${branch.id}.description`,branch.description):branch.descriptionKey;
+      const talents=branch.nodes.map(node=>{
+        const authored=node.localization?.mode==="authored";
+        const nameKey=authored?addText(r.translations,`content.talent.${node.id}.name`,node.name):node.nameKey;
+        const spec=node.effect.create(r.helpers,{...node,nameKey});
+        if(spec.name!==nameKey||spec.maxRank!==node.maxRank||typeof spec.desc!=="function")throw Error("Invalid ninja talent "+node.id);
+        spec.icon=node.icon;
+        if(authored)spec.desc=rank=>rankText(r.translations,`content.talent.${node.id}.description`,node.description,Math.max(1,rank));
+        if(node.prerequisiteRanks)spec.reqRanks={...node.prerequisiteRanks};
+        if(node.prerequisiteRoute)spec.reqRoute=node.prerequisiteRoute;
+        if(node.ultimate)Object.assign(spec,{isUltimate:true,exclusiveGroup:node.ultimate.exclusiveGroup,ultimatePointRequirement:node.ultimate.requiredBranchPoints});
+        const [req,req2]=node.prerequisites.map(id=>id.split(".").pop());
+        return r.position(node.position.row,node.position.col,node.id.split(".").pop(),spec,req,req2);
+      });
+      return {name,desc,icon:branch.icon,talents};
     });
-    return {name,desc,icon:branch.icon,talents};
+    r.register(job,branches);
   });
-  r.register("ninja",branches);
 }
 // Test/debug metadata only. Copies prevent mutation of installed definitions.
 export function ninjaReworkMetadata(){return {

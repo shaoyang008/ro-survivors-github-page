@@ -1,3 +1,4 @@
+import { defineClassContent, validateMetadata, validateClass, createClassPool, registerActive, registerPassive as registerPassiveDefinition } from "./registry/index.js";
 // src/content/api.js
 var weapons = { dagger: "단검" };
 var passiveStats = /* @__PURE__ */ new Set(["doubleChance", "flee", "speedMult", "extraGemChance"]);
@@ -15,16 +16,6 @@ function legacySkillType(classification) {
   if (classification.type === "melee" && classification.targeting === "single") return "single";
   if (classification.type === "melee" && classification.targeting === "area") return "aoe";
   throw new Error("Unsupported skill classification");
-}
-function validateMetadata(definition, kind) {
-  const { id: id2, name, description } = definition;
-  if (definition.schemaVersion !== 1) throw new Error("Unsupported skill schema version");
-  if (typeof id2 !== "string" || !/^[a-z][a-z0-9_]*$/.test(id2) || typeof definition.job !== "string" || !definition.job || typeof definition.icon !== "string" || !definition.icon || !Number.isInteger(definition.maxLevel) || definition.maxLevel < 1 || !name || typeof name.en !== "string" || !name.en || typeof name["zh-TW"] !== "string" || !name["zh-TW"] || !description || !["en", "zh-TW"].every((language) => {
-    const value = description[language];
-    return typeof value === "string" ? !!value : Array.isArray(value) && value.length > 0 && value.every((text) => typeof text === "string" && !!text);
-  })) {
-    throw new Error(`Invalid ${kind} metadata`);
-  }
 }
 function createContentAPI({ skills: skills2, translations: translations3, targeting, referenceCooldowns, tags, deities, upgrades, register, registerPassive, runtime }) {
   const api = {
@@ -107,16 +98,7 @@ function createContentAPI({ skills: skills2, translations: translations3, target
         translations3[language][name.en] = name[language];
         translations3[language][definition.descriptionKey] = description[language];
       }
-      registerPassive(
-        id2,
-        name.en,
-        definition.icon,
-        definition.maxLevel,
-        () => definition.descriptionKey,
-        (stats, rank) => {
-          for (const effect of effects) stats[effect.stat] += effect.perRank * rank;
-        }
-      );
+      registerPassiveDefinition(registerPassive, definition, name.en, () => definition.descriptionKey);
     },
     registerSkill(definition) {
       const { id: id2, name, description, classification, requirements, stats, deity } = definition;
@@ -136,13 +118,9 @@ function createContentAPI({ skills: skills2, translations: translations3, target
         }
         if (typeof definition.validate !== "function") throw new Error(`Missing custom validation: ${id2}`);
         definition.validate(definition);
-        register(
-          id2,
-          name.en,
-          definition.icon,
+        registerActive(register, definition, name.en,
           (level) => descriptionKeysValid ? definition.descriptionKeys[level === 1 ? 0 : 1] : definition.descriptionKey(level, definition),
-          (skillId) => definition.behavior(skillId, api, definition),
-          definition.maxLevel
+          (skillId) => definition.behavior(skillId, api, definition)
         );
         return;
       }
@@ -209,13 +187,9 @@ function createContentAPI({ skills: skills2, translations: translations3, target
       deities[id2] = [{ text: () => deity.descriptionKey, mod: () => {
       } }];
       upgrades[id2] = legacyUpgrades;
-      register(
-        id2,
-        name.en,
-        definition.icon,
+      registerActive(register, definition, name.en,
         (level) => description.en[level === 1 ? 0 : 1],
-        (skillId) => definition.behavior(skillId, api, definition),
-        definition.maxLevel
+        (skillId) => definition.behavior(skillId, api, definition)
       );
     }
   };
@@ -1366,25 +1340,22 @@ var skillPhases = {
   attacks: [skill3, skill4],
   buffs: [skill5]
 };
-var skills = Object.values(skillPhases).flat();
-var skillsById = Object.fromEntries(skills.map((skill6) => [skill6.id, skill6]));
-if (Object.keys(skillsById).length !== skills.length) throw new Error("Duplicate Thief skill ID");
+const thiefRegistry = defineClassContent({ class: thiefClass, skillPhases, passives, talentBranches: [bladeBranch, agilityBranch] });
 var thiefContent = {
-  id: "thief",
-  class: thiefClass,
-  skills,
-  skillsById,
-  passives,
-  talentBranches: [bladeBranch, agilityBranch],
+  id: thiefRegistry.id,
+  class: thiefRegistry.class,
+  skills: thiefRegistry.skills,
+  skillsById: thiefRegistry.skillsById,
+  passives: thiefRegistry.passives,
+  talentBranches: thiefRegistry.talentBranches,
   criticalSplash,
   doubleAttackMastery
 };
 function registerThiefSkills(api, phase) {
-  if (!Object.prototype.hasOwnProperty.call(skillPhases, phase)) throw new Error(`Unknown Thief registration phase: ${phase}`);
-  for (const skill6 of skillPhases[phase]) api.registerSkill(skill6);
+  thiefRegistry.registerSkills(phase, definition => api.registerSkill(definition));
 }
 function registerThiefPassives(api) {
-  for (const passive of thiefContent.passives) api.registerPassive(passive);
+  thiefRegistry.registerPassives(definition => api.registerPassive(definition));
 }
 function registerThiefTalents(runtime) {
   Object.assign(runtime.translations["zh-TW"], {
@@ -1399,16 +1370,10 @@ function registerThiefTalents(runtime) {
     "Envenom y ataques precisos: cada herida acerca a la derrota.": "Envenom and precise attacks: every wound brings enemies closer to defeat.",
     "Movilidad, sigilo, arena y piedras: sobrevive y castiga a la horda.": "Mobility, stealth, sand, and stones: survive and punish the horde."
   });
-  registerTalentBranches(thiefContent.id, thiefContent.talentBranches, runtime);
+  thiefRegistry.registerTalents((job, branches) => registerTalentBranches(job, branches, runtime));
 }
 
 // src/content/class-api.js
-function validateClass(definition) {
-  const { id: id2, name, description, stats, progression, skillPool } = definition;
-  if (definition.schemaVersion !== 1 || typeof id2 !== "string" || !/^[a-z][a-z0-9_]*$/.test(id2) || !name || typeof name.en !== "string" || !name.en || typeof name["zh-TW"] !== "string" || !name["zh-TW"] || !description || typeof description.en !== "string" || !description.en || typeof description["zh-TW"] !== "string" || !description["zh-TW"] || typeof definition.descriptionKey !== "string" || !definition.descriptionKey || !stats || !Number.isFinite(stats.health) || stats.health <= 0 || !Number.isFinite(stats.speed) || stats.speed <= 0 || !Number.isFinite(stats.armor) || !progression || typeof progression.startSkill !== "string" || !progression.startSkill || typeof progression.castAction !== "string" || !progression.castAction || typeof progression.tier !== "string" || !progression.tier || typeof progression.scaling !== "string" || !progression.scaling || !Array.isArray(skillPool) || !skillPool.length || skillPool.some((id3) => typeof id3 !== "string" || !/^[a-z][a-z0-9_]*$/.test(id3)) || new Set(skillPool).size !== skillPool.length || !skillPool.includes(progression.startSkill)) {
-    throw new Error("Invalid class definition");
-  }
-}
 function createClassMetadata(definition, translations3) {
   validateClass(definition);
   for (const language of ["en", "zh-TW"]) {
@@ -1431,13 +1396,7 @@ function createClassMetadata(definition, translations3) {
     scaling: definition.progression.scaling
   };
 }
-function createClassPool(definition, skills2) {
-  validateClass(definition);
-  for (const id2 of definition.skillPool) {
-    if (typeof skills2[id2]?.create !== "function") throw new Error(`Unknown class-pool skill: ${id2}`);
-  }
-  return [...definition.skillPool];
-}
+
 
 
 export { thiefContent, legacySkillType, createContentAPI, createDeityEffects, createClassMetadata, createClassPool, registerThiefSkills, registerThiefPassives, registerThiefTalents };
