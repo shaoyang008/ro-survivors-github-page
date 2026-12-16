@@ -16,8 +16,8 @@ var freezingSpearSkill = {
   icon: "nj_hyousensou",
   maxLevel: 8,
   description: {
-    en: () => "Strike a selected target with water magic.",
-    "zh-TW": () => "以水屬性魔法攻擊選定目標。",
+    en: () => "Strike a target with water magic and deal reduced splash damage to nearby enemies within 1 meter.",
+    "zh-TW": () => "以水屬性魔法攻擊目標，並對1公尺內的附近敵人造成降低後的濺射傷害。",
     legacy: () => "Golpea al objetivo seleccionado con magia de agua."
   },
   requirements: { weapons: [] },
@@ -33,6 +33,8 @@ var freezingSpearSkill = {
     range: 480,
     clusterRange: 90,
     delay: 0.1,
+    splashRadius: 60,
+    splashRatio: 0.5,
     frostMark: ninjaMarkConfig.frost
   },
   upgrades: [],
@@ -74,6 +76,8 @@ var freezingSpearSkill = {
       clusterR: () => stats2.clusterRange,
       range: stats2.range,
       delay: stats2.delay,
+      splash: () => stats2.splashRadius,
+      splashPct: stats2.splashRatio,
       onStrike: (game, strikeX, strikeY, _radius, target) => {
         applyNinjaFrostMark(
           game,

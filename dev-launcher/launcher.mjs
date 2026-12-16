@@ -178,13 +178,19 @@ export async function launchDevSession({ headless = false } = {}) {
     await context.route("**/*", async route => {
       const request = route.request();
       const url = new URL(request.url());
-      if (active && request.isNavigationRequest() && request.frame() === page.mainFrame() && url.origin !== origin) {
+      let requestFrame = null;
+      if (request.isNavigationRequest()) {
+        try { requestFrame = request.frame(); } catch { /* Navigation can start before a popup frame exists. */ }
+      }
+      if (active && requestFrame && requestFrame === page.mainFrame() && url.origin !== origin) {
         void close("navigation").catch(error => console.error("Dev launcher cleanup failed:", error));
         return route.abort("blockedbyclient");
       }
       if (!active || url.origin !== origin) return route.abort("blockedbyclient");
-      if (request.isNavigationRequest()) {
-        if (!initialNavigation || request.frame() !== page.mainFrame() || url.pathname !== "/") {
+      const talentReferencePage = url.origin === origin && url.pathname === "/talents.html" &&
+        request.isNavigationRequest() && (!requestFrame || requestFrame !== page.mainFrame());
+      if (request.isNavigationRequest() && !talentReferencePage) {
+        if (!initialNavigation || !requestFrame || requestFrame !== page.mainFrame() || url.pathname !== "/") {
           void close("navigation").catch(error => console.error("Dev launcher cleanup failed:", error));
           return route.abort("blockedbyclient");
         }
@@ -200,7 +206,14 @@ export async function launchDevSession({ headless = false } = {}) {
     });
     page = await context.newPage();
     context.on("page", opened => {
-      if (opened !== page) void opened.close().catch(error => console.error("Failed to close popup:", error));
+      const url = new URL(opened.url() || "about:blank");
+      if (opened !== page && url.protocol !== "about:" &&
+          (url.origin !== origin || url.pathname !== "/talents.html")) {
+        void opened.close().catch(error => console.error("Failed to close popup:", error));
+      } else if (opened !== page && url.protocol === "about:") {
+        void opened.waitForURL(`${origin}/talents.html`, { timeout: 1000 }).catch(() =>
+          opened.close().catch(error => console.error("Failed to close popup:", error)));
+      }
     });
     page.on("close", () => void close("window closed").catch(error => console.error("Dev launcher cleanup failed:", error)));
     await page.goto(`${origin}/`, { waitUntil: "domcontentloaded" });

@@ -67,32 +67,7 @@ var soulSkill = {
     castSpriteScale: 1,
     castSpriteRotation: 0
   },
-  upgrades: [
-    {
-      key: "strInt",
-      name: { en: "STR and INT bonus", "zh-TW": "STR 與 INT 加成" },
-      base: soulBalance.attributeBonusBase,
-      step: soulBalance.attributeBonusStep,
-      byRarity: soulBalance.attributeBonusRarity,
-      fmt: "pct"
-    },
-    {
-      key: "cooldown",
-      name: { en: "Soul cooldown reduction", "zh-TW": "念冷卻縮短" },
-      base: soulBalance.cooldownReductionBase,
-      step: soulBalance.cooldownReductionStep,
-      byRarity: soulBalance.cooldownReductionRarity,
-      fmt: "pct"
-    },
-    {
-      key: "duration",
-      name: { en: "Soul duration", "zh-TW": "念持續時間" },
-      base: soulBalance.durationBonusBase,
-      step: soulBalance.durationBonusStep,
-      byRarity: soulBalance.durationBonusRarity,
-      fmt: "pct"
-    }
-  ],
+  upgrades: [],
   deity: {
     name: { en: "Zen", "zh-TW": "禪" },
     texts: [{

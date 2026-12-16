@@ -14,7 +14,7 @@ var ninjaMarkConfig = Object.freeze({
   burn: Object.freeze({
     maxStacks: 10,
     duration: 10,
-    damageTakenPerStack: 0.5
+    damageTakenPerStack: 0.15
   }),
   conduction: Object.freeze({
     duration: 6,
@@ -28,8 +28,8 @@ var ninjaMarkConfig = Object.freeze({
     bossSlowMultiplier: 0.5
   }),
   crimsonPetalScatter: Object.freeze({
-    baseDpsRatio: 0.05,
-    duration: 10,
+    baseDpsRatio: 0.125,
+    duration: 4,
     baseRadius: 150,
     rankDpsStep: 0.05,
     rankRadiusStep: 0.05,
@@ -202,10 +202,57 @@ function ninjaFrostMovementMultiplier(game, enemy) {
   );
   return 1 - reduction;
 }
+function advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta) {
+  const burn = enemy?.ninjaCrimsonPetalScatterBurn;
+  if (!burn) return;
+  const tickInterval = ninjaMarkConfig.crimsonPetalScatter.tickInterval;
+  const tickEnd = Math.min(game.time, burn.until);
+  const lastTickAt = Number.isFinite(burn.lastTickAt) ? burn.lastTickAt : game.time;
+  const elapsed = Math.min(
+    Math.max(0, delta),
+    Math.max(0, tickEnd - lastTickAt)
+  );
+  burn.tickAcc += elapsed;
+  burn.lastTickAt = tickEnd;
+  while (burn.tickAcc + 1e-9 >= tickInterval) {
+    burn.tickAcc = Math.max(0, burn.tickAcc - tickInterval);
+    burn.tickActive = true;
+    game.damageEnemy(
+      enemy,
+      burn.dpsPerSecond * tickInterval * ninjaBurnDamageMultiplier(game, enemy),
+      {
+        src: "flaming_petals",
+        part: "Flaming Petals Burn",
+        power: 1,
+        final: true,
+        numColor: ninjaMarkVisualConfig.burnDamageColor,
+        ninjaCrimsonPetalScatterDot: true
+      }
+    );
+    burn.tickActive = false;
+    if (enemy.dead || enemy.removed) break;
+  }
+  if (game.time >= burn.until && enemy.ninjaCrimsonPetalScatterBurn === burn) {
+    delete enemy.ninjaCrimsonPetalScatterBurn;
+  }
+}
 function applyNinjaCrimsonPetalScatterBurn(game, enemy, sourceCoefficient, deityRank) {
-  if (!enemy || enemy.dead || enemy.removed || !Number.isFinite(sourceCoefficient) || sourceCoefficient <= 0 || !Number.isInteger(deityRank) || deityRank <= 0) return false;
-  const rankMultiplier = 1 + ninjaMarkConfig.crimsonPetalScatter.rankDpsStep * (deityRank - 1);
-  const radiusMultiplier = 1 + ninjaMarkConfig.crimsonPetalScatter.rankRadiusStep * (deityRank - 1);
+  if (!enemy || enemy.dead || enemy.removed || !Number.isFinite(sourceCoefficient) || sourceCoefficient <= 0 || !Number.isInteger(deityRank) || deityRank < 0) return false;
+  const currentBurn = enemy.ninjaCrimsonPetalScatterBurn;
+  if (currentBurn && enemy.hp > 0) {
+    advanceNinjaCrimsonPetalScatterBurn(
+      game,
+      enemy,
+      Math.max(0, game.time - (Number.isFinite(currentBurn.lastTickAt) ? currentBurn.lastTickAt : game.time))
+    );
+    if (enemy.dead || enemy.removed) return false;
+  }
+  const rankMultiplier = deityRank > 0
+    ? 1 + ninjaMarkConfig.crimsonPetalScatter.rankDpsStep * (deityRank - 1)
+    : 1;
+  const radiusMultiplier = deityRank > 0
+    ? 1 + ninjaMarkConfig.crimsonPetalScatter.rankRadiusStep * (deityRank - 1)
+    : 1;
   const dpsPerSecond = sourceCoefficient * ninjaMarkConfig.crimsonPetalScatter.baseDpsRatio * rankMultiplier;
   const radius = ninjaMarkConfig.crimsonPetalScatter.baseRadius * radiusMultiplier;
   const existing = enemy.ninjaCrimsonPetalScatterBurn;
@@ -214,17 +261,26 @@ function applyNinjaCrimsonPetalScatterBurn(game, enemy, sourceCoefficient, deity
     dpsPerSecond: refreshedDps,
     radius: Math.max(existing && existing.until > game.time ? existing.radius : 0, radius),
     until: game.time + ninjaMarkConfig.crimsonPetalScatter.duration,
-    tickAcc: existing && existing.until > game.time ? existing.tickAcc : 0
+    tickAcc: existing && existing.until > game.time ? existing.tickAcc : 0,
+    lastTickAt: existing && existing.until > game.time
+      ? existing.lastTickAt
+      : game.time,
+    spreadOnDeath: deityRank > 0 || !!(existing && existing.until > game.time && existing.spreadOnDeath)
   };
   return true;
 }
 function queryNinjaCrimsonPetalScatterBurn(game, enemy) {
   const burn = enemy?.ninjaCrimsonPetalScatterBurn;
-  if (!burn || burn.until <= game.time) {
+  if (!burn || (burn.until <= game.time && burn.tickActive !== true)) {
     if (enemy) delete enemy.ninjaCrimsonPetalScatterBurn;
     return null;
   }
-  return { dpsPerSecond: burn.dpsPerSecond, radius: burn.radius, until: burn.until };
+  return {
+    dpsPerSecond: burn.dpsPerSecond,
+    radius: burn.radius,
+    until: burn.until,
+    spreadOnDeath: burn.spreadOnDeath === true
+  };
 }
 function consumeNinjaCrimsonPetalScatterBurn(enemy) {
   const burn = enemy?.ninjaCrimsonPetalScatterBurn ?? null;
@@ -246,7 +302,9 @@ function spreadNinjaCrimsonPetalScatter(game, enemy, burn) {
         burn.radius
       ),
       until: game.time + ninjaMarkConfig.crimsonPetalScatter.duration,
-      tickAcc: existing && existing.until > game.time ? existing.tickAcc : 0
+      tickAcc: existing && existing.until > game.time ? existing.tickAcc : 0,
+      lastTickAt: existing && existing.until > game.time ? existing.lastTickAt : game.time,
+      spreadOnDeath: true
     };
   }
 }
@@ -280,25 +338,8 @@ function installNinjaMarkRuntimeHooks(hooks, helpers) {
         delete enemy.ninjaCrimsonPetalScatterBurn;
         continue;
       }
-      if (enemy.ninjaCrimsonPetalScatterBurn) {
-        if (enemy.ninjaCrimsonPetalScatterBurn.until <= game.time) {
-          delete enemy.ninjaCrimsonPetalScatterBurn;
-        } else {
-          const crimsonPetalScatter = enemy.ninjaCrimsonPetalScatterBurn;
-          crimsonPetalScatter.tickAcc += delta;
-          if (crimsonPetalScatter.tickAcc >= ninjaMarkConfig.crimsonPetalScatter.tickInterval) {
-            crimsonPetalScatter.tickAcc -= ninjaMarkConfig.crimsonPetalScatter.tickInterval;
-            const damage8 = crimsonPetalScatter.dpsPerSecond * ninjaMarkConfig.crimsonPetalScatter.tickInterval * ninjaBurnDamageMultiplier(game, enemy);
-            game.damageEnemy(enemy, damage8, {
-              src: "ninja_crimson_petal_scatter",
-              part: "Ninja Crimson Petal Scatter",
-              power: 1,
-              numColor: ninjaMarkVisualConfig.burnDamageColor,
-              ninjaCrimsonPetalScatterDot: true
-            });
-          }
-        }
-      }
+      const burn = enemy.ninjaCrimsonPetalScatterBurn;
+      if (burn) advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta);
       if (enemy.ninjaBurnMark) {
         if (enemy.ninjaBurnMark.until <= game.time) delete enemy.ninjaBurnMark;
       }
@@ -314,7 +355,9 @@ function installNinjaMarkRuntimeHooks(hooks, helpers) {
     if (!crimsonPetalScatterDeathProcessed.has(enemy)) {
       crimsonPetalScatterDeathProcessed.add(enemy);
       const crimsonPetalScatter = queryNinjaCrimsonPetalScatterBurn(_game, enemy);
-      if (crimsonPetalScatter) spreadNinjaCrimsonPetalScatter(_game, enemy, crimsonPetalScatter);
+      if (crimsonPetalScatter?.spreadOnDeath && _game.runItems.deityLevel("flaming_petals") > 0) {
+        spreadNinjaCrimsonPetalScatter(_game, enemy, crimsonPetalScatter);
+      }
       const burnMark = queryNinjaBurnMark(_game, enemy);
       if (burnMark && _game.runItems.deityLevel("flaming_petals") > 0 && ninjaMarksEnabled(_game, helpers.talentValue)) {
         const sourceMark = enemy.ninjaBurnMark;

@@ -58,6 +58,12 @@ Automatic spawning is disabled as soon as the native single-player world is
 bound and can be enabled explicitly from the Combat controls. Exiting restores
 the native spawning method.
 
+Natural EXP level-ups default to disabled for the disposable run. The Character
+tab contains a **Natural leveling** toggle that restores or blocks the native
+`gainExp` path. When disabled, drops and chests do not advance the in-run level;
+use the Run level control instead. The native method is always restored when
+the Dev Mode world ends.
+
 The gameplay panel is organized into **Character**, **Skills**, **Combat** and
 **Monsters** tabs. Skill and monster pickers are searchable, skill icons use the
 native icon resolver, and selected skill configuration keeps level, upgrades,
@@ -69,6 +75,17 @@ selects that skill and opens its card settings; an empty slot opens the
 searchable job-skill picker and fills the slot when equipped. The deity selector
 is a compact dropdown with a rank stepper; the two icon buttons below apply and
 remove the selected deity.
+
+The splash **Talents** link is allowed to open its same-origin `talents.html`
+reference page as a popup without ending the disposable session; all other
+popups and external navigation remain blocked.
+
+Manual monster spawning uses the selected stage's normal wave pool, including
+Normal and Elite variants, plus that stage's registered Boss/MVP definitions.
+The generated enemy controls can independently stop movement and attacks for
+all currently tracked manual monsters and future manual spawns. On cleanup,
+their native speed and boss AI state are restored before the monsters are
+removed.
 
 Dev Mode is a build-configurator rather than a progression simulator. Inside
 the isolated run it can add and remove job-compatible skills without waiting for
