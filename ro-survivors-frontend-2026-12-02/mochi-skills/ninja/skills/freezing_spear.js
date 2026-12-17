@@ -27,6 +27,8 @@ var freezingSpearSkill = {
   },
   stats: {
     cooldown: 5,
+    sound: "nj_freezing_spear",
+    soundVolume: 1.0,
     damage: 84,
     count: 1,
     range: 480,
@@ -48,6 +50,8 @@ var freezingSpearSkill = {
       radius: 150,
       radiusPerRank: 0.05,
       delay: 0.4,
+      sound: "nj_ice_shatter",
+      soundVolume: 2.0,
       color: 10478847,
       duration: 260,
       manifestUrl: ICE_SHATTER_MANIFEST_URL,
@@ -75,6 +79,7 @@ var freezingSpearSkill = {
       clusterR: () => stats2.clusterRange,
       range: stats2.range,
       delay: stats2.delay,
+      sound: stats2.sound,
       splash: () => stats2.splashRadius,
       splashPct: stats2.splashRatio,
       onStrike: (game, strikeX, strikeY, _radius, target) => {
@@ -93,6 +98,7 @@ var freezingSpearSkill = {
         game.schedule(shatter.delay, () => {
           const x = target?.x ?? strikeX;
           const y = target?.y ?? strikeY;
+          engine.playSound(shatter.sound, shatter.soundVolume);
           const effect = engine.ringBurstEffect?.(
             x,
             y,
