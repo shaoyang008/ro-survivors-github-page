@@ -314,6 +314,13 @@ function createFrameSequenceEffect(game, options, renderer) {
   let currentFrame = -1;
   let failed = false;
   let disposed = false;
+  // Rotate in world coordinates before the native ground projection.
+  const plane = options.groundAngle == null ? view : renderer.createContainer();
+  if (plane !== view) {
+    plane.rotation = options.groundAngle;
+    plane.scale.set(options.lengthScale ?? 1, 1);
+    view.addChild(plane);
+  }
   const layers = [];
   const animationStates = [];
   void loadFrameManifest(options.manifestUrl).then((assets) => {
@@ -330,7 +337,7 @@ function createFrameSequenceEffect(game, options, renderer) {
         sprite.position.set(-assets.manifest.anchor.x * scale, -assets.manifest.anchor.y * scale);
         sprite.scale.set(scale);
       }
-      view.addChild(sprite);
+      plane.addChild(sprite);
       layers.push(sprite);
     }
   }).catch(fail);
@@ -400,7 +407,7 @@ function createFrameSequenceEffect(game, options, renderer) {
   return {
     view,
     anchor,
-    upright: true,
+    upright: !options.ground,
     get finished() {
       return disposed;
     },
@@ -412,9 +419,14 @@ function createFrameSequenceEffect(game, options, renderer) {
     update(deltaMs) {
       if (disposed) return true;
       if (failed) return true;
+      if (options.zone && (game.time >= options.zone.expiresAt || game.state === "over")) return true;
       if (!loaded) return false;
       elapsedSeconds += deltaMs / 1e3 * playbackSpeed;
-      const frame = Math.floor(elapsedSeconds * loaded.manifest.fps);
+      let frame = Math.floor(elapsedSeconds * loaded.manifest.fps);
+      if (options.zone) {
+        frame %= loaded.manifest.frameCount;
+        view.alpha = Math.min(1, elapsedSeconds * 6, (options.zone.expiresAt - game.time) * 4);
+      }
       if (frame >= loaded.manifest.frameCount || game.state === "over") return true;
       if (frame !== currentFrame) {
         try {

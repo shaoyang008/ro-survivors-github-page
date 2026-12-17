@@ -3,6 +3,9 @@ import {createSharedFxRuntime,canUseSharedFxAssets} from "./fx.js";
 import {ninjaClass} from "./class.js";
 import {ninjaPassives} from "./passives.js";
 import {ninjaDefinitions} from "./skills/index.js";
+import {hazeSlasherDeityConfig,installNinjaHazeMistRuntimeHooks} from "./skills/haze_slasher.js";
+import {installShadowSlashVisual} from "./skills/shadow_slash.js";
+import {installTatamiHooks,installTatamiWardVisual} from "./skills/flip_tatami.js";
 import {installSoulMasteryRuntimeHook} from "./skills/soul.js";
 import {ninjaBranches} from "./talents/index.js";
 import {installNinjaMarkRuntimeHooks,ninjaMarkVisualTint} from "./mechanics/elemental-marks.js";
@@ -74,11 +77,16 @@ export function registerMochiNinjaSkills(r){
   });
   r.translations.en["Requiere {talent} en rango {r} ({n}/{r})."]="Requires {talent} at rank {r} ({n}/{r}).";
   r.translations["zh-TW"]["Requiere {talent} en rango {r} ({n}/{r})."]="需要 {talent} 達到等級 {r}（{n}/{r}）。";
-  // The original tick and kill hooks stay on the native arrays; only the two new
-  // hook types are local to the ninja adapter.
+  // Reuse native tick, kill and damage-multiplier arrays; stat and movement
+  // modifiers remain local to the Ninja adapter.
   ninjaHooks.tick=r.hooks.tick;ninjaHooks.kill=r.hooks.kill;
-  installNinjaMarkRuntimeHooks(ninjaHooks,{talentValue:engine.talentValue});
+  ninjaHooks.damageMult=r.hooks.damageMult;
+  installNinjaMarkRuntimeHooks(ninjaHooks,{talentValue:engine.talentValue,skillTags:r.tags});
   installSoulMasteryRuntimeHook(ninjaHooks);
+  installTatamiHooks(r.hooks,engine);
+  installNinjaHazeMistRuntimeHooks(ninjaHooks,hazeSlasherDeityConfig,r.tags);
+  installShadowSlashVisual(engine);
+  installTatamiWardVisual(engine);
 }
 export function applyMochiNinjaStats(game,stats){for(const cb of ninjaHooks.statModifiers)cb(game,stats);}
 export function mochiNinjaMovementMultiplier(game,enemy){

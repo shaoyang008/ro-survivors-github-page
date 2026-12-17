@@ -18,7 +18,7 @@ var ninjaMarkConfig = Object.freeze({
   }),
   conduction: Object.freeze({
     duration: 6,
-    damageTaken: 0.1
+    damageTaken: 0.15
   }),
   frost: Object.freeze({
     maxStacks: 10,
@@ -82,45 +82,15 @@ function consumeNinjaBurnMark(enemy) {
   return mark;
 }
 function applyNinjaConductionMark(game, enemy, talentValue) {
-  if (!ninjaMarksEnabled(game, talentValue) || !enemy || enemy.dead || enemy.removed || typeof enemy.addMark !== "function") return false;
-  const now = game.time;
-  enemy.ninjaConductionMarkUntil = now + ninjaMarkConfig.conduction.duration;
-  enemy.addMark(
-    NINJA_MARK_IDS.conduction,
-    ninjaMarkConfig.conduction.damageTaken,
-    enemy.ninjaConductionMarkUntil,
-    now
-  );
+  if (!ninjaMarksEnabled(game, talentValue) || !enemy || enemy.dead || enemy.removed) return false;
+  // Native addMark increases all damage. Keep this mark on the existing Ninja timer only.
+  enemy.ninjaConductionMarkUntil = game.time + ninjaMarkConfig.conduction.duration;
   return true;
 }
-function queryNinjaConductionMark(game, enemy) {
-  if (!enemy || !Number.isFinite(enemy.ninjaConductionMarkUntil) || enemy.ninjaConductionMarkUntil <= game.time) {
-    if (enemy) enemy.ninjaConductionMarkUntil = 0;
-    return null;
-  }
-  return {
-    value: ninjaMarkConfig.conduction.damageTaken,
-    until: enemy.ninjaConductionMarkUntil
-  };
-}
-function refreshNinjaConductionMark(game, enemy, talentValue) {
-  return applyNinjaConductionMark(game, enemy, talentValue);
-}
-function consumeNinjaConductionMark(enemy) {
-  if (!enemy) return null;
-  const mark = Number.isFinite(enemy.ninjaConductionMarkUntil) && enemy.ninjaConductionMarkUntil > 0 ? { value: ninjaMarkConfig.conduction.damageTaken, until: enemy.ninjaConductionMarkUntil } : null;
-  enemy.ninjaConductionMarkUntil = 0;
-  if (Array.isArray(enemy.markSrcs) && Array.isArray(enemy.markVals) && Array.isArray(enemy.markEnds)) {
-    const index = enemy.markSrcs.indexOf(NINJA_MARK_IDS.conduction);
-    if (index >= 0) {
-      enemy.markSrcs.splice(index, 1);
-      enemy.markVals.splice(index, 1);
-      enemy.markEnds.splice(index, 1);
-      const nextEnd = enemy.markEnds.reduce((latest, end) => Math.max(latest, end), 0);
-      enemy.markUntil = nextEnd;
-    }
-  }
-  return mark;
+function conductionDamageMultiplier(game, enemy, hit, skillTags) {
+  if (!(enemy?.ninjaConductionMarkUntil > game.time) || enemy.dead || enemy.removed || typeof hit?.src !== "string") return 1;
+  const tags = skillTags?.[hit.src];
+  return Array.isArray(tags) && tags.includes("magic") ? 1 + ninjaMarkConfig.conduction.damageTaken : 1;
 }
 function applyNinjaFrostMark(game, enemy, talentValue) {
   if (!ninjaMarksEnabled(game, talentValue) || !enemy || enemy.dead || enemy.removed) return false;
@@ -326,13 +296,15 @@ function spreadNinjaBurnMark(game, enemy, sourceMark) {
   }
 }
 function installNinjaMarkRuntimeHooks(hooks, helpers) {
-  const { talentValue } = helpers;
+  const { skillTags } = helpers;
+  (hooks.damageMult ??= []).push((game, enemy, hit) => conductionDamageMultiplier(game, enemy, hit, skillTags));
   (hooks.enemyMovementModifiers ??= []).push(
     (game, enemy) => ninjaFrostMovementMultiplier(game, enemy)
   );
   hooks.tick.push((game, delta) => {
     for (const enemy of game.enemies) {
       if (enemy.dead || enemy.removed) {
+        if (enemy.ninjaConductionMarkUntil) enemy.ninjaConductionMarkUntil = 0;
         delete enemy.ninjaBurnMark;
         delete enemy.ninjaFrostMark;
         delete enemy.ninjaCrimsonPetalScatterBurn;
@@ -366,7 +338,7 @@ function installNinjaMarkRuntimeHooks(hooks, helpers) {
     }
     consumeNinjaBurnMark(enemy);
     consumeNinjaFrostMark(enemy);
-    consumeNinjaConductionMark(enemy);
+    enemy.ninjaConductionMarkUntil = 0;
     consumeNinjaCrimsonPetalScatterBurn(enemy);
   });
 }

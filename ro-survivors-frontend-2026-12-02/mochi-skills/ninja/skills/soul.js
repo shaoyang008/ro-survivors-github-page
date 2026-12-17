@@ -8,7 +8,7 @@ var soulBalance = Object.freeze({
   cooldownReductionStep: 0.05,
   cooldownReductionRarity: Object.freeze([1, 2, 3, 4, 5]),
   durationBonusBase: 0,
-  durationBonusStep: 0.02,
+  durationBonusStep: 2,
   durationBonusRarity: Object.freeze([1, 2, 3, 4, 5])
 });
 var soulMasteryConfig = Object.freeze({
@@ -49,8 +49,8 @@ var soulSkill = {
   icon: "nj_nen",
   maxLevel: 6,
   description: {
-    en: (rank) => rank === 1 ? "For 10 seconds: +12% STR and INT." : `For ${10 + 2 * (rank - 1)} seconds: +${12 + 2 * (rank - 1)}% STR and INT.`,
-    "zh-TW": (rank) => rank === 1 ? "持續 10 秒：STR 與 INT +12%。" : `持續 ${10 + 2 * (rank - 1)} 秒：STR 與 INT +${12 + 2 * (rank - 1)}%。`
+    en: (rank) => `For ${soulBalance.duration + soulBalance.durationBonusStep * (rank - 1)} seconds: +${Math.round((soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (rank - 1)) * 100)}% STR and INT.`,
+    "zh-TW": (rank) => `持續 ${soulBalance.duration + soulBalance.durationBonusStep * (rank - 1)} 秒：STR 與 INT +${Math.round((soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (rank - 1)) * 100)}%。`
   },
   requirements: { weapons: [] },
   classification: { registryType: "buff", tags: ["buff", "soul", "ninja"] },
@@ -102,8 +102,8 @@ var soulSkill = {
           game.player
         ));
       }
-      const bonus = self2.eff("strInt");
-      const duration = stats2.duration * self2.dur(game);
+      const bonus = soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (level - 1);
+      const duration = (stats2.duration + soulBalance.durationBonusStep * (level - 1)) * self2.dur(game);
       game.addBuff("strInt", bonus, duration, self2.id);
       const deityRank = game.runItems.deityLevel(id);
       if (deityRank > 0) {
