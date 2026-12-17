@@ -23,9 +23,8 @@ const sandAttackSkill = {
   },
   requirements: { weapons: [] },
   stats: {
-    cooldown: 2.4,
-    referenceCooldown: 7,
-    damage: 22,
+    cooldown: 7,
+    damage: 33,
     damagePerLevel: 0.2,
     damageUsesDivisor: false,
     range: 180,

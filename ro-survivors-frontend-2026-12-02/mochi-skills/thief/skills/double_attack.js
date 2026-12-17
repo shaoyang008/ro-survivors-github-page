@@ -24,8 +24,7 @@ const doubleAttackSkill = {
   stats: {
     damage: 100,
     damageUsesDivisor: true,
-    cooldown: 2,
-    referenceCooldown: 2,
+    cooldown: 5,
     range: 85,
     hitCount: 2,
     hitInterval: 0.1,

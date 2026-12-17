@@ -24,8 +24,7 @@ var flamingPetalsSkill = {
     tags: ["ranged_strike", "multi", "magic", "fire"]
   },
   stats: {
-    referenceCooldown: 2.4,
-    cooldown: 2.4,
+    cooldown: 6,
     damage: 72,
     count: 1,
     range: 480,

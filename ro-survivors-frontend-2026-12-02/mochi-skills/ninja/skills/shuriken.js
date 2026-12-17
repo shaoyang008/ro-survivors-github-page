@@ -14,9 +14,8 @@ var shurikenSkill = {
   requirements: { weapons: [] },
   classification: { registryType: "projectile", tags: ["projectile", "single", "physical", "neutral"] },
   stats: {
-    referenceCooldown: 4,
-    cooldown: 0.8,
-    damage: 13,
+    cooldown: 4,
+    damage: 19.5,
     damageStep: 0.25,
     count: 1,
     countEveryLevels: 2,

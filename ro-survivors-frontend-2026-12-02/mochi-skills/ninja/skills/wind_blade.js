@@ -171,8 +171,7 @@ var windBladeSkill = {
     tags: ["ranged_strike", "multi", "magic", "wind"]
   },
   stats: {
-    referenceCooldown: 1.8,
-    cooldown: 1.8,
+    cooldown: 4,
     damage: 60,
     count: 1,
     range: 480,

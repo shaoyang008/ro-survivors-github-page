@@ -18,8 +18,7 @@ const hidingSkill = {
   classification: { type: "buff", targeting: "self", damageType: "none", element: "neutral", tags: ["buff"] },
   requirements: { weapons: [] },
   stats: {
-    cooldown: 12,
-    referenceCooldown: 20,
+    cooldown: 20,
     activationRadius: 90,
     hideDuration: 1.8,
     ambushDuration: 4,

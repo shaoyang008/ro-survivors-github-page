@@ -22,9 +22,8 @@ const envenomSkill = {
   },
   requirements: { weapons: [] },
   stats: {
-    cooldown: 0.5,
-    referenceCooldown: 2.5,
-    damage: 92,
+    cooldown: 2.5,
+    damage: 138,
     damagePerLevel: 0.2,
     damageUsesDivisor: true,
     range: 85,
