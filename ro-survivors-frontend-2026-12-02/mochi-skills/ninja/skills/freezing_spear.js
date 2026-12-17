@@ -26,8 +26,7 @@ var freezingSpearSkill = {
     tags: ["ranged_strike", "multi", "magic", "water"]
   },
   stats: {
-    referenceCooldown: 2.6,
-    cooldown: 2.6,
+    cooldown: 5,
     damage: 84,
     count: 1,
     range: 480,

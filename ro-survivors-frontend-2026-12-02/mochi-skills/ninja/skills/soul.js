@@ -1,6 +1,5 @@
 var soulBalance = Object.freeze({
-  referenceCooldown: 25,
-  cooldown: 20,
+  cooldown: 25,
   duration: 10,
   attributeBonusBase: 0.12,
   attributeBonusStep: 0.02,
@@ -56,7 +55,6 @@ var soulSkill = {
   requirements: { weapons: [] },
   classification: { registryType: "buff", tags: ["buff", "soul", "ninja"] },
   stats: {
-    referenceCooldown: soulBalance.referenceCooldown,
     cooldown: soulBalance.cooldown,
     duration: soulBalance.duration,
     enemyRange: 500,

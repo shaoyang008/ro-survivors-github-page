@@ -22,9 +22,8 @@ const throwStoneSkill = {
   },
   requirements: { weapons: [] },
   stats: {
-    cooldown: 2.5,
-    referenceCooldown: 6,
-    damage: 32.4 * 1.05,
+    cooldown: 6,
+    damage: 32.4 * 1.05 * 1.5,
     damagePerLevel: 0.25,
     damageUsesDivisor: false,
     count: 1,

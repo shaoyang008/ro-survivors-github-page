@@ -14,9 +14,8 @@ var lightningStrikeSkill = {
   requirements: { weapons: [] },
   classification: { registryType: "aoe", tags: ["aura", "area", "magic", "wind"] },
   stats: {
-    referenceCooldown: 12,
-    cooldown: 4,
-    damage: 26,
+    cooldown: 12,
+    damage: 39,
     damagePerRank: 0.2,
     radius: 130,
     radiusPerRank: 0.1,

@@ -14,9 +14,8 @@ var kunaiSkill = {
   requirements: { weapons: [] },
   classification: { registryType: "projectile", tags: ["projectile", "single", "physical", "neutral"] },
   stats: {
-    referenceCooldown: 5,
-    cooldown: 1.2,
-    damage: 11,
+    cooldown: 5,
+    damage: 16.5,
     damageStep: 0.2,
     count: 3,
     countEveryLevels: 2,

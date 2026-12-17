@@ -14,9 +14,8 @@ var huumaSkill = {
   requirements: { weapons: [] },
   classification: { registryType: "projectile", tags: ["projectile", "pierce", "return", "physical", "neutral"] },
   stats: {
-    referenceCooldown: 8,
-    cooldown: 3,
-    damage: 26,
+    cooldown: 8,
+    damage: 39,
     damagePerRank: 0.2,
     count: 1,
     speed: 380,

@@ -19,7 +19,7 @@ function legacySkillContext(v) {
   return {skills:rt,translations:DE,targeting:PT,referenceCooldowns:AT,tags:ET,deities:aT,upgrades:CT,castMetadata:Kf,register:Ye,registerPassive:Ct,hooks:ha,language:()=>sa.lang,
   constructors:{Container:fe,Sprite:Pt},
   deity:{damage:Qa,area:_o,count:Rd,pierce:()=>J8,splash:Yw,percent:Be},
-  engine:{ProjectileSkill:Gt,TargetedStrikeSkill:kt,AuraSkill:Ao,BuffSkill:ba,constant:F,relativeScale:oe,steppedCount:um,tintedSpriteModel:Ur,hitEffect:Ft,sprite:Ea,followEffect:Mt,talentValue:ie,playSound:(...args)=>he.play(...args),ringBurstEffect:(x,y,r,color,duration)=>Mi(E1(x,y,r,color),duration)}
+  engine:{ProjectileSkill:Gt,TargetedStrikeSkill:kt,AuraSkill:Ao,BuffSkill:ba,constant:F,relativeScale:oe,steppedCount:um,unitsPerMeter:v.Hs,tintedSpriteModel:Ur,hitEffect:Ft,sprite:Ea,followEffect:Mt,talentValue:ie,playSound:(...args)=>he.play(...args),ringBurstEffect:(x,y,r,color,duration)=>Mi(E1(x,y,r,color),duration)}
 };
 }
 function legacyTalentContext(v) {

@@ -46,7 +46,7 @@ export function registerMochiNinjaSkills(r){
     if(r.skills[id])throw Error("Ninja skill already registered: "+id);
     r.targeting[id]=classification.registryType;
     r.tags[id]=[...classification.tags];
-    r.referenceCooldowns[id]=stats.referenceCooldown;
+    r.referenceCooldowns[id]=stats.cooldown;
     if(registryMetadata.cast)r.castMetadata[id]=[...registryMetadata.cast];else delete r.castMetadata[id];
     r.upgrades[id]=upgrades.map(card=>({...card,label:card.name?addText(r.translations,`content.skill.${id}.card.${card.key}`,card.name):card.label}));
     const effects=deity.effects(r.deity,deity);
