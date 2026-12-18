@@ -45,6 +45,7 @@ back to the gear with its × button. Both elements move into the fullscreen
 element so they remain available in fullscreen. They are hidden during login,
 loading, character selection and results.
 
+The Dev Mode panel uses Traditional Chinese regardless of the game's language setting.
 The panel retains uncommitted inputs across refreshes and groups controls into
 **Character**, **Skills**, **Deities**, **Combat**, **Monsters** and
 **Skill Pause**. It automatically binds to a verified native single-player

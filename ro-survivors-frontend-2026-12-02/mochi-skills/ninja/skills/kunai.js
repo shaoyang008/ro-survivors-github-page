@@ -49,7 +49,7 @@ var kunaiSkill = {
   behavior(id, engine, { stats: stats2 }) {
     return new engine.ProjectileSkill(id, {
       cd: engine.constant(stats2.cooldown),
-      dmg: (rank) => stats2.damage * (1 + stats2.damageStep * Math.ceil((rank - 1) / stats2.countEveryLevels)),
+      dmg: (rank) => stats2.damage * (1 + stats2.damageStep * Math.floor((rank - 1) / stats2.countEveryLevels)),
       count: (rank) => stats2.count + Math.floor(rank / stats2.countEveryLevels),
       speed: stats2.speed,
       aim: stats2.aim,

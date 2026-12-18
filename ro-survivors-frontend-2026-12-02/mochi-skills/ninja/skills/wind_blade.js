@@ -172,6 +172,7 @@ var windBladeSkill = {
   },
   stats: {
     cooldown: 4,
+    sound: "nj_wind_blade",
     damage: 60,
     count: 1,
     range: 480,
@@ -220,6 +221,7 @@ var windBladeSkill = {
       clusterR: () => stats2.clusterRange,
       range: stats2.range,
       delay: stats2.delay,
+      sound: stats2.sound,
       hit: () => ({
         afterHit: (game, target, resolvedDamage) => {
           if (!target || !Number.isFinite(resolvedDamage) || resolvedDamage <= 0) return;

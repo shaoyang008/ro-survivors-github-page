@@ -1,0 +1,202 @@
+var shadowSlashStats = Object.freeze({
+  cooldown: 6,
+  damage: 95,
+  damagePerRank: 0.2,
+  range: 140,
+  sound: "attack_dagger"
+});
+const shadowExecution = Object.freeze({
+  width: 60,
+  originalReachExtension: 30,
+  balanceExtension: 60,
+  secondaryDamage: Object.freeze([0.70, 0.75, 0.80, 0.85, 0.90]),
+  visualDuration: 0.3,
+  fallbackLength: 180
+});
+const shadowExecutionRatio = rank => shadowExecution.secondaryDamage[Math.min(5, Math.max(1, rank)) - 1];
+const shadowExecutionTexts = {
+  en: rank => `Shadow Execution: slash in a ${shadowExecution.width}-unit-wide rectangle toward the lowest-HP enemy. Other enemies take ${Math.round(shadowExecutionRatio(rank)*100)}% damage once.`,
+  "zh-TW": rank => `影殺之術：朝剩餘生命百分比最低的敵人發動寬 ${shadowExecution.width} 的矩形斬擊，其他敵人受到 ${Math.round(shadowExecutionRatio(rank)*100)}% 傷害，每次施放限一次。`
+};
+const shadowDeity = {
+  name: {en:"Shadow Execution","zh-TW":"影殺之術"},
+  texts: [shadowExecutionTexts],
+  description: {en:shadowExecutionTexts.en(1),"zh-TW":shadowExecutionTexts["zh-TW"](1)},
+  effects: () => [{text:shadowExecutionTexts.en, mod() {}}]
+};
+let shadowVisual = null;
+
+export function setShadowExecutionVisual(renderer) {
+  if (renderer !== null && typeof renderer !== "function") throw new TypeError("Invalid Shadow Execution renderer");
+  shadowVisual = renderer;
+}
+
+function shadowExecutionEligible(enemy, game) {
+  return !enemy.dead && !enemy.removed && enemy.hp > 0 && enemy.maxHp > 0 &&
+    !(enemy.hiddenUntil > game.time);
+}
+
+function installShadowLine(weapon, engine) {
+  const {pick, fire} = weapon;
+  const rank = game => game.runItems.deityLevel(weapon.id);
+  weapon.pick = function(game, count) {
+    if (rank(game) <= 0) return pick.call(this,game,count);
+    return pick.call(this,game,Infinity).filter(e => shadowExecutionEligible(e,game)).slice(0,count);
+  };
+  weapon.fire = function(game, aim) {
+    const level = rank(game);
+    if (level <= 0) return fire.call(this,game,aim);
+    const first = this.pick(game,1)[0];
+    if (!first) return false;
+    const {x,y} = game.player;
+    const dx = first.x-x, dy = first.y-y;
+    const distance = Math.hypot(dx,dy);
+    const ux = distance > 0 ? dx/distance : 1;
+    const uy = distance > 0 ? dy/distance : 0;
+    const mod = this.mod(game);
+    const originalReach = this.cfg.range*game.stats.reachMult*(1+mod.reach)+shadowExecution.originalReachExtension;
+    const length = originalReach+shadowExecution.balanceExtension;
+    const halfWidth = shadowExecution.width/2;
+    const others = new Set();
+    for (const e of game.enemiesInRadius(x,y,Math.hypot(length,halfWidth)+1e-6)) {
+      if (e === first || !shadowExecutionEligible(e,game)) continue;
+      const ex=e.x-x, ey=e.y-y, along=ex*ux+ey*uy;
+      if (along >= 0 && along <= length && Math.abs(ex*uy-ey*ux) <= halfWidth) others.add(e);
+    }
+    const damage = this.cfg.dmg(this.level)*(1+mod.dmg)*shadowExecutionRatio(level);
+    const hit = {...mod.hit, src:this.id, part:"Shadow Execution", fromX:x, fromY:y};
+    if (!fire.call(this,game,{kind:"enemy",e:first,all:[first],only:true})) return false;
+    const visual = Object.freeze({
+      origin:Object.freeze({x,y}), direction:Object.freeze({x:ux,y:uy}),
+      length, width:shadowExecution.width, angle:Math.atan2(uy,ux),
+      duration:shadowExecution.visualDuration,
+      positionAt(progress) {
+        const distanceAlong = length*Math.max(0,Math.min(1,progress));
+        return {x:x+ux*distanceAlong,y:y+uy*distanceAlong};
+      },
+      scaleFor(artworkLength,artworkWidth) {
+        if (!(artworkLength > 0) || !(artworkWidth > 0)) throw new RangeError("Invalid slash artwork dimensions");
+        return {longitudinal:length/artworkLength,lateral:shadowExecution.width/artworkWidth};
+      }
+    });
+    if ((!shadowVisual || shadowVisual(game,visual) !== true) && engine.sharedFxAvailable?.()) {
+      engine.sharedFx(game).frameSequence({
+        manifestUrl:new URL("../../../assets/shadow/manifest.json",import.meta.url).href,
+        anchor:{x,y}, ground:true, groundAngle:visual.angle, lengthScale:length/shadowExecution.fallbackLength
+      });
+    }
+    for (const e of others) {
+      if (shadowExecutionEligible(e,game)) game.damageEnemy(e,damage,{...hit});
+    }
+    return true;
+  };
+}
+
+function clamp(value, minimum, maximum) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function nearestDirection(angle) {
+  const direction = Math.round(angle / (Math.PI / 4));
+  return ((direction % 8) + 8) % 8;
+}
+
+export function installShadowSlashVisual(engine) {
+  setShadowExecutionVisual((game, visual) => {
+    if (!engine.sharedFxAvailable?.()) return false;
+    const direction = nearestDirection(visual.angle);
+    engine.sharedFx(game).frameSequence({
+      manifestUrl: new URL("../../../assets/str/str_shadow_execution/ground_cut/manifest.json", import.meta.url).href,
+      anchor: {x: visual.origin.x, y: visual.origin.y},
+      ground: true,
+      groundAngle: visual.angle,
+      lengthScale: visual.length / 284,
+      onError: (error) => console.warn("[shadow-execution-ground]", error)
+    });
+    const effect = engine.sharedFx(game).frameSequence({
+      manifestUrl: new URL(`../../../assets/str/str_shadow_execution/d${direction}/manifest.json`, import.meta.url).href,
+      anchor: {x: visual.origin.x, y: visual.origin.y},
+      ground: true,
+      scale: 2,
+      onError: (error) => console.warn("[shadow-execution-visual]", error)
+    });
+    if (!effect) return false;
+    let elapsedSeconds = 0;
+    let movementFinished = false;
+    const update = effect.update;
+    effect.update = function(deltaMs) {
+      if (movementFinished) return true;
+      elapsedSeconds += deltaMs / 1000;
+      const progress = clamp(elapsedSeconds / visual.duration, 0, 1);
+      const position = visual.positionAt(progress);
+      effect.anchor.x = position.x;
+      effect.anchor.y = position.y;
+      const finished = update.call(effect, deltaMs);
+      if (progress >= 1 || finished) movementFinished = true;
+      return movementFinished;
+    };
+    return true;
+  });
+}
+var SHADOW_SLASH_VISUAL_CONFIG = Object.freeze({
+  manifestUrl: "assets/str/str_shadow_slash/manifest.json",
+  scale: 1,
+  playbackSpeed: 1
+});
+var shadowSlashSkill = {
+  schemaVersion: 1,
+  id: "shadow_slash",
+  job: "ninja",
+  legacyName: "Shadow Slash",
+  name: { en: "Shadow Slash (Kagekiri)", "zh-TW": "影子切（Kagekiri）" },
+  localization: { mode: "authored" },
+  icon: "nj_kirikage",
+  maxLevel: 8,
+  description: {
+    en: (rank) => rank === 1 ? "Slash the nearby enemy with the lowest remaining HP percentage." : `+${Math.round(shadowSlashStats.damagePerRank * 100)}% damage.`,
+    "zh-TW": (rank) => rank === 1 ? "斬擊攻擊範圍內剩餘生命百分比最低的敵人。" : `傷害 +${Math.round(shadowSlashStats.damagePerRank * 100)}%。`,
+    legacy: () => "Slash a nearby enemy."
+  },
+  requirements: { weapons: [] },
+  classification: {
+    registryType: "multi",
+    tags: ["melee", "single", "physical", "neutral"]
+  },
+  stats: shadowSlashStats,
+  upgrades: [],
+  deity: shadowDeity,
+  registryMetadata: {},
+  behavior(id, engine, { stats: stats2 }) {
+    const weapon = new engine.TargetedStrikeSkill(id, {
+      cd: engine.constant(stats2.cooldown),
+      dmg: engine.relativeScale(stats2.damage, stats2.damagePerRank),
+      count: engine.constant(1),
+      target: "nearest",
+      melee: true,
+      range: stats2.range,
+      sound: stats2.sound,
+      fx: (game, x, y) => {
+        if (engine.sharedFxAvailable?.()) {
+          engine.sharedFx(game).frameSequence({
+            ...SHADOW_SLASH_VISUAL_CONFIG,
+            anchor: { x, y },
+            onError: (error) => console.warn("[shadow-slash-visual]", error)
+          });
+        }
+        return null;
+      }
+    });
+    weapon.pick = (game, count) => {
+      const mod = weapon.mod(game);
+      const reach = stats2.range * game.stats.reachMult * (1 + mod.reach) + 30;
+      return game.nearestEnemies(Number.POSITIVE_INFINITY, reach)
+        .filter((enemy) => !enemy.removed && Number.isFinite(enemy.hp) && Number.isFinite(enemy.maxHp) && enemy.maxHp > 0)
+        .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)
+        .slice(0, count);
+    };
+    installShadowLine(weapon, engine);
+    return weapon;
+  }
+};
+
+export { shadowDeity, shadowSlashSkill };

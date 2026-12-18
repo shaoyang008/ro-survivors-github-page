@@ -16,7 +16,9 @@ const otherOrigin = `http://127.0.0.1:${sentinel.address().port}`;
 let session;
 try {
   session = await launchDevSession({ headless: true });
-  assert.match(await session.page.locator("#mochi-dev-status").textContent(), /isolated session/);
+  assert.match(await session.page.locator("#mochi-dev-status").textContent(), /獨立測試/);
+  assert.equal(await session.page.locator("#mochi-dev-exit").textContent(), "退出");
+  assert.deepEqual(await session.page.locator("#mochi-dev-tabs button").allTextContents(), ["角色", "技能", "怪物"]);
   const unauthenticated = await fetch(session.origin);
   assert.equal(unauthenticated.status, 403);
   const checks = await session.page.evaluate(async other => {

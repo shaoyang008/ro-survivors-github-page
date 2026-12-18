@@ -49,6 +49,7 @@
     .mochi-dev-grid { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:7px 10px; }
     .mochi-dev-full { grid-column:1/-1; }
     .mochi-dev-row { display:flex; align-items:center; gap:7px; min-width:0; }
+    #mochi-dev-content .mochi-dev-row:has(.mochi-dev-toggle) { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
     .mochi-dev-grow { flex:1; min-width:0; }
     .mochi-dev-step { display:grid; grid-template-columns:30px minmax(54px,auto) 30px; align-items:center; gap:4px; }
     .mochi-dev-step input { text-align:center; }
@@ -63,46 +64,57 @@
     .mochi-dev-slot.empty { border-style:dashed; color:#8195ad; font-size:23px; }
     .mochi-dev-slot img { width:100%; height:100%; object-fit:contain; }
     .mochi-dev-slot .slot-level { position:absolute; right:3px; bottom:2px; padding:0 3px; border-radius:4px; background:#07111ddd; color:#fff; font-size:11px; }
-    .mochi-dev-slot .slot-pause { position:absolute; left:3px; top:2px; color:#f4cf7e; font-weight:900; text-shadow:0 1px 2px #000; }
+    .mochi-dev-slot .slot-pause { position:absolute; left:4px; top:4px; width:10px; height:14px; background:linear-gradient(#f4cf7e,#f4cf7e) left / 3px 100% no-repeat,linear-gradient(#f4cf7e,#f4cf7e) right / 3px 100% no-repeat; filter:drop-shadow(0 1px 2px #000); }
     .mochi-dev-deity-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
     .mochi-dev-deity-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
     .mochi-dev-icon-action { min-height:40px !important; font-size:19px !important; }
     .mochi-dev-badge { padding:2px 6px; border-radius:999px; background:#283d55; color:#bcd8f3; font-size:11px; white-space:nowrap; }
-    .mochi-dev-toggle { position:relative; display:inline-flex; align-items:center; gap:7px; }
-    .mochi-dev-toggle input { width:16px; min-height:0; accent-color:#65b8d5; }
+    .mochi-dev-toggle { position:relative; display:inline-flex; align-items:center; justify-content:flex-start; gap:7px; min-width:0; min-height:32px; }
+    .mochi-dev-toggle input { width:18px; height:18px; min-height:18px; flex:0 0 18px; accent-color:#65b8d5; }
+    .mochi-dev-monster-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:center; }
     .mochi-dev-search { margin-bottom:6px; }
+    .mochi-dev-icon-select { position:relative; }
+    .mochi-dev-icon-trigger { display:flex !important; align-items:center; gap:7px; width:100%; text-align:left; }
+    .mochi-dev-icon-trigger img { width:26px; height:26px; object-fit:contain; }
+    .mochi-dev-icon-trigger span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .mochi-dev-icon-options { position:absolute; z-index:20; left:0; right:0; max-height:260px; overflow:auto; margin-top:4px; padding:4px; border:1px solid #46566e; border-radius:6px; background:#182536; box-shadow:0 10px 28px #000b; }
+    .mochi-dev-icon-options[hidden] { display:none; }
+    .mochi-dev-icon-option { display:flex !important; align-items:center; gap:7px; width:100%; text-align:left; border-color:transparent !important; background:transparent !important; }
+    .mochi-dev-icon-option:hover:not(:disabled) { background:#233650 !important; }
+    .mochi-dev-icon-option img { width:26px; height:26px; object-fit:contain; }
+    .mochi-dev-icon-option span { min-width:0; overflow-wrap:anywhere; }
     .mochi-dev-disabled-note { color:#d4aa79; font-size:11px; }
     #skillbar [data-skill].mochi-dev-paused { filter: grayscale(1); opacity: .55; }
     #skillbar [data-skill].mochi-dev-paused::after {
-      content: "Ⅱ"; position: absolute; inset: 0; display: grid; place-items: center;
-      color: #fff; background: rgba(10, 14, 24, .62); font-size: 26px; font-weight: 900;
-      text-shadow: 0 1px 2px #000;
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(#fff,#fff) calc(50% - 4px) center / 4px 20px no-repeat,
+        linear-gradient(#fff,#fff) calc(50% + 4px) center / 4px 20px no-repeat, rgba(10, 14, 24, .62);
     }
     #skillbar [data-skill].mochi-dev-pausable { cursor: pointer; }
   `;
   document.head.append(pausedStyles);
   const panel = document.createElement("section");
   panel.id = "mochi-dev-panel";
-  panel.setAttribute("aria-label", "Development session");
+  panel.setAttribute("aria-label", "開發模式");
   panel.style.cssText = "position:fixed;left:12px;z-index:2147483647";
   const status = document.createElement("strong");
   status.id = "mochi-dev-status";
-  status.textContent = "DEV MODE · isolated session";
+  status.textContent = "開發模式 · 獨立測試";
   const exit = document.createElement("button");
   exit.type = "button";
   exit.id = "mochi-dev-exit";
-  exit.textContent = "Exit";
+  exit.textContent = "退出";
   exit.style.marginLeft = "10px";
   exit.addEventListener("click", () => {
     exit.disabled = true;
-    status.textContent = "DEV MODE · exiting";
+    status.textContent = "開發模式 · 正在退出";
     void globalThis.__mochiDevExit();
   });
   const closePanel = document.createElement("button");
   closePanel.type = "button";
   closePanel.id = "mochi-dev-close";
   closePanel.textContent = "×";
-  closePanel.setAttribute("aria-label", "Close development panel");
+  closePanel.setAttribute("aria-label", "關閉開發面板");
   closePanel.style.cssText = "float:right;margin-left:10px;cursor:pointer";
   const message = document.createElement("p");
   message.id = "mochi-dev-message";
@@ -127,7 +139,7 @@
   hudToggle.id = "mochi-dev-toggle";
   hudToggle.type = "button";
   hudToggle.textContent = "⚙";
-  hudToggle.title = "Open Dev Mode";
+  hudToggle.title = "開啟開發面板";
   hudToggle.hidden = true;
   hudToggle.setAttribute("aria-controls", "mochi-dev-panel");
   hudToggle.setAttribute("aria-expanded", "false");
@@ -207,6 +219,88 @@
       drafts.set(search.id, search.value);
       filter();
     });
+    if (entries.some(entry => entry.length >= 4)) {
+      wrapper.classList.add("mochi-dev-icon-select");
+      const trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.id = id;
+      trigger.className = "mochi-dev-icon-trigger";
+      const triggerIcon = document.createElement("img");
+      const triggerText = document.createElement("span");
+      trigger.append(triggerIcon, triggerText);
+      const options = document.createElement("div");
+      options.className = "mochi-dev-icon-options";
+      options.hidden = true;
+      let value = drafts.has(id) ? drafts.get(id) : entries.find(entry => !entry[2])?.[0] ?? entries[0]?.[0] ?? "";
+      const optionModels = entries.map(([optionValue, text, disabled, icon]) => ({
+        value: String(optionValue), text: String(text), disabled: !!disabled, icon: icon ?? "", hidden: false
+      }));
+      const updateTrigger = () => {
+        const model = optionModels.find(entry => entry.value === value);
+        triggerIcon.hidden = !model?.icon;
+        if (model?.icon) triggerIcon.src = model.icon;
+        triggerIcon.alt = "";
+        triggerText.textContent = model?.text ?? value;
+      };
+      Object.defineProperty(trigger, "value", {
+        configurable: true,
+        get: () => value,
+        set: next => {
+          value = String(next);
+          drafts.set(id, value);
+          updateTrigger();
+        }
+      });
+      trigger.disabled = false;
+      trigger.addEventListener("click", () => {
+        if (trigger.disabled) return;
+        options.hidden = !options.hidden;
+      });
+      const setValue = (next, notify = true) => {
+        value = String(next);
+        drafts.set(id, value);
+        updateTrigger();
+        options.hidden = true;
+        if (notify) trigger.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      for (const model of optionModels) {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "mochi-dev-icon-option";
+        option.disabled = model.disabled;
+        if (model.icon) {
+          const icon = document.createElement("img");
+          icon.src = model.icon;
+          icon.alt = "";
+          option.append(icon);
+        }
+        const text = document.createElement("span");
+        text.textContent = model.text;
+        option.append(text);
+        option.addEventListener("click", () => setValue(model.value));
+        optionModels.find(entry => entry.value === model.value).button = option;
+        options.append(option);
+      }
+      const filter = () => {
+        const query = search.value.trim().toLocaleLowerCase();
+        let selectedVisible = false;
+        for (const model of optionModels) {
+          model.hidden = !!query && !model.text.toLocaleLowerCase().includes(query);
+          model.button.hidden = model.hidden;
+          selectedVisible ||= !model.hidden && model.value === value;
+        }
+        if (!selectedVisible) {
+          const first = optionModels.find(model => !model.hidden && !model.disabled);
+          if (first) setValue(first.value, false);
+        }
+        drafts.set(id, value);
+      };
+      trigger.addEventListener("change", () => drafts.set(id, value));
+      wrapper.append(search, trigger, options);
+      updateTrigger();
+      filter();
+      return { wrapper, control: trigger, search };
+    }
     const control = select(id, entries);
     control.style.width = "100%";
     const filter = () => {
@@ -259,10 +353,10 @@
 
   function renderTabs() {
     tabs.replaceChildren();
-    for (const [id, source] of [["character", "Personaje"], ["skills", "Habilidades"], ["monsters", "Monstruos"]]) {
+    for (const [id, source] of [["character", "角色"], ["skills", "技能"], ["monsters", "怪物"]]) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = d(source);
+      button.textContent = source;
       button.classList.toggle("active", activeTab === id);
       button.addEventListener("click", () => {
         activeTab = id;
@@ -333,7 +427,7 @@
       fields = document.createElement("div");
       fields.id = "mochi-dev-create-levels";
       fields.style.cssText = "display:flex;gap:14px;align-items:center;margin:8px 0;padding:7px 10px;border:1px solid #ffc44d;border-radius:5px;background:#20232be8;color:#fff";
-      fields.innerHTML = '<strong>DEV</strong><label>Base Level <input id="mochi-dev-base-level" type="number" style="width:64px"></label><label>Job Level <input id="mochi-dev-job-level-create" type="number" style="width:64px"></label>';
+      fields.innerHTML = '<strong>開發</strong><label>角色等級 <input id="mochi-dev-base-level" type="number" style="width:64px"></label><label>職業等級 <input id="mochi-dev-job-level-create" type="number" style="width:64px"></label>';
       stats.before(fields);
     }
     const job = selectedCreationJob();
@@ -368,7 +462,7 @@
         !Number.isInteger(jobLevel) || jobLevel < jobMin || jobLevel > Wi(job.id)) {
       pendingCreationLevels = null;
       const error = document.getElementById("cc-error");
-      if (error) error.textContent = `Level must be within ${baseMin}–${kh} and Job Level ${jobMin}–${Wi(job.id)}`;
+      if (error) error.textContent = `角色等級須在 ${baseMin}–${kh} 之間，職業等級須在 ${jobMin}–${Wi(job.id)} 之間`;
       return false;
     }
     pendingCreationLevels = { at: Date.now(), job: job.id, level: base, jobLevel };
@@ -396,7 +490,7 @@
   function world() {
     if (!ownedWorld || W !== ownedWorld || !Ht || !character || Ht.id !== character.id ||
         W.coop || W.standaloneParty || W.pvp || W.endless || W.state === "over") {
-      throw new Error("No active launcher-owned single-player session");
+      throw new Error("目前沒有開發模式的單人遊戲");
     }
     return W;
   }
@@ -404,7 +498,7 @@
   function combatWorld() {
     const game = world();
     if (!combat || combat.game !== game || game.state !== "playing" || game.player.dead) {
-      throw new Error("Combat controls require a living player in an active run");
+      throw new Error("戰鬥控制需要進行中的遊戲且角色尚未死亡");
     }
     return game;
   }
@@ -414,13 +508,13 @@
   }
 
   function installPause(game, id) {
-    if (!combat || combat.game !== game) throw new Error("Invalid development combat state");
+    if (!combat || combat.game !== game) throw new Error("開發模式戰鬥狀態無效");
     const weapon = game.weapons.find(item => item.id === id);
-    if (!weapon) throw new Error(`Active skill ${id} is unavailable; passives have no update lifecycle`);
+    if (!weapon) throw new Error(`主動技能 ${id} 無法使用；被動技能無法暫停`);
     if (combat.paused.has(id)) return;
     const descriptor = Object.getOwnPropertyDescriptor(weapon, "update");
     const original = weapon.update;
-    if (typeof original !== "function") throw new Error(`Skill ${id} has no supported update method`);
+    if (typeof original !== "function") throw new Error(`技能 ${id} 不支援暫停`);
     const wrapper = function pausedUpdate() {};
     wrapper.__mochiDevOriginal = original;
     Object.defineProperty(weapon, "update", {
@@ -443,7 +537,7 @@
     }
     const wrapper = combat.wrappers.get(weapon);
     if (!wrapper) return;
-    if (weapon.update !== wrapper.wrapper) throw new Error(`Skill ${id} update method changed while paused`);
+    if (weapon.update !== wrapper.wrapper) throw new Error(`技能 ${id} 的更新方法在暫停期間已改變`);
     if (wrapper.descriptor) Object.defineProperty(weapon, "update", wrapper.descriptor);
     else delete weapon.update;
     combat.wrappers.delete(weapon);
@@ -468,10 +562,10 @@
 
   function togglePause(id) {
     const game = combatWorld();
-    if (!we[id]) throw new Error("Unknown skill ID");
+    if (!we[id]) throw new Error("未知的技能識別碼");
     if (combat.paused.has(id)) removePause(id);
     else installPause(game, id);
-    return `${we[id]?.name ?? id} ${combat.paused.has(id) ? "paused" : "resumed"}`;
+    return `${skillName(we[id], id)}${combat.paused.has(id) ? "已暫停" : "已恢復"}`;
   }
 
   function syncSkillIndicators() {
@@ -485,15 +579,15 @@
       icon.classList.toggle("mochi-dev-paused", isPaused);
       icon.classList.toggle("mochi-dev-pausable", active.has(id));
       icon.setAttribute("aria-pressed", String(isPaused));
-      icon.title = isPaused ? "Paused · click to resume" :
-        active.has(id) ? "Click to pause" : "Passive skill · no update lifecycle";
+      icon.title = isPaused ? "已暫停，點擊恢復" :
+        active.has(id) ? "點擊暫停" : "被動技能無法暫停";
     }
   }
 
   function restoreSpawning() {
     if (!combat?.pausedSpawn) return;
     const { game, pausedSpawn, spawnDescriptor } = combat;
-    if (game.spawn !== pausedSpawn) throw new Error("Automatic spawn method changed while disabled");
+    if (game.spawn !== pausedSpawn) throw new Error("自動生成方法在停用期間已改變");
     if (spawnDescriptor) Object.defineProperty(game, "spawn", spawnDescriptor);
     else delete game.spawn;
     combat.pausedSpawn = null;
@@ -502,11 +596,11 @@
 
   function disableSpawning(current) {
     if (!combat || combat.game !== current || combat.pausedSpawn) return;
-    if (typeof current.spawn !== "function") throw new Error("Native automatic spawning is unavailable");
+    if (typeof current.spawn !== "function") throw new Error("遊戲的自動生成方法無法使用");
     const descriptor = Object.getOwnPropertyDescriptor(current, "spawn");
     const pausedSpawn = () => {};
     current.spawn = pausedSpawn;
-    if (current.spawn !== pausedSpawn) throw new Error("Could not disable automatic spawning");
+    if (current.spawn !== pausedSpawn) throw new Error("無法停用自動生成");
     combat.spawnDescriptor = descriptor;
     combat.pausedSpawn = pausedSpawn;
   }
@@ -514,11 +608,11 @@
   function disableNaturalLeveling(current) {
     if (!combat || combat.game !== current || combat.gainExpWrapper) return;
     const original = current.gainExp;
-    if (typeof original !== "function") throw new Error("Native experience progression is unavailable");
+    if (typeof original !== "function") throw new Error("遊戲的經驗值機制無法使用");
     const descriptor = Object.getOwnPropertyDescriptor(current, "gainExp");
     const wrapper = () => {};
     Object.defineProperty(current, "gainExp", { configurable: true, writable: true, value: wrapper });
-    if (current.gainExp !== wrapper) throw new Error("Could not disable natural level progression");
+    if (current.gainExp !== wrapper) throw new Error("無法停用自然升級");
     current.exp = 0;
     combat.gainExpWrapper = wrapper;
     combat.gainExpDescriptor = descriptor;
@@ -527,7 +621,7 @@
   function restoreNaturalLeveling() {
     if (!combat?.gainExpWrapper) return;
     const { game, gainExpWrapper, gainExpDescriptor } = combat;
-    if (game.gainExp !== gainExpWrapper) throw new Error("Native experience method changed while disabled");
+    if (game.gainExp !== gainExpWrapper) throw new Error("經驗值方法在停用期間已改變");
     if (gainExpDescriptor) Object.defineProperty(game, "gainExp", gainExpDescriptor);
     else delete game.gainExp;
     combat.gainExpWrapper = null;
@@ -543,7 +637,7 @@
       current.pendingLevelUps = 0;
       current.levelUpQueued = false;
     }
-    return `Natural leveling ${enabled ? "enabled" : "disabled"}`;
+    return `自然升級已${enabled ? "開啟" : "關閉"}`;
   }
 
   function releaseCombat() {
@@ -562,6 +656,11 @@
           } finally {
             clearManualMonsterControls();
             if (combat.invulnerable) combat.game.god = combat.originalGod;
+            if (combat.damageEnemyDescriptor) {
+              Object.defineProperty(combat.game, "damageEnemy", combat.damageEnemyDescriptor);
+            } else if (combat.damageEnemyWrapper && combat.game.damageEnemy === combat.damageEnemyWrapper) {
+              delete combat.game.damageEnemy;
+            }
             combat.monsters.clear();
             combat = null;
           }
@@ -570,18 +669,20 @@
     }
   }
 
-  function controlManualMonster(enemy, { movement, attack }) {
+  function controlManualMonster(enemy, { movement, attack, invulnerable }) {
     const current = combatWorld();
     if (!combat.monsters.has(enemy) || !current.enemies.includes(enemy) || enemy.removed) {
-      throw new Error("Manual monster is no longer active");
+      throw new Error("手動生成的怪物已不存在");
     }
     if (!enemy.__mochiDevCombat) {
       enemy.__mochiDevCombat = {
         movement: false,
         attack: false,
+        invulnerable: false,
         speedMult: enemy.speedMult,
-        busyUntil: enemy.busyUntil,
-        blindUntil: enemy.blindUntil,
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
+        def: enemy.def,
         brain: current.bossBrains.get(enemy),
       };
     }
@@ -594,10 +695,31 @@
     }
     if (attack !== undefined && attack !== original.attack) {
       original.attack = attack;
-      enemy.busyUntil = attack ? Infinity : original.busyUntil;
-      enemy.blindUntil = attack ? Infinity : original.blindUntil;
-      if (attack) current.bossBrains.delete(enemy);
-      else if (original.brain) current.bossBrains.set(enemy, original.brain);
+      if (attack) {
+        if (!enemy.def || enemy.def === original.def) {
+          enemy.def = {
+            ...original.def,
+            damage: 0,
+            ranged: null,
+            bossMelee: null,
+          };
+        }
+        if (original.brain) current.bossBrains.delete(enemy);
+      } else {
+        enemy.def = original.def;
+        if (original.brain) current.bossBrains.set(enemy, original.brain);
+      }
+      enemy.attackCd = 0;
+    }
+    if (invulnerable !== undefined && invulnerable !== original.invulnerable) {
+      original.invulnerable = invulnerable;
+      if (invulnerable) {
+        enemy.maxHp = 1e12;
+        enemy.hp = 1e12;
+      } else {
+        enemy.maxHp = original.maxHp;
+        enemy.hp = Math.min(original.hp, enemy.maxHp);
+      }
     }
   }
 
@@ -607,8 +729,9 @@
       const original = enemy.__mochiDevCombat;
       if (!original) continue;
       enemy.speedMult = original.speedMult;
-      enemy.busyUntil = original.busyUntil;
-      enemy.blindUntil = original.blindUntil;
+      enemy.def = original.def;
+      enemy.maxHp = original.maxHp;
+      enemy.hp = Math.min(original.hp, original.maxHp);
       if (original.brain && combat.game.bossBrains) combat.game.bossBrains.set(enemy, original.brain);
       delete enemy.__mochiDevCombat;
     }
@@ -630,12 +753,31 @@
       pausedSpawn: null, spawnDescriptor: null, paused: new Set(), wrappers: new Map(),
       deityRankOverride: null, deitySync: null,
       gainExpWrapper: null, gainExpDescriptor: null,
+      damageEnemyDescriptor: Object.getOwnPropertyDescriptor(candidate, "damageEnemy"),
+      damageEnemyWrapper: null,
     };
+    if (typeof candidate.damageEnemy === "function") {
+      const originalDamageEnemy = candidate.damageEnemy;
+      combat.damageEnemyWrapper = function devDamageEnemy(enemy, ...args) {
+        const result = originalDamageEnemy.call(this, enemy, ...args);
+        if (combat?.monsters.has(enemy) && enemy.__mochiDevCombat?.invulnerable) {
+          enemy.maxHp = 1e12;
+          enemy.hp = 1e12;
+        }
+        return result;
+      };
+      Object.defineProperty(candidate, "damageEnemy", {
+        configurable: true,
+        writable: true,
+        enumerable: combat.damageEnemyDescriptor?.enumerable ?? true,
+        value: combat.damageEnemyWrapper,
+      });
+    }
     disableSpawning(candidate);
     disableNaturalLeveling(candidate);
     installDeitySync(candidate);
     if (Array.isArray(candidate.cleanup)) candidate.cleanup.push(releaseCombat);
-    else throw new Error("Verified single-player world has no cleanup lifecycle");
+    else throw new Error("單人遊戲缺少清理機制");
   }
 
   function verifiedNativeWorld() {
@@ -695,12 +837,29 @@
   }
 
   function skillName(definition, id = definition?.id) {
-    const raw = definition?.name;
-    const value = typeof raw === "function" ? raw() : raw;
-    if (typeof value === "string" && value && value !== "undefined") {
-      return typeof d === "function" ? d(value) : value;
+    const lang = Be.lang;
+    try {
+      Be.lang = "zh-TW";
+      const raw = definition?.name ?? we[id]?.name;
+      let value = typeof raw === "function" ? raw() : raw;
+      if (value && typeof value === "object") value = value["zh-TW"] ?? value.en;
+      if (typeof value === "string" && value && value !== "undefined") {
+        return d(value).replace(/\s*[（(][A-Za-z][A-Za-z\s'/-]*[）)]/g, "");
+      }
+      return id ?? "未知技能";
+    } finally {
+      Be.lang = lang;
     }
-    return id ?? "Unknown skill";
+  }
+
+  function chineseText(value) {
+    const lang = Be.lang;
+    try {
+      Be.lang = "zh-TW";
+      return d(value);
+    } finally {
+      Be.lang = lang;
+    }
   }
 
   function iconUrl(game, id) {
@@ -715,15 +874,15 @@
 
   function addableSkillReason(game, id, catalog) {
     const def = catalog.get(id) ?? we[id];
-    if (!def || def.id !== id) return "Skill is not registered";
-    if (!catalog.has(id)) return "Skill is not available to this job";
-    if (game.skillLevel(id)) return "Skill is already active";
-    if (game.slots.length >= game.maxSkills) return `Skill slots are full (${game.slots.length}/${game.maxSkills})`;
+    if (!def || def.id !== id) return "技能尚未註冊";
+    if (!catalog.has(id)) return "此職業無法使用此技能";
+    if (game.skillLevel(id)) return "已裝備此技能";
+    if (game.slots.length >= game.maxSkills) return `技能欄位已滿（${game.slots.length}/${game.maxSkills}）`;
     if (game.classDef.id === "gunslinger" && !mochiGunAllowedV2(id, game.loadout.weapon?.wtype)) {
-      return "Current weapon is not compatible with this skill";
+      return "目前武器無法使用此技能";
     }
-    if (def.needsShield && !game.loadout.shield) return "A shield is required";
-    if (def.weapons && !def.weapons.includes(game.loadout.weapon?.wtype ?? "")) return "Current weapon is not compatible";
+    if (def.needsShield && !game.loadout.shield) return "需要裝備盾牌";
+    if (def.weapons && !def.weapons.includes(game.loadout.weapon?.wtype ?? "")) return "目前武器不相容";
     return "";
   }
 
@@ -731,14 +890,14 @@
     const reason = addableSkillReason(game, id, catalog);
     if (reason) throw new Error(reason);
     game.grantSkills([id]);
-    if (!game.skillLevel(id)) throw new Error(`Native lifecycle rejected ${id}`);
-    return `${skillName(we[id], id)} added`;
+    if (!game.skillLevel(id)) throw new Error(`遊戲未能裝備技能 ${id}`);
+    return `已裝備 ${skillName(we[id], id)}`;
   }
 
   function removeSkill(game, id) {
-    if (id === game.basicAttack) throw new Error("The basic attack cannot be removed in a native run");
+    if (id === game.basicAttack) throw new Error("無法移除普通攻擊");
     const weapon = game.weapons.find(item => item.id === id);
-    if (!weapon && !game.passives.has(id)) throw new Error("Skill is not active");
+    if (!weapon && !game.passives.has(id)) throw new Error("尚未裝備此技能");
     removePause(id);
     if (weapon) {
       weapon.clearScene(game);
@@ -756,11 +915,11 @@
     }
     game.linkColdPeers();
     game.recomputeStats();
-    return `${skillName(we[id], id)} removed`;
+    return `已移除 ${skillName(we[id], id)}`;
   }
 
   function setSkillLevel(game, id, target) {
-    if (!Number.isInteger(target) || target < 1 || target > 999) throw new Error("Skill level must be an integer from 1 to 999");
+    if (!Number.isInteger(target) || target < 1 || target > 999) throw new Error("技能等級須為 1 至 999 的整數");
     const weapon = game.weapons.find(item => item.id === id);
     if (weapon) {
       const state = weapon.saveState();
@@ -770,8 +929,8 @@
       game.passiveRank.set(id, target);
       game.passives.set(id, target);
       game.recomputeStats();
-    } else throw new Error("Add the skill before setting its level");
-    return `${skillName(we[id], id)} level ${target}`;
+    } else throw new Error("請先裝備技能再設定等級");
+    return `${skillName(we[id], id)}等級已設為 ${target}`;
   }
 
   function upgradeRange(weapon, key) {
@@ -783,27 +942,28 @@
         key: effect.key, effect, min: 0,
         max: effect.max === undefined ? 10000 : Math.max(0, (effect.max - effect.base) / (effect.step || 1)),
         current: weapon.effUp[effect.key] ?? 0, step: effect.step || 1,
-        label: typeof effect.label === "string" ? d(effect.label) : effect.key,
+        label: typeof effect.label === "string" ? chineseText(effect.label) : effect.key,
       };
     }
     let max = aj(key);
     if (!Number.isFinite(max)) max = 999;
     if (key === "count") max = Math.min(max, weapon.countCardCap?.() ?? max);
     if (key === "targets") max = Math.min(max, weapon.targetCardCap?.() ?? max);
-    return { key, min: 0, max, current: weapon.up[key] ?? 0, step: key === "count" || key === "targets" || key === "pierce" ? 1 : .05, label: key };
+    const labels = {damage:"傷害", dmg:"傷害", cooldown:"冷卻", cd:"冷卻", area:"範圍", count:"數量", targets:"目標數", pierce:"穿透", duration:"持續時間", speed:"速度", reach:"射程"};
+    return { key, min: 0, max, current: weapon.up[key] ?? 0, step: key === "count" || key === "targets" || key === "pierce" ? 1 : .05, label: labels[key] ?? chineseText(key) };
   }
 
   function setUpgradeValue(game, weapon, key, target) {
     const range = upgradeRange(weapon, key);
     if (!range || !Number.isFinite(target) || target < range.min || target > range.max) {
-      throw new Error(`Invalid ${key} upgrade value`);
+      throw new Error(`升級數值無效：${key}`);
     }
     const state = weapon.saveState();
     if (range.effect) state.effUp = { ...state.effUp, [range.key]: target };
     else state.up = { ...state.up, [range.key]: target };
     weapon.loadState(state);
     game.recomputeStats();
-    return `${skillName(we[weapon.id], weapon.id)} ${range.label} updated`;
+    return `已更新 ${skillName(we[weapon.id], weapon.id)}的${range.label}`;
   }
 
   function installDeitySync(current) {
@@ -833,21 +993,21 @@
 
   function setDeity(game, id, rank) {
     const max = Math.max(1, WE(kh));
-    if (!Number.isInteger(rank) || rank < 1 || rank > max) throw new Error(`Deity rank must be 1–${max}`);
+    if (!Number.isInteger(rank) || rank < 1 || rank > max) throw new Error(`神性等級須在 1–${max} 之間`);
     if (!game.skillDeitySkills().includes(id) || !classSkillMap(game).has(id)) {
-      throw new Error("This deity is not available for the selected job and active skills");
+      throw new Error("目前職業與已裝備技能無法使用此神性");
     }
     combat.deityRankOverride = { id, rank };
     if (game.runItems.skillDeity()?.item === id) game.recomputeStats();
     else game.setSkillDeity(id);
-    return `${skillName(we[id], id)} deity rank ${rank}`;
+    return `${skillName(we[id], id)}神性等級已設為 ${rank}`;
   }
 
   function removeDeity(game) {
     game.runItems.slots.delete("skill");
     combat.deityRankOverride = null;
     game.recomputeStats();
-    return "Skill deity removed";
+    return "已移除技能神性";
   }
 
   function renderLegacy() {
@@ -1103,41 +1263,41 @@
     const classSkills = classSkillMap(game);
 
     if (activeTab === "character") {
-      const summary = card("Character");
+      const summary = card("角色");
       summary.insertAdjacentHTML("beforeend",
-        `<div class="mochi-dev-row"><div class="mochi-dev-grow"><b>${character.name}</b><div class="mochi-dev-muted">${d(_e(character.job).name)} · Base ${character.level} · Job ${character.jobLevel}</div></div><span class="mochi-dev-badge">${Math.round(game.hp)}/${game.stats.maxHp} HP</span></div>`);
-      const run = card("Run level");
+        `<div class="mochi-dev-row"><div class="mochi-dev-grow"><b>${character.name}</b><div class="mochi-dev-muted">${skillName(_e(character.job), character.job)} · 角色等級 ${character.level} · 職業等級 ${character.jobLevel}</div></div><span class="mochi-dev-badge">生命 ${Math.round(game.hp)}/${game.stats.maxHp}</span></div>`);
+      const run = card("本局等級");
       run.append(stepper("mochi-dev-run-level", game.level, 1, maxRunLevel, value => {
         const current = combatWorld();
-        if (!Number.isInteger(value)) throw new Error("Run level must be an integer");
+        if (!Number.isInteger(value)) throw new Error("本局等級須為整數");
         current.pendingLevelUps = 0;
         current.levelUpQueued = false;
         current.level = value;
         current.exp = 0;
         current.expNext = ay(value);
         current.recomputeStats();
-        return `Run level set to ${value}`;
-      }, 1, !combatReady, "Requires an active single-player run"));
-      const leveling = card("Natural leveling");
-      const levelingToggle = button(`Natural leveling: ${combat?.gainExpWrapper ? "off" : "on"}`, !combatReady, () => {
+        return `本局等級已設為 ${value}`;
+      }, 1, !combatReady, "需要進行中的單人遊戲"));
+      const leveling = card("自然升級");
+      const levelingToggle = button(`自然升級：${combat?.gainExpWrapper ? "關閉" : "開啟"}`, !combatReady, () => {
         const enabled = !!combat.gainExpWrapper;
         return setNaturalLeveling(enabled);
       });
       leveling.append(levelingToggle);
-      const playerCard = card("Player state");
-      playerCard.append(button(`Invulnerability: ${combat?.invulnerable ? "on" : "off"}`, !combatReady, () => {
+      const playerCard = card("角色狀態");
+      playerCard.append(button(`角色無敵：${combat?.invulnerable ? "開啟" : "關閉"}`, !combatReady, () => {
         const current = combatWorld();
         if (combat.invulnerable) { current.god = combat.originalGod; combat.invulnerable = false; }
         else { combat.originalGod = current.god; current.god = true; combat.invulnerable = true; }
-        return `Invulnerability ${combat.invulnerable ? "enabled" : "restored"}`;
-      }), button("Recover full health", !combatReady, () => {
-        const current = combatWorld(); current.healPlayer(current.stats.maxHp); return "Health restored";
+        return `角色無敵已${combat.invulnerable ? "開啟" : "關閉"}`;
+      }), button("恢復全部生命", !combatReady, () => {
+        const current = combatWorld(); current.healPlayer(current.stats.maxHp); return "生命已恢復";
       }));
       return;
     }
 
     if (activeTab === "skills") {
-      const registry = card("Job skills");
+      const registry = card("職業技能");
       const slotIds = [game.basicAttack, ...game.slots].slice(0, game.maxSkills + 1);
       while (slotIds.length < game.maxSkills + 1) slotIds.push(null);
       const selected = drafts.get("mochi-dev-skill") ?? slotIds.find(Boolean) ?? "";
@@ -1161,17 +1321,17 @@
           if (combat.paused.has(slotId)) {
             const paused = document.createElement("span");
             paused.className = "slot-pause";
-            paused.textContent = "Ⅱ";
+            paused.setAttribute("aria-hidden", "true");
             slot.append(paused);
           }
-          slot.title = `${skillName(we[slotId], slotId)} · Lv ${game.skillLevel(slotId)}`;
+          slot.title = `${skillName(we[slotId], slotId)} · 等級 ${game.skillLevel(slotId)}`;
           slot.addEventListener("click", () => {
             drafts.set("mochi-dev-skill", slotId);
             render();
           });
         } else {
           slot.textContent = "+";
-          slot.title = "Choose a skill for this slot";
+          slot.title = "選擇此欄位的技能";
           slot.addEventListener("click", () => {
             drafts.set("mochi-dev-slot-open", String(index));
             drafts.set("mochi-dev-skill", "");
@@ -1185,8 +1345,8 @@
       if (openSlot || !selected) {
         const picker = searchableSelect("mochi-dev-skill", [...classSkills.values()].map(def => {
           const reason = addableSkillReason(game, def.id, classSkills);
-          return [def.id, `${skillName(def, def.id)} · ${def.kind === "weapon" ? "active" : "passive"}${reason ? ` · ${reason}` : ""}`, !!reason];
-        }), "Search a job skill…");
+          return [def.id, `${skillName(def, def.id)}${reason ? ` · ${reason}` : ""}`, !!reason, iconUrl(game, def.id)];
+        }), "搜尋職業技能…");
         registry.append(picker.wrapper);
         picker.control.addEventListener("change", () => {
           drafts.set("mochi-dev-skill", picker.control.value);
@@ -1194,7 +1354,7 @@
         });
         const picked = picker.control.value;
         const reason = addableSkillReason(game, picked, classSkills);
-        registry.append(button("Equip selected", !combatReady || !!reason, () => {
+        registry.append(button("裝備所選技能", !combatReady || !!reason, () => {
           const result = addSkill(world(), picked, classSkills);
           drafts.delete("mochi-dev-slot-open");
           drafts.set("mochi-dev-skill", picked);
@@ -1213,7 +1373,7 @@
       const active = !!weapon || game.passives.has(id);
 
       if (active) {
-        const detail = card("Skill configuration");
+        const detail = card("技能設定");
         const head = document.createElement("div");
         head.className = "mochi-dev-skill-head";
         const icon = document.createElement("img");
@@ -1225,12 +1385,12 @@
         name.textContent = skillName(def, id);
         const meta = document.createElement("div");
         meta.className = "mochi-dev-muted";
-        meta.textContent = `${id} · ${weapon ? "active" : "passive"} · ${combat.paused.has(id) ? "paused" : "running"}`;
+        meta.textContent = `${weapon ? "主動技能" : "被動技能"} · ${combat.paused.has(id) ? "已暫停" : "運行中"}`;
         info.append(name, meta);
         head.append(icon, info);
         detail.append(head);
         if (id !== game.basicAttack) {
-          const remove = button("Remove skill", !combatReady, () => {
+          const remove = button("移除技能", !combatReady, () => {
             const result = removeSkill(world(), id);
             drafts.delete("mochi-dev-skill");
             return result;
@@ -1239,7 +1399,7 @@
         }
         const levelGrid = document.createElement("div");
         levelGrid.className = "mochi-dev-grid";
-        levelGrid.append(Object.assign(document.createElement("span"), { textContent: "Level" }),
+        levelGrid.append(Object.assign(document.createElement("span"), { textContent: "等級" }),
           stepper(`mochi-dev-level-${id}`, game.skillLevel(id), 1, 999,
             value => setSkillLevel(world(), id, value), 1, !combatReady));
         detail.append(levelGrid);
@@ -1254,14 +1414,14 @@
             try { message.textContent = togglePause(id); } catch (error) { message.textContent = error.message; }
             render();
           });
-          pause.append(pauseInput, document.createTextNode(combat.paused.has(id) ? "Paused" : "Running"));
+          pause.append(pauseInput, document.createTextNode(combat.paused.has(id) ? "已暫停" : "運行中"));
           const resetReason = resettable(weapon) ? "" :
-            weapon.isCasting?.() ? "Skill is casting; wait until the cast completes" : "Cooldown is already ready";
-          const reset = button("Reset cooldown", !combatReady || !!resetReason, () => {
+            weapon.isCasting?.() ? "技能施放中，請等待施放完成" : "冷卻已完成";
+          const reset = button("重設冷卻", !combatReady || !!resetReason, () => {
             const selected = world().weapons.find(item => item.id === id);
-            if (!selected || !resettable(selected)) throw new Error(resetReason || "Cooldown is unavailable");
+            if (!selected || !resettable(selected)) throw new Error(resetReason || "無法重設冷卻");
             selected.timer = 0;
-            return `${skillName(we[id], id)} cooldown reset`;
+            return `${skillName(we[id], id)}冷卻已重設`;
           });
           reset.title = resetReason;
           detail.append(pause, reset);
@@ -1287,28 +1447,28 @@
         } else {
           const passive = document.createElement("p");
           passive.className = "mochi-dev-muted";
-          passive.textContent = "Passive levels update the native passive stat map immediately. Passive skills have no cast or pause lifecycle.";
+          passive.textContent = "被動技能等級會立即更新角色能力；被動技能無法施放或暫停。";
           detail.append(passive);
         }
       }
 
-      const pauseCard = card("Skill pause");
+      const pauseCard = card("暫停技能");
       const pauseMeta = document.createElement("p");
       pauseMeta.className = "mochi-dev-muted";
-      pauseMeta.textContent = `${combat.paused.size}/${pausableWeapons(game).length} active skills paused`;
+      pauseMeta.textContent = `已暫停 ${combat.paused.size}/${pausableWeapons(game).length} 個主動技能`;
       pauseCard.append(pauseMeta,
-        button("Pause all", !combatReady || pausableWeapons(game).every(weapon => combat.paused.has(weapon.id)), () => {
+        button("全部暫停", !combatReady || pausableWeapons(game).every(weapon => combat.paused.has(weapon.id)), () => {
           for (const weapon of pausableWeapons(combatWorld())) if (!combat.paused.has(weapon.id)) installPause(game, weapon.id);
-          return "All active skills paused";
+          return "所有主動技能已暫停";
         }),
-        button("Resume all", !combatReady || !combat.paused.size, () => {
-          combatWorld(); clearPauseState(); return "All active skills resumed";
+        button("全部恢復", !combatReady || !combat.paused.size, () => {
+          combatWorld(); clearPauseState(); return "所有主動技能已恢復";
         }));
 
-      const deityCard = card("Skill deity");
+      const deityCard = card("技能神性");
       const deityIds = game.skillDeitySkills().filter(skillId => classSkills.has(skillId));
       const deityPicker = { control: select("mochi-dev-deity",
-        [["", "None"], ...deityIds.map(skillId => [skillId, `${skillName(we[skillId], skillId)} · ${skillId}`])]) };
+        [["", "無"], ...deityIds.map(skillId => [skillId, skillName(we[skillId], skillId)])]) };
       if (game.runItems.skillDeity()?.item && !drafts.has("mochi-dev-deity")) {
         deityPicker.control.value = game.runItems.skillDeity().item;
       }
@@ -1316,8 +1476,8 @@
       const deityRow = document.createElement("div");
       deityRow.className = "mochi-dev-deity-row";
       const selectedDeity = deityPicker.control.value;
-      const deityReason = !deityIds.length ? "No eligible active job skill can receive a deity" :
-        selectedDeity ? "" : "Select a deity skill";
+      const deityReason = !deityIds.length ? "沒有符合神性條件的職業主動技能" :
+        selectedDeity ? "" : "請選擇技能神性";
       const existing = game.runItems.skillDeity();
       deityRow.append(deityPicker.control, stepper("mochi-dev-deity-rank",
         existing?.item === selectedDeity ? existing.vals.length : Math.max(1, WE(game.level)),
@@ -1329,10 +1489,10 @@
       const learn = button("◆", !combatReady || !!deityReason, () => setDeity(world(), selectedDeity,
         Number(document.getElementById("mochi-dev-deity-rank")?.value ?? 1)));
       learn.className = `${learn.className} mochi-dev-icon-action`;
-      learn.title = "Learn selected deity";
+      learn.title = "學習所選神性";
       const cancel = button("✕", !combatReady || !existing, () => removeDeity(world()));
       cancel.className = `${cancel.className} mochi-dev-icon-action`;
-      cancel.title = "Cancel deity";
+      cancel.title = "移除神性";
       deityActions.append(learn, cancel);
       deityCard.append(deityActions);
       if (deityReason) {
@@ -1360,19 +1520,19 @@
       if (def) monsters.push([`${id}:boss`, id, def, def.boss === "mvp" ? "MVP" : "Boss", false]);
     }
     const canSpawn = ([, id, def]) => !!def && !def.t3 && !!re.sheets.get(def.sprite ?? id);
-    const monsterCard = card("Stage monsters");
-    const spawnCard = card("Automatic spawning");
-    spawnCard.append(button(`Automatic spawning: ${combat?.pausedSpawn ? "off" : "on"}`, !combatReady, () => {
+    const monsterCard = card("關卡怪物");
+    const spawnCard = card("自動生成");
+    spawnCard.append(button(`自動生成：${combat?.pausedSpawn ? "關閉" : "開啟"}`, !combatReady, () => {
       const current = combatWorld();
       if (combat.pausedSpawn) restoreSpawning(); else disableSpawning(current);
-      return `Automatic spawning ${combat.pausedSpawn ? "disabled" : "restored"}`;
+      return `自動生成已${combat.pausedSpawn ? "關閉" : "開啟"}`;
     }));
     const picker = searchableSelect("mochi-dev-monster", monsters.map(entry => [
-      entry[0], `${d(entry[2].name) || entry[1]} · ${entry[1]} · ${entry[3]}${canSpawn(entry) ? "" : " · no sprite"}`, !canSpawn(entry),
-    ]), "Search stage monsters…");
+      entry[0], `${skillName(entry[2], entry[1])} · ${{Normal:"普通", Elite:"菁英", Boss:"首領", MVP:"頭目"}[entry[3]]}${canSpawn(entry) ? "" : " · 缺少圖像"}`, !canSpawn(entry),
+    ]), "搜尋關卡怪物…");
     monsterCard.append(picker.wrapper);
     const stopRow = document.createElement("div");
-    stopRow.className = "mochi-dev-row";
+    stopRow.className = "mochi-dev-row mochi-dev-monster-controls";
     const stopMovement = document.createElement("label");
     stopMovement.className = "mochi-dev-toggle";
     const stopMovementInput = document.createElement("input");
@@ -1384,7 +1544,7 @@
       try { for (const enemy of combat.monsters) controlManualMonster(enemy, { movement: stopMovementInput.checked }); }
       catch (error) { message.textContent = error.message; }
     });
-    stopMovement.append(stopMovementInput, document.createTextNode("Stop movement"));
+    stopMovement.append(stopMovementInput, document.createTextNode("停止移動"));
     const stopAttack = document.createElement("label");
     stopAttack.className = "mochi-dev-toggle";
     const stopAttackInput = document.createElement("input");
@@ -1396,21 +1556,33 @@
       try { for (const enemy of combat.monsters) controlManualMonster(enemy, { attack: stopAttackInput.checked }); }
       catch (error) { message.textContent = error.message; }
     });
-    stopAttack.append(stopAttackInput, document.createTextNode("Stop attacks"));
-    stopRow.append(stopMovement, stopAttack);
+    stopAttack.append(stopAttackInput, document.createTextNode("停止攻擊"));
+    const invulnerable = document.createElement("label");
+    invulnerable.className = "mochi-dev-toggle";
+    const invulnerableInput = document.createElement("input");
+    invulnerableInput.id = "mochi-dev-monster-invulnerable";
+    invulnerableInput.type = "checkbox";
+    invulnerableInput.checked = drafts.get(invulnerableInput.id) === "true";
+    invulnerableInput.addEventListener("change", () => {
+      drafts.set(invulnerableInput.id, String(invulnerableInput.checked));
+      try { for (const enemy of combat.monsters) controlManualMonster(enemy, { invulnerable: invulnerableInput.checked }); }
+      catch (error) { message.textContent = error.message; }
+    });
+    invulnerable.append(invulnerableInput, document.createTextNode("怪物無敵"));
+    stopRow.append(stopMovement, stopAttack, invulnerable);
     monsterCard.append(stopRow);
     const quantity = number("mochi-dev-quantity", 1, 1, maxSpawn);
     quantity.disabled = !combatReady;
-    monsterCard.append(quantity, button("Spawn", !combatReady || !picker.control.value, async () => {
+    monsterCard.append(quantity, button("生成怪物", !combatReady || !picker.control.value, async () => {
       let current = combatWorld();
       const selected = monsters.find(entry => entry[0] === picker.control.value);
-      if (!selected) throw new Error("Monster selection expired");
+      if (!selected) throw new Error("所選怪物已失效");
       const [, id, def, kind, elite] = selected;
       const count = Number(quantity.value);
-      if (!canSpawn(selected)) throw new Error("Monster has no loadable native sprite in this stage");
-      if (!Number.isInteger(count) || count < 1 || count > maxSpawn) throw new Error(`Quantity must be 1–${maxSpawn}`);
+      if (!canSpawn(selected)) throw new Error("此關卡無法載入該怪物圖像");
+      if (!Number.isInteger(count) || count < 1 || count > maxSpawn) throw new Error(`數量須在 1–${maxSpawn} 之間`);
       for (const enemy of combat.monsters) if (enemy.removed || !current.enemies.includes(enemy)) combat.monsters.delete(enemy);
-      if (combat.monsters.size + count > maxTracked) throw new Error(`At most ${maxTracked} manual monsters can be tracked`);
+      if (combat.monsters.size + count > maxTracked) throw new Error(`最多可追蹤 ${maxTracked} 隻手動生成的怪物`);
       await re.loadSheets([def.sprite ?? id]);
       current = combatWorld();
       let spawned = 0;
@@ -1422,27 +1594,28 @@
           if (current.walk) { const nearest = current.walk.nearestReachable(x, y); if (!nearest) continue; [x, y] = nearest; }
           if (current.spawnable(x, y)) { point = { x, y }; break; }
         }
-        if (!point) throw new Error(`No valid spawn position after ${spawned} monster(s)`);
+        if (!point) throw new Error(`找不到有效的生成位置；已生成 ${spawned} 隻怪物`);
         const enemy = kind === "Boss" || kind === "MVP"
           ? current.spawnBoss(id, point.x, point.y)
           : current.spawnEnemy(id, (1 + current.waveTime / (current.script.hpGrowth ?? 240)) * current.mobHp, false, point, elite);
-        if (!enemy) throw new Error(`Native spawn rejected ${id}`);
+        if (!enemy) throw new Error(`遊戲無法生成怪物 ${id}`);
         combat.monsters.add(enemy);
         controlManualMonster(enemy, {
           movement: stopMovementInput.checked,
           attack: stopAttackInput.checked,
+          invulnerable: invulnerableInput.checked,
         });
         spawned++;
       }
-      return `Spawned ${spawned} monster(s)`;
-    }), button(`Remove tracked (${combat.monsters.size})`, !combatReady || !combat.monsters.size, () => {
+      return `已生成 ${spawned} 隻怪物`;
+    }), button(`移除手動生成的怪物（${combat.monsters.size}）`, !combatReady || !combat.monsters.size, () => {
       const current = combatWorld();
       let removed = 0;
       for (const enemy of combat.monsters) {
         if (current.enemies.includes(enemy) && !enemy.removed) { current.vanishEnemy(enemy); removed++; }
         combat.monsters.delete(enemy);
       }
-      return `Removed ${removed} manual monster(s)`;
+      return `已移除 ${removed} 隻手動生成的怪物`;
     }));
   }
 
@@ -1455,7 +1628,7 @@
       const id = icon.dataset.skill;
       combatWorld();
       if (!ownedWorld.weapons.some(weapon => weapon.id === id)) {
-        throw new Error(`Passive skill ${id} has no pausable update lifecycle`);
+        throw new Error(`被動技能 ${id} 無法暫停`);
       }
       message.textContent = togglePause(id);
     } catch (error) {

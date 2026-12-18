@@ -1,3 +1,4 @@
+import { ninjaMarkConfig } from "../mechanics/elemental-marks.js";
 import { talentNode, customTalent, ultimateTalent } from "./shared.js";
 
 var NINJA_MAGIC_SKILLS = Object.freeze([
@@ -257,8 +258,8 @@ var ninjutsuBranch = {
       1,
       { en: "Ninjutsu Secret Art", "zh-TW": "忍法奧義" },
       {
-        en: () => "While Soul is active, ninjutsu applies elemental marks.",
-        "zh-TW": () => "念啟動期間，忍術會施加元素印記。"
+        en: () => `While Soul is active, ninjutsu applies elemental marks. Wind Blade applies Conduction, increasing magic damage taken by ${Math.round(ninjaMarkConfig.conduction.damageTaken * 100)}% for ${ninjaMarkConfig.conduction.duration} seconds. Repeated hits refresh the duration.`,
+        "zh-TW": () => `念啟動期間，忍術會施加元素印記。風刃的傳導印記使敵人受到的魔法傷害增加 ${Math.round(ninjaMarkConfig.conduction.damageTaken * 100)}%，持續 ${ninjaMarkConfig.conduction.duration} 秒。重複命中只刷新時間。`
       },
       statSpec((stats2, rank) => {
         stats2.ext[NINJUTSU_ULTIMATE_KEY] = (stats2.ext[NINJUTSU_ULTIMATE_KEY] ?? 0) + rank;
@@ -270,8 +271,8 @@ var ninjutsuBranch = {
           "ninja.1.focused_mind"
         ],
         prerequisiteRanks: {
-          "ninja.1.empty_mind": 2,
-          "ninja.1.focused_mind": 3
+          "ninja.1.empty_mind": 3,
+          "ninja.1.focused_mind": 2
         }
       }
     )
