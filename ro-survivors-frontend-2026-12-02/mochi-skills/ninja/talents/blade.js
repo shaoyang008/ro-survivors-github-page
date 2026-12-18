@@ -25,7 +25,7 @@ const mod = (skill, per, maxRank, hit) => spec({
 const text = (en, zh) => ({ en, "zh-TW": zh });
 const description = (en, zh) => text(rank => en(rank), rank => zh(rank));
 
-const stealthBranch = {
+const bladeBranch = {
   id: "stealth",
   job: "ninja",
   index: 2,
@@ -89,4 +89,4 @@ const stealthBranch = {
   ]
 };
 
-export { stealthBranch };
+export { bladeBranch };
