@@ -39,7 +39,16 @@ function rankText(translations,key,value,rank){
 export function registerMochiNinjaSkills(r){
   if(installed)throw Error("Ninja registry installed twice");
   installed=true;
-  const engine={...r.engine,sharedFxAvailable:()=>typeof document!=="undefined"&&canUseSharedFxAssets(),sharedFx(game){
+  let basicAttackConeVisual;
+  const engine={...r.engine,basicAttackConeVisual(...args){
+    if(!basicAttackConeVisual){
+      const create=r.skills.brandish_spear?.create;
+      if(typeof create!=="function")throw Error("Missing native cone visual skill: brandish_spear");
+      basicAttackConeVisual=create().cfg?.cone?.fx;
+      if(typeof basicAttackConeVisual!=="function")throw Error("Missing native cone visual: brandish_spear");
+    }
+    return basicAttackConeVisual(...args);
+  },sharedFxAvailable:()=>typeof document!=="undefined"&&canUseSharedFxAssets(),sharedFx(game){
     let fx=fxByGame.get(game);
     if(!fx){fx=createSharedFxRuntime(game,r.constructors);fxByGame.set(game,fx);}
     return fx;

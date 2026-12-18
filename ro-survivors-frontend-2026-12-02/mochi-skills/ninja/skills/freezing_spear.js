@@ -94,7 +94,8 @@ var freezingSpearSkill = {
         const modifiers = weapon.mod(game);
         const primaryCoefficient = weapon.cfg.dmg(weapon.level) * (1 + modifiers.dmg);
         const damageRatio = shatter.damage + shatter.damagePerRank * (deityRank - 1);
-        const radius = shatter.radius * (1 + shatter.radiusPerRank * (deityRank - 1));
+        const areaMultiplier = game.stats.areaMult;
+        const radius = shatter.radius * (1 + shatter.radiusPerRank * (deityRank - 1)) * areaMultiplier;
         game.schedule(shatter.delay, () => {
           const x = target?.x ?? strikeX;
           const y = target?.y ?? strikeY;
@@ -111,7 +112,7 @@ var freezingSpearSkill = {
             engine.sharedFx(game).frameSequence({
               manifestUrl: shatter.manifestUrl,
               anchor: { x, y },
-              scale: FREEZING_SPEAR_VISUAL_CONFIG.scale,
+              scale: FREEZING_SPEAR_VISUAL_CONFIG.scale * areaMultiplier,
               playbackSpeed: FREEZING_SPEAR_VISUAL_CONFIG.playbackSpeed,
               onError: (error) => console.warn("[ice-shatter-visual]", error)
             });
