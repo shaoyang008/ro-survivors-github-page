@@ -1,3 +1,5 @@
+import { installMikiriEmpowerment } from "./soul.js";
+
 var hazeSlasherStats = Object.freeze({
   cooldown: 7,
   damage: 75,
@@ -295,6 +297,7 @@ var hazeSlasherSkill = {
         return null;
       }
     });
+    installMikiriEmpowerment(weapon);
     return weapon;
   }
 };

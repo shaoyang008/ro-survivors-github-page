@@ -1,3 +1,5 @@
+import { installMikiriEmpowerment } from "./soul.js";
+
 var shadowSlashStats = Object.freeze({
   cooldown: 6,
   damage: 95,
@@ -195,6 +197,7 @@ var shadowSlashSkill = {
         .slice(0, count);
     };
     installShadowLine(weapon, engine);
+    installMikiriEmpowerment(weapon);
     return weapon;
   }
 };

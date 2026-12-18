@@ -132,7 +132,7 @@ export function raiseWard(game,weapon,stats,damage) {
     endWard(game,getTatamiWardState(game).terminationReason);
   }
   previous = wards.get(game);
-  const initial = Math.floor(game.stats.maxHp*stats.barrierAbsorptionPercent);
+  const initial = Math.floor(game.stats.maxHp*(stats.barrierAbsorptionPercent + (game.stats.ext?.ninja_tatami_capacity ?? 0)));
   const ward = {
     weapon, damage, until:game.time+stats.barrierSeconds,
     initial, left:initial, lastAbsorptionAt:null, reason:null,

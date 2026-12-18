@@ -1,12 +1,6 @@
 import { ninjaMarkConfig } from "../mechanics/elemental-marks.js";
 import { talentNode, customTalent, ultimateTalent } from "./shared.js";
 
-var NINJA_MAGIC_SKILLS = Object.freeze([
-  "flaming_petals",
-  "wind_blade",
-  "freezing_spear",
-  "lightning_strike"
-]);
 var ninjutsuTalentConfig = Object.freeze({
   intPerRank: 2,
   hastePerRank: 0.02,
@@ -17,7 +11,6 @@ var ninjutsuTalentConfig = Object.freeze({
   freezingSpearTargetsPerRank: 1,
   freezingSpearAreaPerRank: 0.05,
   castHastePerRank: 0.05,
-  magicCritChancePerRank: 0.02,
   soulHastePerRank: 0.05,
   soulIntBonusPerRank: 0.1,
   maxHpPercentPerRank: 0.03
@@ -81,7 +74,7 @@ var ninjutsuBranch = {
     ),
     authored(
       "mental_focus",
-      0,
+      2,
       3,
       "nj_nen",
       3,
@@ -96,9 +89,9 @@ var ninjutsuBranch = {
     ),
     authored(
       "light_step",
-      3,
+      0,
       2,
-      "nj_kamaitachi",
+      "nj_shadowjump",
       3,
       { en: "Light Step", "zh-TW": "輕身" },
       {
@@ -109,9 +102,9 @@ var ninjutsuBranch = {
         stats2.speedMult += c.movementSpeedPerRank * rank;
       }, 3)
     ),
-    element("fire_mastery", 0, "fire", "nj_kaensin", "Fire Mastery", "火術修練", "Fire", "火"),
-    element("wind_mastery", 1, "wind", "nj_raigekisai", "Wind Mastery", "風術修練", "Wind", "風"),
-    element("water_mastery", 2, "water", "nj_suiton", "Water Mastery", "水術修練", "Water", "水"),
+    element("fire_mastery", 0, "fire", "nj_kouenka", "Fire Mastery", "火術修練", "Fire", "火"),
+    element("wind_mastery", 1, "wind", "nj_huujin", "Wind Mastery", "風術修練", "Wind", "風"),
+    element("water_mastery", 2, "water", "nj_hyousensou", "Water Mastery", "水術修練", "Water", "水"),
     authored(
       "flaming_petals_mastery",
       2,
@@ -173,7 +166,7 @@ var ninjutsuBranch = {
     ),
     authored(
       "spell_mastery",
-      3,
+      1,
       3,
       "nj_ninpou",
       4,
@@ -184,45 +177,26 @@ var ninjutsuBranch = {
       },
       statSpec((stats2, rank) => {
         stats2.castHaste += c.castHastePerRank * rank;
-      }, 4),
-      { requires: ["mental_focus", 2] }
-    ),
-    authored(
-      "magic_awareness",
-      3,
-      1,
-      "ko_zenkai",
-      3,
-      { en: "Magic Awareness", "zh-TW": "魔力感知" },
-      {
-        en: (rank) => `Ninja magic skill critical chance +${pct(c.magicCritChancePerRank * rank)}.`,
-        "zh-TW": (rank) => `忍者魔法技能爆擊率 +${pct(c.magicCritChancePerRank * rank)}。`
-      },
-      modSpec({
-        skill: NINJA_MAGIC_SKILLS[0],
-        also: NINJA_MAGIC_SKILLS.slice(1),
-        per: {},
-        hit: (rank) => ({ critBonus: c.magicCritChancePerRank * rank })
-      }, 3)
+      }, 4)
     ),
     authored(
       "empty_mind",
-      5,
+      4,
       3,
       "nj_nen",
       3,
       { en: "Empty Mind", "zh-TW": "無心" },
       {
-        en: (rank) => `Soul haste +${pct(c.soulHastePerRank * rank)}.`,
-        "zh-TW": (rank) => `念加速 +${pct(c.soulHastePerRank * rank)}。`
+        en: (rank) => `Soul skill haste +${5 * rank} points.`,
+        "zh-TW": (rank) => `念技能急速 +${5 * rank} 點。`
       },
       customTalent((r, n) => r.cooldown(n.nameKey, "ninja_soul", c.soulHastePerRank, 3)),
-      { requires: ["spell_mastery", 3] }
+      { requires: ["mental_focus", 3] }
     ),
     authored(
       "focused_mind",
       5,
-      0,
+      3,
       "nj_nen",
       2,
       { en: "Focused Mind", "zh-TW": "心念集中" },
@@ -233,13 +207,13 @@ var ninjutsuBranch = {
       statSpec((stats2, rank) => {
         stats2.ext[FOCUSED_MIND_EXT] = (stats2.ext[FOCUSED_MIND_EXT] ?? 0) + c.soulIntBonusPerRank * rank;
       }, 2),
-      { requires: ["ninjutsu_training", 5], prerequisiteRoute: "left" }
+      { requires: ["empty_mind", 3] }
     ),
     authored(
       "vitality_training",
-      4,
-      2,
-      "nj_bakuenryu",
+      0,
+      1,
+      "nj_bunsinjyutsu",
       3,
       { en: "Vitality Training", "zh-TW": "養氣" },
       {
@@ -251,29 +225,43 @@ var ninjutsuBranch = {
       }, 3)
     ),
     authored(
+      "learn_flaming_petals", 5, 0, "nj_kouenka", 1,
+      { en: "Learn Flaming Petals", "zh-TW": "學習火炎花" },
+      { en: () => "Start with Flaming Petals.", "zh-TW": () => "開場直接學會火炎花。" },
+      spec4({ start: { skill: "flaming_petals", level: 1 } }, 1),
+      { requires: ["flaming_petals_mastery", 4] }
+    ),
+    authored(
+      "learn_wind_blade", 5, 1, "nj_huujin", 1,
+      { en: "Learn Wind Blade", "zh-TW": "學習風刃" },
+      { en: () => "Start with Wind Blade.", "zh-TW": () => "開場直接學會風刃。" },
+      spec4({ start: { skill: "wind_blade", level: 1 } }, 1),
+      { requires: ["wind_blade_mastery", 3] }
+    ),
+    authored(
+      "learn_freezing_spear", 5, 2, "nj_hyousensou", 1,
+      { en: "Learn Freezing Spear", "zh-TW": "學習冰閃槍" },
+      { en: () => "Start with Freezing Spear.", "zh-TW": () => "開場直接學會冰閃槍。" },
+      spec4({ start: { skill: "freezing_spear", level: 1 } }, 1),
+      { requires: ["freezing_spear_mastery", 2] }
+    ),
+    authored(
       NINJUTSU_ULTIMATE_KEY,
       6,
-      1.5,
-      "nj_raigekisai",
+      3,
+      "nj_nen",
       1,
       { en: "Ninjutsu Secret Art", "zh-TW": "忍法奧義" },
       {
-        en: () => `While Soul is active, ninjutsu applies elemental marks. Wind Blade applies Conduction, increasing magic damage taken by ${Math.round(ninjaMarkConfig.conduction.damageTaken * 100)}% for ${ninjaMarkConfig.conduction.duration} seconds. Repeated hits refresh the duration.`,
-        "zh-TW": () => `念啟動期間，忍術會施加元素印記。風刃的傳導印記使敵人受到的魔法傷害增加 ${Math.round(ninjaMarkConfig.conduction.damageTaken * 100)}%，持續 ${ninjaMarkConfig.conduction.duration} 秒。重複命中只刷新時間。`
+        en: () => `While Soul is active, ninjutsu applies elemental marks.`,
+        "zh-TW": () => `念啟動期間，忍術會施加元素印記。`
       },
       statSpec((stats2, rank) => {
         stats2.ext[NINJUTSU_ULTIMATE_KEY] = (stats2.ext[NINJUTSU_ULTIMATE_KEY] ?? 0) + rank;
       }, 1),
       {
         ultimate: ultimateTalent,
-        prerequisites: [
-          "ninja.1.empty_mind",
-          "ninja.1.focused_mind"
-        ],
-        prerequisiteRanks: {
-          "ninja.1.empty_mind": 3,
-          "ninja.1.focused_mind": 2
-        }
+        requires: ["focused_mind", 2]
       }
     )
   ]
