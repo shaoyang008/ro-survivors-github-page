@@ -213,38 +213,59 @@ export function installTatamiWardVisual(engine) {
   setTatamiWardVisualFactory((game, state) => {
     if (!engine.sharedFxAvailable?.()) return null;
     const runtime = engine.sharedFx(game);
-    const loop = runtime.frameSequence({
-      manifestUrl: new URL("../../../assets/str/str_tatami_ward/loop/manifest.json", import.meta.url).href,
+    const loopNames = ["loop_back", "loop_front"];
+    const loops = loopNames.map((name) => runtime.frameSequence({
+      manifestUrl: new URL(`../../../assets/str/str_tatami_ward/${name}/manifest.json`, import.meta.url).href,
       anchor: {x: state.position.x, y: state.position.y},
       ground: true,
       zone: {expiresAt: state.expiresAt},
-      onError: (error) => console.warn("[tatami-ward-loop]", error)
-    });
-    if (!loop) return null;
+      onError: (error) => console.warn(`[tatami-ward-${name}]`, error)
+    })).filter(Boolean);
+    if (!loops.length) return null;
 
     const hitEffects = new Set();
     let lastAbsorptionAt = state.lastAbsorptionAt;
     let currentState = state;
     let disposed = false;
-    const loopUpdate = loop.update;
-    loop.update = function(deltaMs) {
+    const loopUpdates = loops.map((loop) => {
+      const update = loop.update;
+      loop.update = function(deltaMs) {
+        if (disposed) return true;
+        const loopFinished = update.call(loop, deltaMs);
+        if (disposed) return loopFinished;
+        const remaining = currentState.expiresAt === null ? 0 : Math.max(0, currentState.expiresAt - game.time);
+        if (remaining < 0.2) loop.view.alpha = tatamiClamp(remaining / 0.2, 0, 1);
+        if (currentState.lowCapacity) {
+          loop.view.alpha *= 0.82 + 0.18 * (0.5 + 0.5 * Math.sin(game.time * 6));
+        }
+        return loopFinished;
+      };
+      return {loop, update};
+    });
+    function updateLoops(deltaMs) {
       if (disposed) return true;
-      const finished = loopUpdate.call(loop, deltaMs);
-      if (disposed) return finished;
       const remaining = currentState.expiresAt === null ? 0 : Math.max(0, currentState.expiresAt - game.time);
-      if (remaining < 0.2) loop.view.alpha = tatamiClamp(remaining / 0.2, 0, 1);
-      if (currentState.lowCapacity) {
-        loop.view.alpha *= 0.82 + 0.18 * (0.5 + 0.5 * Math.sin(game.time * 6));
+      let finished = true;
+      for (const {loop, update} of loopUpdates) {
+        if (disposed) break;
+        const loopFinished = update.call(loop, deltaMs);
+        finished = finished && loopFinished;
+        if (remaining < 0.2) loop.view.alpha = tatamiClamp(remaining / 0.2, 0, 1);
+        if (currentState.lowCapacity) {
+          loop.view.alpha *= 0.82 + 0.18 * (0.5 + 0.5 * Math.sin(game.time * 6));
+        }
       }
       return finished;
-    };
+    }
 
     return {
       update(nextState) {
         if (disposed) return;
         currentState = nextState;
-        loop.anchor.x = nextState.position.x;
-        loop.anchor.y = nextState.position.y;
+        for (const loop of loops) {
+          loop.anchor.x = nextState.position.x;
+          loop.anchor.y = nextState.position.y;
+        }
         if (nextState.lastAbsorptionAt !== null && nextState.lastAbsorptionAt !== lastAbsorptionAt) {
           lastAbsorptionAt = nextState.lastAbsorptionAt;
           const hit = runtime.frameSequence({
@@ -263,12 +284,12 @@ export function installTatamiWardVisual(engine) {
             };
           }
         }
-        if (nextState.active) loop.update(0);
+        if (nextState.active) updateLoops(0);
       },
       dispose(nextState) {
         if (disposed) return;
         disposed = true;
-        loop.destroy();
+        for (const loop of loops) loop.destroy();
         for (const hit of hitEffects) hit.destroy();
         hitEffects.clear();
         if (nextState.terminationReason === "depleted") {

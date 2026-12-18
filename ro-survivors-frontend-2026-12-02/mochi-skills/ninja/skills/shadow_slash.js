@@ -105,10 +105,19 @@ export function installShadowSlashVisual(engine) {
   setShadowExecutionVisual((game, visual) => {
     if (!engine.sharedFxAvailable?.()) return false;
     const direction = nearestDirection(visual.angle);
+    engine.sharedFx(game).frameSequence({
+      manifestUrl: new URL("../../../assets/str/str_shadow_execution/ground_cut/manifest.json", import.meta.url).href,
+      anchor: {x: visual.origin.x, y: visual.origin.y},
+      ground: true,
+      groundAngle: visual.angle,
+      lengthScale: visual.length / 284,
+      onError: (error) => console.warn("[shadow-execution-ground]", error)
+    });
     const effect = engine.sharedFx(game).frameSequence({
       manifestUrl: new URL(`../../../assets/str/str_shadow_execution/d${direction}/manifest.json`, import.meta.url).href,
       anchor: {x: visual.origin.x, y: visual.origin.y},
       ground: true,
+      scale: 2,
       onError: (error) => console.warn("[shadow-execution-visual]", error)
     });
     if (!effect) return false;
