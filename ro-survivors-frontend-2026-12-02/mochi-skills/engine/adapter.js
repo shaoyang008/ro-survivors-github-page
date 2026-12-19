@@ -27,8 +27,8 @@ export function createNinjaSkillContext(native) {
       tintedSpriteModel: native.tintedSpriteModel, hitEffect: native.hitEffect,
       sprite: native.spriteEffect, followEffect: native.followEffect, talentValue: native.talentValue,
       playSound: (...args) => native.sound.play(...args),
-      ringBurstEffect: (x, y, r, color, duration) =>
-        native.liftEffect(native.ringBurstEffect(x, y, r, color), duration)
+      ringBurstEffect: (x, y, r, color, lift) =>
+        native.liftEffect(native.ringBurstEffect(x, y, r, color), lift)
     }
   };
 }

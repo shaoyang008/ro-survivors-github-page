@@ -73,6 +73,23 @@ native bundles
 7. 加入 focused regression test：對應功能、註冊、ID、限制及未改動的鄰近資料。只在需證明既有行為完全等價時使用跨 checkout parity；功能 intentional delta 不應假裝 parity 完全相同。
 8. 確認 diff 僅含批准的目標，實機驗證後由維護者 merge、部署。
 
+### Ninja 投擲天賦存檔相容性
+
+保留 `ninja.0.dagger_throwing`、`ninja.0.shuriken_dmg`、`ninja.0.wrist`、
+`ninja.0.pierce` 與終極天賦
+`ninja.0.blaze_shuriken`，但其效果或數值已依新樹調整。退役的 key
+（皆屬於 `ninja.0.`）為 `shuriken_cd`、`shuriken_count`、
+`huuma_dmg`、`huuma_cd`、`zeny_throw`、`huuma_pierce`、`barrage`、
+`huuma_basic`、`kunai_rain`、`giant_wheel`；沒有自動轉換成新天賦。
+原生讀檔會捨棄不存在的 ID 並將保留的 rank 限制在新上限；若剩餘配置無效，
+還原規則會依層級與前置條件重新分配可保留的點數，既有終極互斥衝突則保留供玩家處理。
+未保留的點數不計入已使用點數，
+仍可按既有職業等級規則重新分配；若無法滿足 30 點門檻，舊終極天賦也可能被退回。
+Learn Shuriken 和 Learn Kunai 使用原生開場技能機制，各佔一般技能欄位。
+單一武器路線可連同其對應開場技能達到 30 點；若兩個開場技能都不選，
+至少需要投入另一武器路線 1 點才能達到終極天賦門檻。
+Huuma 與陷阱專精保留給未來進階職業，不屬於本分支。
+
 ## 5. 實例：恢復劍士普攻扇形斬擊
 
 原生 tree 中原 ID 為 `swordsman.1.cleave`（Tajos encadenados / Chained Slashes / 連鎖斬擊）；Mochi 改版合併 Furia 到武器分支時漏掉該節點。原生 helper 已由 `engine/bindings.js` 暴露為 `basicAttackConeTalent`。
@@ -131,9 +148,18 @@ mochiProjectileCreate(game, { projectile, metadata, hit }) {
 }
 ```
 
+建立回呼也收到原生選出的 `target`（非目標型投射物可能沒有目標）。設定
+`mochiLockTarget: true` 可使投射物追蹤該目標並只與它碰撞；目標死亡、隱身或
+移除時投射物會消失，不重新選擇目標，壽命仍由原生規則控制。鎖定投射物不貫穿。
+此選項必須用於選擇敵人的投射物技能。
+
 `metadata` 與 `hit` 是每顆投射物獨立的頂層物件；不要修改共用技能設定。
 `hit.elementOverride` 可使用 native 元素 ID；未指定時沿用原本依技能 ID 的判定。
 它只改變屬性相剋，不改變技能分類或自動附加狀態。無效元素會在傷害結算時報錯。
+
+已結算傷害的次級效果可呼叫 `game.damageEnemy(enemy, damage, hit)`，並設定
+`hit.final: true` 與 `hit.mochiFinalExact: true`，避免再次套用傷害倍率。
+原生目標免疫、傷害上限、整數取整及命中副作用仍會生效；一般命中不受影響。
 
 命中回呼只針對成功造成正數傷害的直接投射物命中執行，收到 `projectile`、
 `metadata`、`enemy`、`source`、`impact: {x,y}`、單位向量 `direction: {x,y}`、
@@ -155,13 +181,24 @@ mochiProjectileHit(game, context) {
 ```
 
 Factory 的 `position` 使用世界座標；`direction` 會正規化，`speed` 為每秒速度。
-`tint`、`alpha`、`scale`、`spin`、`orient`、`hit`、`metadata` 和 `excludeEnemy`
+`tint`、`alpha`、`scale`、`spin`、`orient`、`hit`、`metadata`、`excludeEnemy`
+和 `lockedTarget`
 為選填。`metadata` 使用 `structuredClone` 複製，必須可複製；`hit` 則是淺複製，
 應明確選取要繼承的效果。不得傳入 `afterHit` 或內部命中欄位：子投射物不繼承
-建立／命中回呼。Factory 不回傳即時投射物；建立工作在本次投射物更新結束後執行，
-場景清理時未執行的工作會取消。
+建立／命中回呼。`excludeEnemy` 排除該敵人的碰撞，不計入命中紀錄或消耗貫穿次數，
+也不觸發貫穿後的傷害加成。Factory 不回傳即時投射物；更新前排入的建立工作會在
+投射物更新開始時執行，更新中排入的工作則在本次更新結束後執行。場景清理時未執行的工作會取消。
+`lockedTarget` 指向要追蹤的敵人，使用時 `pierce` 必須為 0；建立時的目標引用
+不透過 `metadata` 複製。子投射物可選擇設定
+`homing: { angleOffset, duration }`：角度為有號弧度，必須大於 -π/2 且小於 π/2；
+時間以秒為單位且必須大於 0，並須同時提供 `lockedTarget`。投射物以二次曲線
+控制點的切線偏轉，隨時間與目標距離減少偏轉，持續追蹤移動目標；速度及原生
+線段碰撞不變。未指定時沿用原本直線追蹤。
+選填的 `onVisualCreate(projectile)` 在佇列建立子投射物後執行，僅供附加本地視覺；
+不得修改傷害或碰撞。未執行的佇列會隨場景清理而取消。
 
 回呼只在本機權威的 `ProjectileSkill` 投射物執行；遠端視覺 ghost 不執行回呼、
-不可呼叫 factory 或戰鬥 RNG，也不會自動顯示命中後產生的子投射物。若需同步額外
+不可呼叫 factory 或戰鬥 RNG，也不會自動顯示建立或命中後產生的子投射物，
+或同步本機的追蹤與元素色調。若需同步額外
 視覺，必須另行設計多人事件。`engine.combatRandom(game)` 使用原生戰鬥 RNG；只在
 確實需要時呼叫，因為它會改變後續 RNG 序列。舊技能若不啟用回呼，不額外消耗 RNG。
