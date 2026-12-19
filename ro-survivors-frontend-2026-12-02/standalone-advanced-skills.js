@@ -1,6 +1,7 @@
 import { ORIGINAL_ADVANCED_SKILL_NAMES } from "./standalone-advanced-skill-names.js";
 import { hasInjuredPartyMate, sharePartyHealingZone } from "./standalone-party-healing.js";
 import { glastAdvancement, hasGlastAdvancement } from "./standalone-glast-heim-story.js";
+import { JONIN_JOB } from "./mochi-skills/ninja/progression.js";
 
 // The original skill IDs link each adaptation to its RO counterpart.
 const skills = {
@@ -635,6 +636,7 @@ const skillGroups = {
   stalker: ["advanced_close_confine", "advanced_reject_sword", "advanced_full_strip", "advanced_preserve", "advanced_chase_walk", "advanced_strip_armor"],
   whitesmith: ["advanced_cart_termination", "advanced_cart_boost", "advanced_shatter", "advanced_hammer_fall", "advanced_weapon_refine", "advanced_overthrust_max"],
   creator: ["advanced_acid_bomb", "advanced_sphere_mine", "advanced_cultivation", "advanced_berserk_pitcher", "advanced_slim_pitcher", "advanced_full_protection"],
+  [JONIN_JOB]: [],
 };
 
 // Two early nodes in each existing specialization, with shared performer skills kept in the same branch.
@@ -645,7 +647,8 @@ for (const ids of Object.values(skillGroups)) {
 export const isAdvancedSkill = id => byId.has(id);
 
 export function advancedSkillFor(character) {
-  return hasGlastAdvancement(character) ? byId.get(skills[character.advancedJob].id) : undefined;
+  return hasGlastAdvancement(character) && skills[character.advancedJob]
+    ? byId.get(skills[character.advancedJob].id) : undefined;
 }
 
 export function advancedSkillsFor(character) {

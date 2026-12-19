@@ -11568,18 +11568,9 @@
       "slots": 0,
       "icon": "items/13007.png",
       "description": [
-        "A practical mace topped with a hook that can be used to wrench a weapon out of an enemy's hands.",
-        "_______________________",
-        "Random chance to destroy target's weapon when dealing melee physical attacks.",
-        "_______________________",
+        "Physical Ninja weapon.",
         "Type: Dagger",
-        "Attack: 70",
-        "Weight: 40",
-        "Weapon Level: 2",
-        "_______________________",
-        "Requirement:",
-        "Base Level 35",
-        "Ninja"
+        "Fixed attributes: STR, armor."
       ],
       "art": "items/13007_art.png"
     },
@@ -11588,20 +11579,23 @@
       "slots": 3,
       "icon": "items/13011.png",
       "description": [
-        "A legendary dagger that is said to have been given to mankind by the gods.",
-        "_______________________",
-        "MATK +50",
-        "_______________________",
+        "Magic Ninja weapon.",
         "Type: Dagger",
-        "Attack: 50",
-        "Weight: 60",
-        "Weapon Level: 1",
-        "_______________________",
-        "Requirement:",
-        "Base Level 12",
-        "Ninja"
+        "Fixed attributes: INT, skill haste."
       ],
       "art": "items/13011_art.png"
+    },
+    "13012": {
+      "name": "Murasame",
+      "slots": 2,
+      "icon": "items/13012.png",
+      "description": ["Physical Ninja weapon.", "Type: Dagger", "Fixed attributes: STR, critical chance."]
+    },
+    "13014": {
+      "name": "Hakujin",
+      "slots": 1,
+      "icon": "items/13014.png",
+      "description": ["Physical Ninja weapon.", "Type: Dagger", "Fixed attributes: STR, regeneration."]
     },
     "13030": {
       "name": "Dragon Killer",
@@ -11647,6 +11641,18 @@
         "Transcendent Thief"
       ],
       "art": "items/13046_art.png"
+    },
+    "13076": {
+      "name": "Raksasa",
+      "slots": 0,
+      "icon": "items/13076.png",
+      "description": ["Magic Ninja weapon.", "Type: Dagger", "Fixed attributes: INT, area."]
+    },
+    "13078": {
+      "name": "Mikatsuki",
+      "slots": 0,
+      "icon": "items/13078.png",
+      "description": ["Magic Ninja weapon.", "Type: Dagger", "Fixed attributes: INT, cast haste."]
     },
     "13101": {
       "name": "Six Shooter",
@@ -11789,23 +11795,20 @@
       ],
       "art": "items/13160_art.png"
     },
+    "13300": {
+      "name": "Huuma Wing Shuriken",
+      "slots": 0,
+      "icon": "items/13300.png",
+      "description": ["Physical Ninja weapon.", "Type: Huuma Shuriken", "Fixed attributes: DEX, critical chance."]
+    },
     "13301": {
       "name": "Huuma Giant Wheel Shuriken",
       "slots": 3,
       "icon": "items/13301.png",
       "description": [
-        "A heavy, giant shuriken shaped like a bladed wheel.",
-        "_______________________",
-        "Random chance to inflict Bleeding status on the target when dealing physical damage.",
-        "_______________________",
+        "Physical Ninja weapon.",
         "Type: Huuma Shuriken",
-        "Attack: 50",
-        "Weight: 250",
-        "Weapon Level: 4",
-        "_______________________",
-        "Requirement:",
-        "Base Level 42",
-        "Ninja"
+        "Fixed attributes: DEX, area."
       ],
       "art": "items/13301_art.png"
     },
@@ -11831,6 +11834,12 @@
         "Ninja"
       ],
       "art": "items/13303_art.png"
+    },
+    "13304": {
+      "name": "Huuma Calm Mind",
+      "slots": 2,
+      "icon": "items/13304.png",
+      "description": ["Physical Ninja weapon.", "Type: Huuma Shuriken", "Fixed attributes: DEX, skill haste."]
     },
     "13420": {
       "name": "Red Lotus Sword",
@@ -16037,9 +16046,15 @@
           "13006": "parts/equip/wpn_ninja_m_dagger.json",
           "13007": "parts/equip/wpn_ninja_m_dagger.json",
           "13011": "parts/equip/wpn_ninja_m_dagger.json",
+          "13012": "parts/equip/wpn_ninja_m_dagger.json",
+          "13014": "parts/equip/wpn_ninja_m_dagger.json",
           "13030": "parts/equip/wpn_ninja_m_dagger.json",
+          "13076": "parts/equip/wpn_ninja_m_dagger.json",
+          "13078": "parts/equip/wpn_ninja_m_dagger.json",
+          "13300": "parts/equip/wpn_ninja_m_huuma.json",
           "13301": "parts/equip/wpn_ninja_m_huuma.json",
-          "13303": "parts/equip/wpn_ninja_m_huuma.json"
+          "13303": "parts/equip/wpn_ninja_m_huuma.json",
+          "13304": "parts/equip/wpn_ninja_m_huuma.json"
         },
         "f": {
           "1201": "parts/equip/wpn_ninja_f_dagger.json",
@@ -16062,9 +16077,15 @@
           "13006": "parts/equip/wpn_ninja_f_dagger.json",
           "13007": "parts/equip/wpn_ninja_f_dagger.json",
           "13011": "parts/equip/wpn_ninja_f_dagger.json",
+          "13012": "parts/equip/wpn_ninja_f_dagger.json",
+          "13014": "parts/equip/wpn_ninja_f_dagger.json",
           "13030": "parts/equip/wpn_ninja_f_dagger.json",
+          "13076": "parts/equip/wpn_ninja_f_dagger.json",
+          "13078": "parts/equip/wpn_ninja_f_dagger.json",
+          "13300": "parts/equip/wpn_ninja_f_huuma.json",
           "13301": "parts/equip/wpn_ninja_f_huuma.json",
-          "13303": "parts/equip/wpn_ninja_f_huuma.json"
+          "13303": "parts/equip/wpn_ninja_f_huuma.json",
+          "13304": "parts/equip/wpn_ninja_f_huuma.json"
         }
       },
       "archer": {

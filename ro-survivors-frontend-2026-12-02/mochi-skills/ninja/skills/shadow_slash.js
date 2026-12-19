@@ -17,8 +17,8 @@ const shadowExecution = Object.freeze({
 });
 const shadowExecutionRatio = rank => shadowExecution.secondaryDamage[Math.min(5, Math.max(1, rank)) - 1];
 const shadowExecutionTexts = {
-  en: rank => `Shadow Execution: slash in a ${shadowExecution.width}-unit-wide rectangle toward the lowest-HP enemy. Other enemies take ${Math.round(shadowExecutionRatio(rank)*100)}% damage once.`,
-  "zh-TW": rank => `影殺之術：朝剩餘生命百分比最低的敵人發動寬 ${shadowExecution.width} 的矩形斬擊，其他敵人受到 ${Math.round(shadowExecutionRatio(rank)*100)}% 傷害，每次施放限一次。`
+  en: rank => `Shadow Execution: slash in a ${shadowExecution.width}-unit-wide rectangle toward each lowest-HP target. Other enemies take ${Math.round(shadowExecutionRatio(rank)*100)}% damage at most once per cast.`,
+  "zh-TW": rank => `影殺之術：朝每個剩餘生命百分比最低的主要目標各發動一道寬 ${shadowExecution.width} 的矩形斬擊，其他敵人受到 ${Math.round(shadowExecutionRatio(rank)*100)}% 傷害，每次施放最多一次。`
 };
 const shadowDeity = {
   name: {en:"Shadow Execution","zh-TW":"影殺之術"},
@@ -48,47 +48,53 @@ function installShadowLine(weapon, engine) {
   weapon.fire = function(game, aim) {
     const level = rank(game);
     if (level <= 0) return fire.call(this,game,aim);
-    const first = this.pick(game,1)[0];
-    if (!first) return false;
+    const targets = this.pick(game,this.targetCount(game));
+    if (!targets.length) return false;
     const {x,y} = game.player;
-    const dx = first.x-x, dy = first.y-y;
-    const distance = Math.hypot(dx,dy);
-    const ux = distance > 0 ? dx/distance : 1;
-    const uy = distance > 0 ? dy/distance : 0;
+    const directions = targets.map(target => {
+      const dx = target.x-x, dy = target.y-y;
+      const distance = Math.hypot(dx,dy);
+      return {x:distance > 0 ? dx/distance : 1,y:distance > 0 ? dy/distance : 0};
+    });
     const mod = this.mod(game);
     const originalReach = this.cfg.range*game.stats.reachMult*(1+mod.reach)+shadowExecution.originalReachExtension;
     const length = originalReach+shadowExecution.balanceExtension;
     const width = shadowExecution.width * game.stats.areaMult;
     const halfWidth = width/2;
-    const others = new Set();
+    const primaries = new Set(targets), others = new Set();
     for (const e of game.enemiesInRadius(x,y,Math.hypot(length,halfWidth)+1e-6)) {
-      if (e === first || !shadowExecutionEligible(e,game)) continue;
-      const ex=e.x-x, ey=e.y-y, along=ex*ux+ey*uy;
-      if (along >= 0 && along <= length && Math.abs(ex*uy-ey*ux) <= halfWidth) others.add(e);
+      if (primaries.has(e) || !shadowExecutionEligible(e,game)) continue;
+      const ex=e.x-x, ey=e.y-y;
+      if (directions.some(({x:ux,y:uy}) => {
+        const along=ex*ux+ey*uy;
+        return along >= 0 && along <= length && Math.abs(ex*uy-ey*ux) <= halfWidth;
+      })) others.add(e);
     }
     const damage = this.cfg.dmg(this.level)*(1+mod.dmg)*shadowExecutionRatio(level);
     const hit = {...mod.hit, src:this.id, part:"Shadow Execution", fromX:x, fromY:y};
-    if (!fire.call(this,game,{kind:"enemy",e:first,all:[first],only:true})) return false;
-    const visual = Object.freeze({
-      origin:Object.freeze({x,y}), direction:Object.freeze({x:ux,y:uy}),
-      length, width, angle:Math.atan2(uy,ux),
-      duration:shadowExecution.visualDuration,
-      positionAt(progress) {
-        const distanceAlong = length*Math.max(0,Math.min(1,progress));
-        return {x:x+ux*distanceAlong,y:y+uy*distanceAlong};
-      },
-      scaleFor(artworkLength,artworkWidth) {
-        if (!(artworkLength > 0) || !(artworkWidth > 0)) throw new RangeError("Invalid slash artwork dimensions");
-        return {longitudinal:length/artworkLength,lateral:width/artworkWidth};
-      }
-    });
-    if ((!shadowVisual || shadowVisual(game,visual) !== true) && engine.sharedFxAvailable?.()) {
-      engine.sharedFx(game).frameSequence({
-        manifestUrl:new URL("../../../assets/shadow/manifest.json",import.meta.url).href,
-        anchor:{x,y}, ground:true, groundAngle:visual.angle,
-        scale:width/shadowExecution.width,
-        lengthScale:length/shadowExecution.fallbackLength/(width/shadowExecution.width)
+    if (!fire.call(this,game,{kind:"enemy",e:targets[0],all:targets,only:true})) return false;
+    for (const {x:ux,y:uy} of directions) {
+      const visual = Object.freeze({
+        origin:Object.freeze({x,y}), direction:Object.freeze({x:ux,y:uy}),
+        length, width, angle:Math.atan2(uy,ux),
+        duration:shadowExecution.visualDuration,
+        positionAt(progress) {
+          const distanceAlong = length*Math.max(0,Math.min(1,progress));
+          return {x:x+ux*distanceAlong,y:y+uy*distanceAlong};
+        },
+        scaleFor(artworkLength,artworkWidth) {
+          if (!(artworkLength > 0) || !(artworkWidth > 0)) throw new RangeError("Invalid slash artwork dimensions");
+          return {longitudinal:length/artworkLength,lateral:width/artworkWidth};
+        }
       });
+      if ((!shadowVisual || shadowVisual(game,visual) !== true) && engine.sharedFxAvailable?.()) {
+        engine.sharedFx(game).frameSequence({
+          manifestUrl:new URL("../../../assets/shadow/manifest.json",import.meta.url).href,
+          anchor:{x,y}, ground:true, groundAngle:visual.angle,
+          scale:width/shadowExecution.width,
+          lengthScale:length/shadowExecution.fallbackLength/(width/shadowExecution.width)
+        });
+      }
     }
     for (const e of others) {
       if (shadowExecutionEligible(e,game)) game.damageEnemy(e,damage,{...hit});
@@ -183,7 +189,7 @@ var shadowSlashSkill = {
       range: stats2.range,
       sound: stats2.sound,
       fx: (game, x, y) => {
-        if (engine.sharedFxAvailable?.()) {
+        if (game.runItems.deityLevel(id) <= 0 && engine.sharedFxAvailable?.()) {
           engine.sharedFx(game).frameSequence({
             ...SHADOW_SLASH_VISUAL_CONFIG,
             anchor: { x, y },

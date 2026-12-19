@@ -73,6 +73,15 @@ native bundles
 7. 加入 focused regression test：對應功能、註冊、ID、限制及未改動的鄰近資料。只在需證明既有行為完全等價時使用跨 checkout parity；功能 intentional delta 不應假裝 parity 完全相同。
 8. 確認 diff 僅含批准的目標，實機驗證後由維護者 merge、部署。
 
+### Ninja 職業進階
+
+忍者在 Job Lv 50 通過普隆德拉城堡後轉為中忍；中忍達 Job Lv 50、
+擊敗巴風特並完成古城救援後轉為上忍。沿用原生二轉／進階二轉經驗與等級規則。
+中忍和上忍暫無新增技能或天賦；二轉點數保留供未來使用。
+已覺醒的忍者存檔會轉換為中忍階段：舊 Job Lv 51–100 對應中忍 1–50，
+保留原天賦、經驗與物品。舊版一轉樹超過 50 點的配點會保留並占用二轉點數，
+但退還後不能再超過原生一轉樹的 50 點上限。有進行中遠征時延後遷移。
+
 ### Ninja 投擲天賦存檔相容性
 
 保留 `ninja.0.dagger_throwing`、`ninja.0.shuriken_dmg`、`ninja.0.wrist`、
@@ -89,6 +98,22 @@ Learn Shuriken 和 Learn Kunai 使用原生開場技能機制，各佔一般技�
 單一武器路線可連同其對應開場技能達到 30 點；若兩個開場技能都不選，
 至少需要投入另一武器路線 1 點才能達到終極天賦門檻。
 Huuma 與陷阱專精保留給未來進階職業，不屬於本分支。
+
+### Ninja 專用武器
+
+`equipment/specialist-weapons.js` 定義 Ninja 武器、固有屬性及怪物掉落；
+每個武器的 T1 和 T2 掉落使用同一個物品 ID。純 MATK 短劍使用通用
+weapon-stat profile，沿用法杖的階級、品質與精煉數值，不改變短劍外觀或裝備規則。
+裝備數值由原生計算決定，`base` 內的參考 ATK/MATK 及等級資料不是新的裝備門檻。
+
+新增的 iRO 參考 ID 為 13012、13014、13076、13078、13300、13304。
+沒有參考 `elv` 的 13078 採用既有短劍 13007 的 35；13300、13304 採用既有
+風魔手裏劍 13301 的 42。卡槽參考資料與物品註冊資料分開保存；既有物品不改原資料。
+`drainliar` 的 13076 掉落也會出現在 T3 金字塔，因為該怪物共用掉落表。
+
+六個新增圖示取自 [iRO Wiki Dagger](https://irowiki.org/wiki/Dagger) 與
+[Huuma Shuriken](https://irowiki.org/wiki/Huuma_Shuriken)；
+使用者已確認具備使用及再散布權，素材包本身不提供額外授權。
 
 ## 5. 實例：恢復劍士普攻扇形斬擊
 
