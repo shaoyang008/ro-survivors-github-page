@@ -23,6 +23,151 @@ var soulSpecializationTalents = Object.freeze({
   ninjutsu: "ninja.1.ninjutsu_secret_art"
 });
 var SOUL_INT_BONUS_EXT = "ninja_focused_mind";
+const mikiriByGame = new WeakMap();
+const basicAttackEvents = new WeakMap();
+const wrappedBasicAttacks = new WeakSet();
+const mikiriVisuals = ["activate_back", "activate_front"].map(name => ({
+  name,
+  manifestUrl: new URL(`../../../assets/str/str_ninja_mikiri/${name}/manifest.json`, import.meta.url).href
+}));
+
+function preloadMikiriVisuals(runtime) {
+  return Promise.all(mikiriVisuals.map(visual => runtime.preloadFrameSequence(visual)));
+}
+
+function playMikiriVisual(game, engine, constructors) {
+  if (!engine.sharedFxAvailable?.()) return;
+  const runtime = engine.sharedFx(game);
+  const startedAt = game.time;
+  void preloadMikiriVisuals(runtime).then(() => {
+    if (game.state === "over" || game.player.dead || game.time - startedAt >= 1) return;
+    for (const [index, visual] of mikiriVisuals.entries()) {
+      const effect = runtime.frameSequence({
+        manifestUrl: visual.manifestUrl,
+        scale: 1.5,
+        onError: error => console.warn(`[mikiri-${visual.name}]`, error)
+      });
+      if (!effect) continue;
+      try {
+        const view = effect.view;
+        // Keep native FX positioning on a placeholder while the animation follows the player.
+        const placeholder = new constructors.Container();
+        const destroy = effect.destroy;
+        effect.view = placeholder;
+        effect.destroy = function() {
+          destroy.call(this);
+          placeholder.destroy({ children: true });
+        };
+        const spriteIndex = game.player.view.getChildIndex(game.player.sprite);
+        game.player.view.addChildAt(view, spriteIndex + index);
+      } catch (error) {
+        effect.destroy();
+        throw error;
+      }
+    }
+  }).catch(error => console.warn("[mikiri-visual]", error));
+}
+
+function mikiriActive(game) {
+  const active = game.classDef?.id === "ninja" &&
+    game.buffs.get("strInt")?.skill === "ninja_soul" &&
+    game.buffValue("strInt") > 0 && game.stats.ext?.ninja_blade_mikiri > 0;
+  if (!active) {
+    const state = mikiriByGame.get(game);
+    if (state) {
+      state.empowered = false;
+      state.protectionUntil = 0;
+    }
+  }
+  return active;
+}
+
+function wrapMikiriBasicAttack(game) {
+  if (game.classDef?.id !== "ninja") return;
+  const weapon = game.weapons?.find(w => w.id === game.basicAttack);
+  if (!weapon || wrappedBasicAttacks.has(weapon) ||
+      typeof weapon.fire !== "function" || typeof weapon.shoots !== "function" ||
+      typeof weapon.cfg?.range !== "function") return;
+  const fire = weapon.fire;
+  weapon.fire = function(run, ...args) {
+    if (this.id !== run.basicAttack || this.shoots(run)) return fire.call(this, run, ...args);
+    const previous = basicAttackEvents.get(run);
+    basicAttackEvents.set(run, { rolled: false });
+    try {
+      return fire.call(this, run, ...args);
+    } finally {
+      if (previous) basicAttackEvents.set(run, previous);
+      else basicAttackEvents.delete(run);
+    }
+  };
+  wrappedBasicAttacks.add(weapon);
+}
+
+export function installMikiriEmpowerment(weapon) {
+  const fire = weapon.fire;
+  const mod = weapon.mod;
+  let empowered = false;
+  weapon.mod = function(game) {
+    const result = mod.call(this, game);
+    return empowered ? { ...result, dmg: (1 + result.dmg) * 1.5 - 1 } : result;
+  };
+  weapon.fire = function(game, ...args) {
+    const state = mikiriByGame.get(game);
+    const useEmpowerment = mikiriActive(game) && !!state?.empowered;
+    const previous = empowered;
+    empowered = useEmpowerment;
+    try {
+      const success = fire.call(this, game, ...args);
+      if (success && useEmpowerment) state.empowered = false;
+      return success;
+    } finally {
+      empowered = previous;
+    }
+  };
+}
+
+export function installNinjaBladeRuntimeHooks(hooks, skillTags, engine, constructors) {
+  hooks.start.push(game => {
+    wrapMikiriBasicAttack(game);
+    if (game.classDef?.id === "ninja" && engine.sharedFxAvailable?.()) {
+      void preloadMikiriVisuals(engine.sharedFx(game)).catch(error => console.warn("[mikiri-preload]", error));
+    }
+  });
+  hooks.tick.push(game => {
+    wrapMikiriBasicAttack(game);
+    mikiriActive(game);
+  });
+  hooks.hit.push((game, _enemy, damage, hit) => {
+    const event = basicAttackEvents.get(game);
+    if (!event || event.rolled || hit.src !== game.basicAttack || damage <= 0 ||
+        (hit.part && hit.part !== "Cono") || !mikiriActive(game)) return;
+    event.rolled = true;
+    let state = mikiriByGame.get(game);
+    if (state && game.time < state.nextProc) return;
+    if (Math.random() >= 0.3) return;
+    if (!state) {
+      state = {};
+      mikiriByGame.set(game, state);
+    }
+    state.nextProc = game.time + 3;
+    state.protectionUntil = game.time + 1;
+    state.empowered = true;
+    playMikiriVisual(game, engine, constructors);
+  });
+  hooks.hurt.push((game, damage) => {
+    const state = mikiriByGame.get(game);
+    if (damage <= 0 || !state || !mikiriActive(game) || game.time >= state.protectionUntil) return damage;
+    return Math.max(1, Math.round(damage * 0.6));
+  });
+  hooks.damageMult.push((game, _enemy, hit) => {
+    const bonus = game.stats.ext?.ninja_blade_damage ?? 0;
+    if (!bonus || game.classDef?.id !== "ninja") return 1;
+    const weapon = game.weapons?.find(w => w.id === hit.src);
+    const melee = weapon ? weapon.has("melee") && !(weapon.id === game.basicAttack && weapon.shoots?.(game)) :
+      skillTags[hit.src]?.includes("melee");
+    return melee ? 1 + bonus : 1;
+  });
+}
 var specializationEffects = /* @__PURE__ */ new Map();
 function registerSoulSpecializationEffect(talentId, effect) {
   if (typeof talentId !== "string" || typeof effect !== "function") {
@@ -103,7 +248,9 @@ var soulSkill = {
         ));
       }
       const bonus = soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (level - 1);
-      const duration = (stats2.duration + soulBalance.durationBonusStep * (level - 1)) * self2.dur(game);
+      const duration = (stats2.duration + soulBalance.durationBonusStep * (level - 1)) * self2.dur(game) +
+        (game.stats.ext?.ninja_soul_duration ?? 0);
+      mikiriActive(game);
       game.addBuff("strInt", bonus, duration, self2.id);
       const deityRank = game.runItems.deityLevel(id);
       if (deityRank > 0) {

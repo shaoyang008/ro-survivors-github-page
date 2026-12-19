@@ -259,7 +259,7 @@ function consumeNinjaCrimsonPetalScatterBurn(enemy) {
 }
 function spreadNinjaCrimsonPetalScatter(game, enemy, burn) {
   if (!burn) return;
-  for (const target of game.enemiesInRadius(enemy.x, enemy.y, burn.radius)) {
+  for (const target of game.enemiesInRadius(enemy.x, enemy.y, burn.radius * game.stats.areaMult)) {
     if (target === enemy || target.dead || target.removed) continue;
     const existing = target.ninjaCrimsonPetalScatterBurn;
     target.ninjaCrimsonPetalScatterBurn = {
@@ -285,7 +285,7 @@ function spreadNinjaBurnMark(game, enemy, sourceMark) {
   for (const target of game.enemiesInRadius(
     enemy.x,
     enemy.y,
-    ninjaMarkConfig.crimsonPetalScatter.baseRadius
+    ninjaMarkConfig.crimsonPetalScatter.baseRadius * game.stats.areaMult
   )) {
     if (target === enemy || target.dead || target.removed) continue;
     const existing = target.ninjaBurnMark;

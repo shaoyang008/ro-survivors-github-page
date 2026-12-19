@@ -1,3 +1,5 @@
+import { installMikiriEmpowerment } from "./soul.js";
+
 var hazeSlasherStats = Object.freeze({
   cooldown: 7,
   damage: 75,
@@ -32,7 +34,6 @@ var hazeSlasherDeityConfig = Object.freeze({
 const hazeMistByGame = new WeakMap();
 const wrappedBasicAttackWeapons = new WeakSet();
 const activeBasicAttackEvents = new WeakMap();
-const noConeVisual = () => null;
 
 function getHazeMistState(game, create = false) {
   let state = hazeMistByGame.get(game);
@@ -92,7 +93,7 @@ function wrapBasicAttack(game) {
             ...existingCone,
             pct: zone.coneDamageRatio,
             angle: zone.coneAngle,
-            fx: existingCone.fx ?? noConeVisual
+            fx: existingCone.fx ?? zone.coneVisual
           },
           coneByReach: true
         };
@@ -116,18 +117,19 @@ export function hazeMistParameters(rank, config) {
   };
 }
 
-export function createNinjaHazeMist(game, rank, config) {
+export function createNinjaHazeMist(game, rank, config, coneVisual) {
   if (!(rank > 0)) return;
   const { radius, duration } = hazeMistParameters(rank, config);
   const state = getHazeMistState(game, true);
   const zone = {
     x: game.player.x,
     y: game.player.y,
-    radius,
+    radius: radius * game.stats.areaMult,
     expiresAt: game.time + duration,
     enemyLingerDuration: config.enemyLingerDuration,
     coneAngle: config.coneAngle,
-    coneDamageRatio: config.coneDamageRatio
+    coneDamageRatio: config.coneDamageRatio,
+    coneVisual
   };
   state.zones.push(zone);
   for (const enemy of game.enemiesInRadius(zone.x, zone.y, zone.radius)) {
@@ -271,7 +273,7 @@ var hazeSlasherSkill = {
       cast: (game) => {
         const deityRank = game.runItems.deityLevel(id);
         if (deityRank > 0) {
-          const zone = createNinjaHazeMist(game, deityRank, hazeSlasherDeityConfig);
+          const zone = createNinjaHazeMist(game, deityRank, hazeSlasherDeityConfig, engine.basicAttackConeVisual);
           if (engine.sharedFxAvailable?.()) engine.sharedFx(game).frameSequence({
             manifestUrl: new URL("../../../assets/mist/manifest.json", import.meta.url).href,
             anchor: zone, scale: zone.radius / 146, ground: true, zone
@@ -295,6 +297,7 @@ var hazeSlasherSkill = {
         return null;
       }
     });
+    installMikiriEmpowerment(weapon);
     return weapon;
   }
 };

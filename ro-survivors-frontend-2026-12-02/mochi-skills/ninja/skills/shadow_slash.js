@@ -1,3 +1,5 @@
+import { installMikiriEmpowerment } from "./soul.js";
+
 var shadowSlashStats = Object.freeze({
   cooldown: 6,
   damage: 95,
@@ -56,7 +58,8 @@ function installShadowLine(weapon, engine) {
     const mod = this.mod(game);
     const originalReach = this.cfg.range*game.stats.reachMult*(1+mod.reach)+shadowExecution.originalReachExtension;
     const length = originalReach+shadowExecution.balanceExtension;
-    const halfWidth = shadowExecution.width/2;
+    const width = shadowExecution.width * game.stats.areaMult;
+    const halfWidth = width/2;
     const others = new Set();
     for (const e of game.enemiesInRadius(x,y,Math.hypot(length,halfWidth)+1e-6)) {
       if (e === first || !shadowExecutionEligible(e,game)) continue;
@@ -68,7 +71,7 @@ function installShadowLine(weapon, engine) {
     if (!fire.call(this,game,{kind:"enemy",e:first,all:[first],only:true})) return false;
     const visual = Object.freeze({
       origin:Object.freeze({x,y}), direction:Object.freeze({x:ux,y:uy}),
-      length, width:shadowExecution.width, angle:Math.atan2(uy,ux),
+      length, width, angle:Math.atan2(uy,ux),
       duration:shadowExecution.visualDuration,
       positionAt(progress) {
         const distanceAlong = length*Math.max(0,Math.min(1,progress));
@@ -76,13 +79,15 @@ function installShadowLine(weapon, engine) {
       },
       scaleFor(artworkLength,artworkWidth) {
         if (!(artworkLength > 0) || !(artworkWidth > 0)) throw new RangeError("Invalid slash artwork dimensions");
-        return {longitudinal:length/artworkLength,lateral:shadowExecution.width/artworkWidth};
+        return {longitudinal:length/artworkLength,lateral:width/artworkWidth};
       }
     });
     if ((!shadowVisual || shadowVisual(game,visual) !== true) && engine.sharedFxAvailable?.()) {
       engine.sharedFx(game).frameSequence({
         manifestUrl:new URL("../../../assets/shadow/manifest.json",import.meta.url).href,
-        anchor:{x,y}, ground:true, groundAngle:visual.angle, lengthScale:length/shadowExecution.fallbackLength
+        anchor:{x,y}, ground:true, groundAngle:visual.angle,
+        scale:width/shadowExecution.width,
+        lengthScale:length/shadowExecution.fallbackLength/(width/shadowExecution.width)
       });
     }
     for (const e of others) {
@@ -105,19 +110,21 @@ export function installShadowSlashVisual(engine) {
   setShadowExecutionVisual((game, visual) => {
     if (!engine.sharedFxAvailable?.()) return false;
     const direction = nearestDirection(visual.angle);
+    const widthScale = visual.width / shadowExecution.width;
     engine.sharedFx(game).frameSequence({
       manifestUrl: new URL("../../../assets/str/str_shadow_execution/ground_cut/manifest.json", import.meta.url).href,
       anchor: {x: visual.origin.x, y: visual.origin.y},
       ground: true,
       groundAngle: visual.angle,
-      lengthScale: visual.length / 284,
+      scale: widthScale,
+      lengthScale: visual.length / 284 / widthScale,
       onError: (error) => console.warn("[shadow-execution-ground]", error)
     });
     const effect = engine.sharedFx(game).frameSequence({
       manifestUrl: new URL(`../../../assets/str/str_shadow_execution/d${direction}/manifest.json`, import.meta.url).href,
       anchor: {x: visual.origin.x, y: visual.origin.y},
       ground: true,
-      scale: 2,
+      scale: 2 * widthScale,
       onError: (error) => console.warn("[shadow-execution-visual]", error)
     });
     if (!effect) return false;
@@ -195,6 +202,7 @@ var shadowSlashSkill = {
         .slice(0, count);
     };
     installShadowLine(weapon, engine);
+    installMikiriEmpowerment(weapon);
     return weapon;
   }
 };

@@ -132,7 +132,7 @@ export function raiseWard(game,weapon,stats,damage) {
     endWard(game,getTatamiWardState(game).terminationReason);
   }
   previous = wards.get(game);
-  const initial = Math.floor(game.stats.maxHp*stats.barrierAbsorptionPercent);
+  const initial = Math.floor(game.stats.maxHp*(stats.barrierAbsorptionPercent + (game.stats.ext?.ninja_tatami_capacity ?? 0)));
   const ward = {
     weapon, damage, until:game.time+stats.barrierSeconds,
     initial, left:initial, lastAbsorptionAt:null, reason:null,
@@ -154,13 +154,14 @@ function retaliate(game,engine,ward,rank,broken) {
   const damage = ward.damage * tatamiPercent(rank)/100 * (broken ? 2 : 1);
   const weapon = ward.weapon;
   const power = weapon.power(game);
+  const radius = tatamiRadius * game.stats.areaMult;
   game.schedule(0,() => {
     if (game.player.dead || game.state === "over") return;
     if (engine.sharedFxAvailable?.()) engine.sharedFx(game).frameSequence({
       manifestUrl:new URL("../../../assets/wave/manifest.json",import.meta.url).href,
-      anchor:{x,y},ground:true,scale:tatamiRadius/136
+      anchor:{x,y},ground:true,scale:radius/136
     });
-    for (const e of game.enemiesInRadius(x,y,tatamiRadius)) {
+    for (const e of game.enemiesInRadius(x,y,radius)) {
       if (!e.dead && !e.removed && !(e.hiddenUntil > game.time)) {
         game.damageEnemy(e,damage,{src:weapon.id,part:"Reversal Wave",power,fromX:x,fromY:y});
       }
@@ -214,11 +215,12 @@ export function installTatamiWardVisual(engine) {
     if (!engine.sharedFxAvailable?.()) return null;
     const runtime = engine.sharedFx(game);
     const loopNames = ["loop_back", "loop_front"];
+    const zone = {expiresAt: state.expiresAt};
     const loops = loopNames.map((name) => runtime.frameSequence({
       manifestUrl: new URL(`../../../assets/str/str_tatami_ward/${name}/manifest.json`, import.meta.url).href,
       anchor: {x: state.position.x, y: state.position.y},
       ground: true,
-      zone: {expiresAt: state.expiresAt},
+      zone,
       onError: (error) => console.warn(`[tatami-ward-${name}]`, error)
     })).filter(Boolean);
     if (!loops.length) return null;
@@ -262,6 +264,7 @@ export function installTatamiWardVisual(engine) {
       update(nextState) {
         if (disposed) return;
         currentState = nextState;
+        zone.expiresAt = nextState.expiresAt;
         for (const loop of loops) {
           loop.anchor.x = nextState.position.x;
           loop.anchor.y = nextState.position.y;
