@@ -19,6 +19,7 @@ export const TOWN_PLAZA_LAYOUT = Object.freeze({
   event: { x: 9, y: -23, dir: 0 },
   festival: { x: 7, y: -18, dir: 1 },
   mochi_special_refine: { x: 12, y: -17, dir: 1 },
+  mochi_mystery_merchant: { x: -9, y: -20, dir: 7 },
   chronicle: { x: -4, y: -15, dir: 7 },
   captain: { x: 4, y: -15, dir: 0 },
   petkeeper: { x: -9, y: -14, dir: 7 },

@@ -6,6 +6,10 @@ import {
   registerMochiNinjaTalents as registerNinjaTalents
 } from "../ninja/runtime.js";
 import { createNinjaSkillContext, createNinjaTalentContext } from "./adapter.js";
+export {
+  registerMochiSpecialistWeapons,
+  applyMochiSpecialistSolidAttributes
+} from "../equipment/specialist-weapons.js";
 
 export { skillOverrides };
 export { createEngineBindings } from "./bindings.js";
