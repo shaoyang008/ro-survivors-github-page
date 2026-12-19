@@ -31,7 +31,7 @@ test("lazy initialization and fail-fast missing binding", () => {
   const f=nativeFixture();
   const native=createEngineBindings(f.raw);
   assert.equal(f.reads(),0);
-  assert.equal(Object.keys(native).length,141);
+  assert.equal(Object.keys(native).length,143);
   // These are constructed at the top of the original engine, before native
   // registry declarations. Neither constructor should dereference a binding.
   bridge.skillOverrides.createTalentRules(native);
@@ -46,8 +46,9 @@ test("Ninja registry contexts are identical to the original native call sites",(
  const f=nativeFixture(); const native=createEngineBindings(f.raw);f.ready();
  const old=legacySkillContext(f.values), current=createNinjaSkillContext(native);
  const {language:oldLanguage,deity:{pierce:oldPierce,...oldDeity},engine:{playSound:oldPlay,ringBurstEffect:oldRing,...oldEngine},...oldRest}=old;
- const {language,deity:{pierce,...deity},engine:{playSound,ringBurstEffect,...engine},...rest}=current;
+ const {language,deity:{pierce,...deity},engine:{playSound,ringBurstEffect,spawnProjectile,combatRandom,...engine},...rest}=current;
  assert.deepEqual(rest,oldRest);assert.deepEqual(deity,oldDeity);assert.deepEqual(engine,oldEngine);
+ assert.equal(spawnProjectile,f.values.mochiSpawnProjectile);assert.equal(combatRandom,f.values.mochiCombatRandom);
  assert.equal(language(),oldLanguage());f.values.sa.lang="zh-TW";assert.equal(language(),"zh-TW");
  assert.equal(pierce(),oldPierce());assert.deepEqual(playSound("test",.5),oldPlay("test",.5));
  assert.deepEqual(ringBurstEffect(1,2,3,4,5),oldRing(1,2,3,4,5));

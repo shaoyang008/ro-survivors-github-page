@@ -1,3 +1,4 @@
+import {initializeMochiProjectile,spawnMochiProjectile} from "../mochi-skills/engine/projectile.js";
 import {registerMochiNinjaSkills,registerMochiNinjaTalents,ninjaSkillPool,ninjaMarkVisualTint,createEngineBindings,skillOverrides as __mochiSkillOverrides} from "../mochi-skills/engine/bridge.js";
 import { allowMageDamageCard as __mochiMageDamageCard, overrideMageTargetCard as __mochiMageTargetCard } from "../mochi-skills/mage-balance.js";
 const __mochiSkillRuntime=createEngineBindings({
@@ -25,6 +26,8 @@ const __mochiSkillRuntime=createEngineBindings({
   get GK(){return GK},
   get Ga(){return Ga},
   get Gt(){return Gt},
+  get mochiSpawnProjectile(){return mochiSpawnProjectile},
+  get mochiCombatRandom(){return mochiCombatRandom},
   get H9(){return H9},
   get He(){return He},
   get Hi(){return Hi},
@@ -5966,8 +5969,16 @@ mirrorBuilders$({makeClone:p=>new cJ(p.def,p.sprite.sheets),view:()=>new fe,puff
 
 /* MOCHI_GUNSLINGER_DUAL_V25 */
 // Native FP constructor stays unchanged. Only rifle shots get a local visual trail.
+function mochiSpawnProjectile(game,options){return spawnMochiProjectile(game,options,FP,Ur)}
+function mochiCombatRandom(game){
+    if(!game||game.mochiVisualOnly||!game.runCtx)throw new Error("Combat RNG requires an authoritative game context");
+    const previous=fJ();
+    gJ(game.runCtx);
+    try{return Ha()}finally{gJ(previous)}
+}
 function mochiProjectileV24(game,skill,...args){
     const p=new FP(...args);
+    if(skill.cfg&&(skill.cfg.mochiProjectileCreate||skill.cfg.mochiProjectileHit))initializeMochiProjectile(game,skill,p);
     if(skill.mochiGunKey!=="rifle")return p;
     try{
         const x=p.x,y=p.y+35,anchor={x,y},g=new Qe();

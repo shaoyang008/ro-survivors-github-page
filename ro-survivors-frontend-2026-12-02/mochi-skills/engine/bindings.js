@@ -26,6 +26,8 @@ export const NATIVE_BINDING_SYMBOLS = Object.freeze({
   "vendingDoubleTalent": "GK",
   "areaStat": "Ga",
   "ProjectileSkill": "Gt",
+  "spawnProjectile": "mochiSpawnProjectile",
+  "combatRandom": "mochiCombatRandom",
   "hidingFan": "H9",
   "flatMaxHpStat": "He",
   "extendedStatTalent": "Hi",

@@ -1,0 +1,202 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { initializeMochiProjectile, mochiProjectileImpact, spawnMochiProjectile } from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/projectile.js";
+
+const root = new URL("../ro-survivors-frontend-2026-12-02/", import.meta.url);
+const engine = readFileSync(new URL("build/soul_linker-JI7_ZzFw.js", root), "utf8");
+const main = readFileSync(new URL("build/main-B5fPZH1M.js", root), "utf8");
+function section(source, start, end) {
+  const first = source.indexOf(start), last = source.indexOf(end, first + start.length);
+  assert.ok(first >= 0 && last > first, `Missing native section: ${start}`);
+  return source.slice(first, last);
+}
+const projectileClass = section(engine, "class FP{", "class hJ{");
+const projectileMethods = section(main, "addProjectile(e){", "dragCarried(e){");
+const damageMethod = section(main, "damageEnemy(e,t,s){", "stealMorale(e,t){");
+const clearMethod = section(main, "clearCombatFx(){", "set outdoors(e){");
+const elementFunctions = section(main, "function wS(a,e){", "function n8(a){");
+const combatRandom = section(engine, "function mochiCombatRandom(game){", "function mochiProjectileV24(");
+const projectileFactory = section(engine, "function mochiProjectileV24(", "/* MOCHI_GUNSLINGER_DUAL_V23 */");
+const randomState = section(engine, "let kd=2654435769", "const gV=");
+const randomContexts = section(engine, "function ZV(){", "const Ap=");
+
+const native = new Function("mochiProjectileImpact", `
+  const _ = (object, key, value) => { object[key] = value };
+  const ye = Math.hypot, Ne = Math.atan2, G8 = 1, mr = 30;
+  const bA = { neutral: { water: 1 }, fire: { water: 2 } };
+  const jr = { target: { element: "water" } };
+  const ns = { damageMult: [(game, enemy, hit) => 1.5], hit: [] };
+  const ge = () => .5, inFuryBurst = () => false, limitFuryDamage = (game, enemy, damage) => damage;
+  const subtractEnemyHp = (game, enemy, damage) => { enemy.hp -= damage };
+  const gM = 1, yM = 2, H = { play() {} }, Be = { fxQuality: "low" };
+  ${elementFunctions}
+  ${projectileClass}
+  ${randomState}
+  ${randomContexts}
+  ${combatRandom}
+  class Game {
+    ${damageMethod}
+    ${projectileMethods}
+    ${clearMethod}
+  }
+  return { FP, Game, lJ, RP, fV, ZV, fJ, mochiCombatRandom };
+`)(mochiProjectileImpact);
+const nativeFactory = new Function("FP", "initializeMochiProjectile", `
+  ${projectileFactory}
+  return mochiProjectileV24;
+`)(native.FP, initializeMochiProjectile);
+
+function sprite() {
+  return {
+    scale: { x: 1 }, position: { set() {} },
+    destroy() { this.destroyed = true; }
+  };
+}
+function fixture() {
+  const game = new native.Game();
+  Object.assign(game, {
+    time: 1, projectiles: [], fxLayer: { addChild() {} },
+    stats: { ext: {}, critChance: 0, lifesteal: 0, dotDmg: 0, stunChance: 0, petrifyChance: 0 },
+    difficulty: { easy: 1 }, basicAttack: "basic", stillTime: 0,
+    heightAt: () => 0, damageMultiplier: () => 2, petrifiedMult: () => 1,
+    hitElementMult: () => 1, buffValue: () => 0, logDamage() {}, addNumber() {},
+    applyStatus() {}, mageDeityHit() {}, fxRoom: () => false
+  });
+  return game;
+}
+function enemy() {
+  return { def: { id: "target", radius: 1 }, hp: 10000, x: 10, y: 30, state: "idle" };
+}
+
+test("unconfigured native projectiles retain shared hit options without consuming RNG", () => {
+  const game = fixture(), sharedHit = { src: "example" };
+  native.lJ(7);
+  const before = native.RP();
+  const projectile = nativeFactory(game, { cfg: {} }, sprite(), 0, 0, 1, 0, 10, { hitOpts: sharedHit });
+  assert.equal(projectile.hitOpts, sharedHit);
+  assert.equal(projectile.mochiMetadata, undefined);
+  assert.deepEqual(native.RP(), before);
+});
+
+test("native projectile creation isolates metadata and direct-hit context resolves damage once", () => {
+  const game = fixture(), target = enemy(), seen = [], oldHits = [];
+  game.enemiesOnSegment = () => [target];
+  const sharedHit = { src: "example", bleed: .3, afterHit: (run, enemy, damage) => oldHits.push(damage) };
+  const skill = { cfg: {
+    mochiProjectileCreate(run, context) {
+      context.metadata.element = "fire";
+      context.hit.elementOverride = context.metadata.element;
+      context.projectile.view.tint = 0x778899;
+    },
+    mochiProjectileHit(run, context) { seen.push(context); }
+  } };
+  const first = nativeFactory(game, skill, sprite(), 0, 0, 100, 0, 100, { radius: 1, hitOpts: sharedHit });
+  const second = nativeFactory(game, skill, sprite(), 0, 0, 100, 0, 100, { radius: 1, hitOpts: sharedHit });
+  assert.notEqual(first.mochiMetadata, second.mochiMetadata);
+  assert.notEqual(first.hitOpts, second.hitOpts);
+  assert.equal(sharedHit.elementOverride, undefined);
+  assert.equal(first.view.tint, 0x778899);
+  game.addProjectile(first);
+  game.updateProjectiles(.1, 100);
+  assert.equal(target.hp, 9400); // 100 coefficient × 2 base × 2 fire × 1.5 modifier
+  assert.deepEqual(oldHits, [600]);
+  assert.equal(target.bleedDps, 60);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].projectile, first);
+  assert.equal(seen[0].enemy, target);
+  assert.equal(seen[0].source, "example");
+  assert.ok(Math.abs(seen[0].impact.x - 8.4) < 1e-10);
+  assert.equal(seen[0].impact.y, 30);
+  assert.deepEqual(seen[0].direction, { x: 1, y: 0 });
+  assert.equal(seen[0].damageCoefficient, 100);
+  assert.equal(seen[0].resolvedDamage, 600);
+  first.hitOpts.afterHit(game, target, 40, { src: "example" });
+  assert.equal(seen.length, 1); // Secondary damage must not inherit the direct-hit callback.
+});
+
+test("child projectiles are deferred, isolated, non-recursive and respect the native element fallback", () => {
+  const game = fixture(), target = enemy(), created = [];
+  game.enemiesOnSegment = () => [target];
+  const makeSprite = (...args) => { created.push(args); return sprite(); };
+  const skill = { cfg: {
+    mochiProjectileHit(run, context) {
+      spawnMochiProjectile(run, {
+        position: context.impact, direction: { x: 1, y: 1 }, speed: 10,
+        damageCoefficient: context.damageCoefficient * .25, sprite: "example",
+        source: context.source, pierce: 0, lifetime: 1, radius: 5,
+        tint: 0x344455, alpha: .5, hit: { bleed: .3 }, excludeEnemy: target
+      }, native.FP, makeSprite);
+      assert.equal(created.length, 0);
+    }
+  } };
+  const original = new native.FP(sprite(), 0, 0, 10, 0, 100, { hitOpts: { src: "example" } });
+  initializeMochiProjectile(game, skill, original);
+  game.addProjectile(original);
+  game.updateProjectiles(.1, 100);
+  assert.equal(target.hp, 9700); // No element override: native skill-ID lookup.
+  assert.equal(game.projectiles.length, 1);
+  const child = game.projectiles[0];
+  assert.equal(child.damage, 25);
+  assert.equal(child.pierce, 0);
+  assert.equal(child.view.alpha, .5);
+  assert.equal(child.hit.has(target), true);
+  assert.equal(child.hitOpts.afterHit, undefined);
+  assert.deepEqual(created, [["example", 1, false, 0x344455]]);
+  const secondTarget = enemy();
+  game.enemiesOnSegment = () => [secondTarget];
+  game.updateProjectiles(.1, 100);
+  assert.equal(secondTarget.hp, 9925); // 25 coefficient × 2 base × 1.5 modifier
+  assert.equal(secondTarget.bleedDps, 7.5);
+  assert.equal(created.length, 1);
+  assert.throws(() => spawnMochiProjectile(game, {
+    position: { x: 0, y: 0 }, direction: { x: 1, y: 0 }, speed: 1,
+    damageCoefficient: 1, sprite: "x", source: "x", pierce: 0,
+    lifetime: 1, radius: 1, hit: { afterHit() {} }
+  }, native.FP, makeSprite), /cannot contain callbacks/);
+});
+
+test("element validation, ghost authority and native deterministic RNG", () => {
+  const game = fixture(), target = enemy();
+  assert.throws(() => game.damageEnemy(target, 1, { src: "example", elementOverride: "invalid" }), /Invalid projectile element/);
+  let called = false;
+  const ghost = { mochiVisualOnly: true };
+  initializeMochiProjectile(ghost, { cfg: { mochiProjectileCreate() { called = true; } } }, { hitOpts: {} });
+  assert.equal(called, false);
+  assert.throws(() => spawnMochiProjectile(ghost, {}, native.FP, sprite), /ghost playback/);
+  native.lJ(42);
+  const state = native.RP();
+  game.runCtx = native.ZV();
+  const previous = native.fJ(), first = native.mochiCombatRandom(game);
+  assert.equal(native.fJ(), previous);
+  assert.deepEqual(native.RP(), state);
+  game.runCtx.rng = state.slice();
+  assert.throws(() => native.mochiCombatRandom(ghost), /authoritative/);
+  assert.deepEqual(native.RP(), state);
+  assert.equal(native.mochiCombatRandom(game), first);
+});
+
+test("scene cleanup cancels queued children before their sprites are created", () => {
+  const game = fixture();
+  let created = 0;
+  const metadata = { nested: { value: 1 } };
+  const options = {
+    position: { x: 0, y: 0 }, direction: { x: 1, y: 0 }, speed: 1,
+    damageCoefficient: 1, sprite: "x", source: "x", pierce: 0,
+    lifetime: 1, radius: 1, metadata
+  };
+  spawnMochiProjectile(game, options, native.FP, () => { created++; return sprite(); });
+  metadata.nested.value = 2;
+  const queued = game.mochiPendingProjectiles[0]();
+  assert.equal(queued.mochiMetadata.nested.value, 1);
+  assert.equal(created, 1);
+  Object.assign(game, {
+    holyTrails: [], weapons: [], buffAuras: new Map(), pickups: [],
+    sweepPickups() {}
+  });
+  game.clearCombatFx();
+  game.enemiesOnSegment = () => [];
+  game.updateProjectiles(.1, 100);
+  assert.equal(created, 1);
+  assert.equal(game.projectiles.length, 0);
+});

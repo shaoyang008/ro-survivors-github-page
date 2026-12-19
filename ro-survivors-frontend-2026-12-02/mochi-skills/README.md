@@ -117,3 +117,51 @@ git status --short
 以 native bundle 新版為基準重新 audit bindings 與注入接點，核對 lazy initialization、參數/回傳與 native registry 行為；職業客製定義盡量原封不動搬移。核對 upstream 新增的職業天賦是否被整棵 Mochi tree/pool override 遮蔽。不要整包覆蓋 native bundle 或假設舊 obfuscated symbol 永遠不變。
 
 Phase 1–4 已建立此邊界，但仍有既有 private-server、balance、UI、save/runtime patches；不是 upstream byte-for-byte 等同，也不是完整 source build system。Phase 5 完整驗證先前因 VM 空間不足而跳過，不能以 focused test 取代實機及整合驗證。
+
+## 7. 投射物介面
+
+`engine.ProjectileSkill` 的設定可選擇提供 `mochiProjectileCreate(game, context)` 和
+`mochiProjectileHit(game, context)`。建立回呼對每個原生投射物執行一次：
+
+```js
+mochiProjectileCreate(game, { projectile, metadata, hit }) {
+  metadata.element = engine.combatRandom(game) < 0.5 ? "fire" : "water";
+  hit.elementOverride = metadata.element;
+  projectile.view.tint = metadata.element === "fire" ? 0xff7777 : 0x7777ff;
+}
+```
+
+`metadata` 與 `hit` 是每顆投射物獨立的頂層物件；不要修改共用技能設定。
+`hit.elementOverride` 可使用 native 元素 ID；未指定時沿用原本依技能 ID 的判定。
+它只改變屬性相剋，不改變技能分類或自動附加狀態。無效元素會在傷害結算時報錯。
+
+命中回呼只針對成功造成正數傷害的直接投射物命中執行，收到 `projectile`、
+`metadata`、`enemy`、`source`、`impact: {x,y}`、單位向量 `direction: {x,y}`、
+`damageCoefficient`（當次原生結算前的係數）和 `resolvedDamage`。`impact` 是本次
+移動線段與原生碰撞圓的首次接觸位置；起點已重疊時為線段起點。原生命中、流血與
+傷害計算不變。
+
+```js
+mochiProjectileHit(game, context) {
+  engine.spawnProjectile(game, {
+    position: context.impact, direction: context.direction, speed: 500,
+    damageCoefficient: context.damageCoefficient * 0.25,
+    sprite: "tex_shuriken", source: context.source,
+    pierce: 0, lifetime: 1, radius: 10,
+    tint: 0x405070, alpha: 0.5,
+    hit: { bleed: 0.3 }, excludeEnemy: context.enemy
+  });
+}
+```
+
+Factory 的 `position` 使用世界座標；`direction` 會正規化，`speed` 為每秒速度。
+`tint`、`alpha`、`scale`、`spin`、`orient`、`hit`、`metadata` 和 `excludeEnemy`
+為選填。`metadata` 使用 `structuredClone` 複製，必須可複製；`hit` 則是淺複製，
+應明確選取要繼承的效果。不得傳入 `afterHit` 或內部命中欄位：子投射物不繼承
+建立／命中回呼。Factory 不回傳即時投射物；建立工作在本次投射物更新結束後執行，
+場景清理時未執行的工作會取消。
+
+回呼只在本機權威的 `ProjectileSkill` 投射物執行；遠端視覺 ghost 不執行回呼、
+不可呼叫 factory 或戰鬥 RNG，也不會自動顯示命中後產生的子投射物。若需同步額外
+視覺，必須另行設計多人事件。`engine.combatRandom(game)` 使用原生戰鬥 RNG；只在
+確實需要時呼叫，因為它會改變後續 RNG 序列。舊技能若不啟用回呼，不額外消耗 RNG。
