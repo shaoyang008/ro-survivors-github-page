@@ -11,6 +11,10 @@ const LEGACY_MERCHANT_COMMERCE_TALENTS = /* @__PURE__ */ new Set(["strength", "m
 const LEGACY_SWORDSMAN_SWORD_TALENTS = /* @__PURE__ */ new Set(["brutality", "charge", "double_slash", "frenzy", "auto_berserk", "bloodthirst", "relentless", "cleave"]);
 const LEGACY_SWORDSMAN_DEFENSE_TALENTS = /* @__PURE__ */ new Set(["hard_skin", "stance", "endure_cd", "recovery", "provoke_area", "endure_heal", "moving_recovery", "guard_up", "taunt", "presence", "immovable", "wall", "last_breath"]);
 const LEGACY_TALENT_BRANCH_MOVES = [
+  { from: "mage.2.", to: "mage.0.", keys: new Set(["lightning_dmg","lightning_bolts","storm_dmg","storm_area","storm_cd","lord_of_storms","wind_infusion","arcane_power"]) },
+  { from: "mage.0.", to: "mage.1.", keys: new Set(["warmth","heat_wave"]) },
+  { from: "mage.2.", to: "mage.1.", keys: new Set(["quick_cast"]) },
+  { from: "mage.1.", to: "mage.2.", keys: new Set(["frost_dmg","energy_coat"]) },
   { from: "archer.2.", to: "archer.1.", keys: LEGACY_ARCHER_SIEGE_TALENTS },
   { from: "archer.2.", to: "archer.0.", keys: /* @__PURE__ */ new Set(["improve_concentration"]) },
   { from: "archer.1.", to: "archer.0.", keys: LEGACY_ARCHER_PRECISION_TALENTS },
