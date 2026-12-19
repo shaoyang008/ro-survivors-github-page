@@ -1,7 +1,10 @@
+import { createPhantomKunaiTrailEffect } from "./projectile-fx.js";
+
 // src/effects/asset-cache.js
 var imageLoads = /* @__PURE__ */ new Map();
 var manifestLoads = /* @__PURE__ */ new Map();
 var frameManifestLoads = /* @__PURE__ */ new Map();
+var gridAtlasLoads = /* @__PURE__ */ new Map();
 var tintedImages = /* @__PURE__ */ new Map();
 function normalizeTint(tint) {
   if (typeof tint === "number") return `#${(tint & 16777215).toString(16).padStart(6, "0")}`;
@@ -24,6 +27,25 @@ function loadImage(url) {
   imageLoads.set(resolvedUrl, pending);
   pending.catch(() => {
     if (imageLoads.get(resolvedUrl) === pending) imageLoads.delete(resolvedUrl);
+  });
+  return pending;
+}
+function loadGridAtlas(url, width, height, columns, rows) {
+  const resolvedUrl = resolveEffectAssetUrl(url);
+  const key = `${resolvedUrl}|${width}|${height}|${columns}|${rows}`;
+  if (gridAtlasLoads.has(key)) return gridAtlasLoads.get(key);
+  const pending = loadImage(resolvedUrl).then((image) => {
+    if (image.width !== width * columns || image.height !== height * rows) {
+      throw new Error(`Unexpected atlas dimensions: ${resolvedUrl}`);
+    }
+    return Array.from({ length: columns * rows }, (_, index) => Object.freeze({
+      atlas: true, image, x: index % columns * width,
+      y: Math.floor(index / columns) * height, width, height
+    }));
+  });
+  gridAtlasLoads.set(key, pending);
+  pending.catch(() => {
+    if (gridAtlasLoads.get(key) === pending) gridAtlasLoads.delete(key);
   });
   return pending;
 }
@@ -613,8 +635,91 @@ function createFxRenderer({ Container, Sprite }) {
     }
   };
 }
+function createGridAtlasEffect(game, options, renderer) {
+  const view = renderer.createContainer();
+  const anchor = { ...options.anchor };
+  const plane = renderer.createContainer();
+  view.addChild(plane);
+  const sprites = options.layers.map(() => {
+    const sprite = renderer.createSprite();
+    plane.addChild(sprite);
+    return sprite;
+  });
+  const ghosts = [];
+  if (options.projectile && options.afterimages) {
+    for (let index = 0; index < options.afterimages; index++) {
+      const sprite = renderer.createSprite();
+      sprite.anchor.set(0.5);
+      sprite.tint = 0x879aaf;
+      plane.addChild(sprite);
+      ghosts.push(sprite);
+    }
+  }
+  let regions, disposed = false, failed = false, elapsed = 0, currentFrame = -1;
+  void loadGridAtlas(options.texture, options.frameWidth, options.frameHeight, options.columns, options.rows)
+    .then((loaded) => { if (!disposed) regions = loaded; })
+    .catch((error) => { failed = true; options.onError(error); });
+  const effect = {
+    view, anchor, upright: true, lift: options.lift ?? 0,
+    destroy() {
+      if (disposed) return;
+      disposed = true;
+      view.destroy({ children: true });
+    },
+    update(deltaMs) {
+      if (disposed || failed || game.state === "over") return true;
+      try {
+        const projectile = options.projectile;
+        if (projectile) {
+          if (projectile.dead || projectile.view.destroyed) return true;
+          anchor.x = projectile.x;
+          anchor.y = projectile.y + 30;
+          const height = projectile.h0 + projectile.hSlope * projectile.travel - game.heightAt(anchor.x, anchor.y);
+          effect.lift = 30 + (Number.isFinite(height) ? Math.max(0, height) / game.world3d.spriteLift(1) : 0);
+        }
+        elapsed += deltaMs / 1000;
+        const frame = Math.floor(elapsed * options.fps);
+        if (!options.loop && frame >= options.frameCount) return true;
+        const direction = projectile ? { x: projectile.vx, y: projectile.vy } : options.direction;
+        if (direction) {
+          const start = game.screenPos(anchor.x, anchor.y, effect.lift);
+          const end = game.screenPos(anchor.x + direction.x * 0.03, anchor.y + direction.y * 0.03, effect.lift);
+          plane.rotation = Math.atan2(end.y - start.y, end.x - start.x);
+        }
+        if (!regions) return false;
+        const displayFrame = frame % options.frameCount;
+        if (displayFrame !== currentFrame) {
+          for (let index = 0; index < sprites.length; index++) {
+            const layer = options.layers[index];
+            const atlasIndex = (layer.row + Math.floor(displayFrame / options.columns)) * options.columns + displayFrame % options.columns;
+            renderer.setSpriteTexture(sprites[index], regions[atlasIndex]);
+            sprites[index].position.set(-options.originX * options.scale, -options.originY * options.scale);
+            sprites[index].scale.set(options.scale);
+            sprites[index].alpha = layer.alpha;
+          }
+          currentFrame = displayFrame;
+        }
+        for (let index = 0; index < ghosts.length; index++) {
+          const ghost = ghosts[index];
+          ghost.texture = projectile.view.texture;
+          ghost.position.set(-(index + 1) * 12 * projectile.baseScale, 0);
+          ghost.rotation = projectile.view.rotation - plane.rotation;
+          ghost.scale.set(projectile.baseScale);
+          ghost.alpha = (ghosts.length - index) * 0.1;
+        }
+        return false;
+      } catch (error) {
+        failed = true;
+        options.onError(error);
+        return true;
+      }
+    }
+  };
+  return effect;
+}
 function createSharedFxRuntime(game, constructors) {
   const renderer = createFxRenderer(constructors);
+  let trailPixel;
   const reportError = (error, options, fallback) => {
     const report = typeof options?.onError === "function" ? options.onError : (callbackError) => console.error(fallback, callbackError);
     try {
@@ -639,11 +744,45 @@ function createSharedFxRuntime(game, constructors) {
     }
   };
   return {
+    preloadGridAtlas(options) {
+      return loadGridAtlas(options.texture, options.frameWidth, options.frameHeight, options.columns, options.rows);
+    },
+    gridAtlas(options) {
+      if (!game.fxRoom()) return null;
+      try {
+        return attach(createGridAtlasEffect(game, options, renderer), options);
+      } catch (error) {
+        reportError(error, options, "Shared grid-atlas creation failed.");
+        return null;
+      }
+    },
+    kunaiTrail(options) {
+      if (!game.fxRoom()) return null;
+      try {
+        if (!trailPixel) {
+          trailPixel = document.createElement("canvas");
+          trailPixel.width = trailPixel.height = 1;
+          const context = trailPixel.getContext("2d");
+          if (!context) throw new Error("Cannot create Kunai trail texture.");
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, 1, 1);
+        }
+        return attach(createPhantomKunaiTrailEffect(game, options, renderer, trailPixel), options);
+      } catch (error) {
+        reportError(error, options, "Kunai trail creation failed.");
+        return null;
+      }
+    },
     preloadFrameSequence(options) {
       return loadFrameManifest(options.manifestUrl);
     },
     preloadProjectile(options) {
       return options.tint === void 0 ? loadImage(options.texture) : loadTintedImage(options.texture, options.tint);
+    },
+    setSpriteImage(sprite, url) {
+      return loadImage(url).then(image => {
+        if (!sprite.destroyed) renderer.setSpriteTexture(sprite, image);
+      });
     },
     cacheStats() {
       return { ...getEffectAssetCacheStats(), ...renderer.cacheStats() };

@@ -1,42 +1,104 @@
 import { talentNode, customTalent, ultimateTalent } from "./shared.js";
+import { soulSpecializationTalents } from "../skills/soul.js";
 
-var node21 = (...args) => talentNode(0, ...args);
-var stat12 = (f, v, m = 3) => customTalent((r, n) => r.standard(n.nameKey, n.icon, r[f](v), m));
-var composite4 = (x, m = 3) => customTalent((r, n) => r.composite(n.nameKey, n.icon, x.map(([f, v]) => r[f](v)), m));
-var skill59 = (kind, id, value, max = 3, unit) => customTalent((r, n) => r.icon(r[kind](n.nameKey, id, value, max, unit), n.icon));
-var throwingBranch = {
+const throwingSpecializationKey = soulSpecializationTalents.throwing.split(".").pop();
+const text = (en, zh) => ({ en, "zh-TW": zh });
+const authored = (key, row, col, icon, maxRank, name, description, effect, extra = {}) => {
+  const { requires, ...options } = extra;
+  return talentNode(0, key, row, col, void 0, icon, maxRank, effect, requires?.[0], {
+    localization: { mode: "authored" },
+    name,
+    description,
+    ...options,
+    ...(requires ? { prerequisiteRanks: { [`ninja.0.${requires[0]}`]: requires[1] } } : {})
+  });
+};
+const spec = (fields, maxRank) => customTalent((_runtime, node) => ({
+  name: node.nameKey, icon: node.icon, maxRank, desc: () => "", ...fields
+}));
+const stat = (field, amount, maxRank) => spec({
+  stat: (stats, rank) => { stats[field] += amount * rank; }
+}, maxRank);
+const mod = (skill, per, maxRank, extra = {}) => spec({
+  mod: { skill, per, ...extra }
+}, maxRank);
+
+const throwingBranch = {
   id: "throwing",
   job: "ninja",
   index: 0,
-  nameKey: "Arrojadizas",
   icon: "nj_syuriken",
-  descriptionKey: "Shuriken y Huuma: lluvia de acero.",
+  localization: { mode: "authored" },
+  name: text("Throwing", "投擲"),
+  description: text("Shuriken and Kunai techniques empowered by Soul.", "以念強化的手裏劍與苦無技巧。"),
   nodes: [
-    node21("dagger_throwing", 0, 0, "Dagger Throwing Practice", "nj_tobidougu", 5, composite4([["damage", 0.015], ["projectileSpeed", 0.02]], 5)),
-    node21("shuriken_dmg", 0, 1, "Filo de shuriken", "nj_syuriken", 5, skill59("skillDamage", "shuriken", 0.06, 5)),
-    node21("wrist", 1, 0, "Muñeca firme", "nj_tobidougu", 3, stat12("projectileSpeed", 0.03)),
-    node21("shuriken_cd", 1, 1, "Lanzamiento rápido", "ko_muchanage", 3, skill59("cooldown", "shuriken", 0.05)),
-    node21("huuma_dmg", 1, 2, "Huuma afilado", "nj_huuma", 3, skill59("skillDamage", "huuma", 0.08)),
-    node21("shuriken_count", 2, 1, "Más shurikens", "ko_happokunai", 2, skill59("count", "shuriken", 1, 2, "shuriken"), "shuriken_cd"),
-    node21("huuma_cd", 2, 2, "Huuma rápido", "ko_huumaranka", 3, skill59("cooldown", "huuma", 0.06), "huuma_dmg"),
-    node21("zeny_throw", 2, 3, "Zeny Nage", "nj_zenynage", 3, stat12("chest", 0.06)),
-    node21("pierce", 3, 0, "Shuriken perforante", "nj_kirikage", 2, customTalent((r, n) => r.pierce(n.nameKey, "shuriken", 2))),
-    node21("huuma_pierce", 3, 2, "Huuma perforante", "ko_setsudan", 2, customTalent((r, n) => r.pierce(n.nameKey, "huuma", 2))),
-    node21("barrage", 4, 1, "Andanada", "ko_jyumonjikiri", 3, composite4([["damage", 0.02], ["projectileSpeed", 0.02]]), "shuriken_count"),
-    node21("huuma_basic", 4, 3, "Huuma al cuerpo", "nj_huuma", 2, skill59("skillDamage", "basic", 0.08, 2)),
-    node21("kunai_rain", 5, 0, "Lluvia de kunais", "ko_makibishi", 1, skill59("count", "basic", 1, 1)),
-    node21("giant_wheel", 5, 1, "Rueda gigante", "ko_huumaranka", 2, skill59("skillDamage", "huuma", 0.12, 2), "barrage"),
-    node21(
-      "blaze_shuriken",
-      6,
-      1,
-      "Blaze Shuriken",
-      "ko_happokunai",
-      1,
-      customTalent((r, n) => r.combo(n.nameKey, "shuriken", { dmg: 0.3, count: 1 })),
-      "giant_wheel",
-      { ultimate: ultimateTalent }
-    )
+    authored("dagger_throwing", 0, 0.75, "nj_tobidougu", 5,
+      text("Throwing Mastery", "投擲精通"),
+      text(r => `Shuriken and Kunai damage +${2*r}%.`, r => `手裏劍與苦無傷害 +${2*r}%。`),
+      mod("shuriken", { dmg: 0.02 }, 5, { also: ["kunai"] })),
+    authored("light_footwork", 0, 3, "nj_shadowjump", 3,
+      text("Light Footwork", "輕盈步伐"),
+      text(r => `Base flee +${2*r} percentage points.`, r => `基礎迴避率 +${2*r} 個百分點。`),
+      stat("flee", 0.02, 3)),
+    authored("shuriken_dmg", 1, 0, "nj_syuriken", 5,
+      text("Sharp Shuriken", "銳利手裏劍"),
+      text(r => `Shuriken damage +${5*r}%.`, r => `手裏劍傷害 +${5*r}%。`),
+      mod("shuriken", { dmg: 0.05 }, 5), { requires: ["dagger_throwing", 3] }),
+    authored("precision_throwing", 1, 3, "nj_tobidougu", 3,
+      text("Precision Throwing", "精準投擲"),
+      text(r => `Base critical chance +${2*r} percentage points.`, r => `基礎爆擊率 +${2*r} 個百分點。`),
+      stat("critChance", 0.02, 3)),
+    authored("kunai_mastery", 1, 1.5, "nj_kunai", 5,
+      text("Kunai Mastery", "苦無修練"),
+      text(r => `Kunai damage +${5*r}%.`, r => `苦無傷害 +${5*r}%。`),
+      mod("kunai", { dmg: 0.05 }, 5), { requires: ["dagger_throwing", 3] }),
+    authored("pierce", 2, 0, "nj_kirikage", 3,
+      text("Piercing Technique", "貫穿技巧"),
+      text(r => `Shuriken piercing chance +${10*r} percentage points, subject to the native cap.`, r => `手裏劍貫穿機率 +${10*r} 個百分點，受原有上限限制。`),
+      mod("shuriken", { pierce: 0.1 }, 3), { requires: ["shuriken_dmg", 5] }),
+    authored("wrist", 2, 3, "nj_tobidougu", 3,
+      text("Wrist Training", "腕力訓練"),
+      text(r => `Projectile speed +${5*r}%.`, r => `投射物速度 +${5*r}%。`),
+      stat("projSpeedMult", 0.05, 3)),
+    authored("weak_point_targeting", 2, 1.5, "nj_kunai", 3,
+      text("Weak Point Targeting", "弱點瞄準"),
+      text(r => `Kunai critical damage +${10*r} percentage points.`, r => `苦無爆擊傷害 +${10*r} 個百分點。`),
+      mod("kunai", {}, 3, { hit: r => ({ critDmg: 0.1*r, ninjaKunaiWeakPointCritDmg: 0.1*r }) }),
+      { requires: ["kunai_mastery", 5] }),
+    authored("quick_throwing", 3, 3, "ko_muchanage", 3,
+      text("Quick Throwing", "快速投擲"),
+      text(r => `Global skill haste +${4*r} points.`, r => `全技能急速 +${4*r} 點。`),
+      stat("haste", 0.04, 3)),
+    authored("learn_shuriken", 4, 0, "nj_syuriken", 1,
+      text("Learn Shuriken", "學習手裏劍"),
+      text(() => "Start with Shuriken, occupying a normal skill slot.", () => "開場學會手裏劍，佔用一般技能欄位。"),
+      spec({ start: { skill: "shuriken", level: 1 } }, 1), { requires: ["pierce", 3] }),
+    authored("learn_kunai", 4, 1.5, "nj_kunai", 1,
+      text("Learn Kunai", "學習苦無"),
+      text(() => "Start with Kunai, occupying a normal skill slot.", () => "開場學會苦無，佔用一般技能欄位。"),
+      spec({ start: { skill: "kunai", level: 1 } }, 1), { requires: ["weak_point_targeting", 3] }),
+    authored("multi_target_throwing", 5, 0, "ko_happokunai", 1,
+      text("Multi-Target Throwing", "多重目標投擲"),
+      text(() => "Shuriken targets +1.", () => "手裏劍目標數 +1。"),
+      mod("shuriken", { targets: 1 }, 1), { requires: ["pierce", 3] }),
+    authored("lethal_throwing", 5, 3, "nj_tobidougu", 3,
+      text("Lethal Throwing", "致命投擲"),
+      text(r => `Base critical damage +${8*r} percentage points.`, r => `基礎爆擊傷害 +${8*r} 個百分點。`),
+      stat("critMult", 0.08, 3)),
+    authored("rapid_kunai", 5, 1.5, "nj_kunai", 1,
+      text("Rapid Kunai", "連發苦無"),
+      text(() => "Kunai projectiles +1 per target.", () => "每個目標的苦無數量 +1。"),
+      mod("kunai", { count: 1 }, 1), { requires: ["weak_point_targeting", 3] }),
+    authored(throwingSpecializationKey, 6, 3, "nj_nen", 1,
+      text("Phantom Ninja Tools", "念・幻影忍具"),
+      text(
+        () => "Shuriken and Kunai created during Soul gain phantom techniques: Shuriken hits split into two 25% damage phantoms; each Kunai creates one 50% damage phantom.",
+        () => "念持續期間投出的手裏劍與苦無獲得幻影技巧：手裏劍命中後分出兩枚各造成 25% 傷害的幻影；每枚苦無產生一枚造成 50% 傷害的幻影。"
+      ),
+      spec({ stat: (stats, rank) => {
+        stats.ext[throwingSpecializationKey] = (stats.ext[throwingSpecializationKey] ?? 0) + rank;
+      } }, 1),
+      { ultimate: ultimateTalent })
   ]
 };
 
