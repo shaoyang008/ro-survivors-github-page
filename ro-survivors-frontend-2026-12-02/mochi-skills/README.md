@@ -90,6 +90,22 @@ Learn Shuriken 和 Learn Kunai 使用原生開場技能機制，各佔一般技�
 至少需要投入另一武器路線 1 點才能達到終極天賦門檻。
 Huuma 與陷阱專精保留給未來進階職業，不屬於本分支。
 
+### Ninja 專用武器
+
+`equipment/specialist-weapons.js` 定義 Ninja 武器、固有屬性及怪物掉落；
+每個武器的 T1 和 T2 掉落使用同一個物品 ID。純 MATK 短劍使用通用
+weapon-stat profile，沿用法杖的階級、品質與精煉數值，不改變短劍外觀或裝備規則。
+裝備數值由原生計算決定，`base` 內的參考 ATK/MATK 及等級資料不是新的裝備門檻。
+
+新增的 iRO 參考 ID 為 13012、13014、13076、13078、13300、13304。
+沒有參考 `elv` 的 13078 採用既有短劍 13007 的 35；13300、13304 採用既有
+風魔手裏劍 13301 的 42。卡槽參考資料與物品註冊資料分開保存；既有物品不改原資料。
+`drainliar` 的 13076 掉落也會出現在 T3 金字塔，因為該怪物共用掉落表。
+
+六個新增圖示取自 [iRO Wiki Dagger](https://irowiki.org/wiki/Dagger) 與
+[Huuma Shuriken](https://irowiki.org/wiki/Huuma_Shuriken)；
+使用者已確認具備使用及再散布權，素材包本身不提供額外授權。
+
 ## 5. 實例：恢復劍士普攻扇形斬擊
 
 原生 tree 中原 ID 為 `swordsman.1.cleave`（Tajos encadenados / Chained Slashes / 連鎖斬擊）；Mochi 改版合併 Furia 到武器分支時漏掉該節點。原生 helper 已由 `engine/bindings.js` 暴露為 `basicAttackConeTalent`。
