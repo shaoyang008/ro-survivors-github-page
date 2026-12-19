@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const MAIN_PATH = "build/main-B5fPZH1M.js";
-const MAIN_SHA256 = "02d1050ad6c8c71d6284c401ddbab4d0de22cf6b0b07d2632eec07c0891ab61c";
+const MAIN_SHA256 = "cd522ff83b0166496daa127ff0a2b2cc1414497006a3cafa81017e3be286d63e";
 const ENGINE_PATH = "build/soul_linker-JI7_ZzFw.js";
-const ENGINE_SHA256 = "96e117c6ae68fa0e24ab726ae29ec4f9579fff3481e7353f43cc233f980e9873";
+const ENGINE_SHA256 = "e3569badf884106e9cea3790953248cc12cdb5910810fe3223b65e5893f26d73";
 
 function requireOnce(source, anchor, description) {
   const first = source.indexOf(anchor);

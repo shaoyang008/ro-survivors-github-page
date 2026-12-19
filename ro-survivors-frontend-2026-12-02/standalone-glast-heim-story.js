@@ -1,3 +1,5 @@
+import { CHUNIN_JOB, JONIN_JOB } from "./mochi-skills/ninja/progression.js";
+
 const ADVANCEMENTS = Object.freeze({
   knight: { id: "lord_knight", en: "Lord Knight", zh: "騎士領主" },
   crusader: { id: "paladin", en: "Paladin", zh: "聖殿十字軍" },
@@ -11,6 +13,7 @@ const ADVANCEMENTS = Object.freeze({
   rogue: { id: "stalker", en: "Stalker", zh: "神行太保" },
   blacksmith: { id: "whitesmith", en: "Mastersmith", zh: "神工匠" },
   alchemist: { id: "creator", en: "Biochemist", zh: "創造者" },
+  [CHUNIN_JOB]: { id: JONIN_JOB, en: "Jonin", zh: "上忍" },
 });
 const gypsy = { id: "gypsy", en: "Gypsy", zh: "冷豔舞姬" };
 

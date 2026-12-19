@@ -1,6 +1,7 @@
 // MOCHI_NINJA_REWORK_V1 — native integration facade.
 import {createSharedFxRuntime,canUseSharedFxAssets} from "./fx.js";
 import {ninjaClass} from "./class.js";
+import {CHUNIN_JOB} from "./progression.js";
 import {ninjaPassives} from "./passives.js";
 import {ninjaDefinitions} from "./skills/index.js";
 import {hazeSlasherDeityConfig,installNinjaHazeMistRuntimeHooks} from "./skills/haze_slasher.js";
@@ -129,6 +130,7 @@ export function registerMochiNinjaTalents(r){
       return {name,desc,icon:branch.icon,talents};
     });
     r.register(job,branches);
+    r.register(CHUNIN_JOB,branches.map(({name,desc,icon})=>({name,desc,icon,talents:[]})));
   });
 }
 // Test/debug metadata only. Copies prevent mutation of installed definitions.
