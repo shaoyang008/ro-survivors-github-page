@@ -194,8 +194,8 @@ var soulSkill = {
   icon: "nj_nen",
   maxLevel: 6,
   description: {
-    en: (rank) => `For ${soulBalance.duration + soulBalance.durationBonusStep * (rank - 1)} seconds: +${Math.round((soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (rank - 1)) * 100)}% STR and INT.`,
-    "zh-TW": (rank) => `持續 ${soulBalance.duration + soulBalance.durationBonusStep * (rank - 1)} 秒：STR 與 INT +${Math.round((soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (rank - 1)) * 100)}%。`
+    en: (rank) => `For ${soulBalance.duration + soulBalance.durationBonusStep * (rank - 1)} seconds: +${Math.round((soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (rank - 1)) * 100)}% STR and INT. With Phantom Ninja Tools, Phantom Blade makes Shurikens created during Soul split into two 25% damage phantoms on each enemy hit, and each Kunai creates a 50% damage phantom.`,
+    "zh-TW": (rank) => `持續 ${soulBalance.duration + soulBalance.durationBonusStep * (rank - 1)} 秒：STR 與 INT +${Math.round((soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (rank - 1)) * 100)}%。習得念・幻影忍具後，念・幻刃之術使念持續期間投出的手裏劍每次命中敵人時分出兩枚各造成 25% 傷害的幻影；每枚苦無則產生一枚造成 50% 傷害的幻影。`
   },
   requirements: { weapons: [] },
   classification: { registryType: "buff", tags: ["buff", "soul", "ninja"] },
@@ -313,4 +313,4 @@ function installSoulMasteryRuntimeHook(hooks) {
   });
 }
 
-export { soulSkill, installSoulMasteryRuntimeHook };
+export { soulSkill, soulSpecializationTalents, installSoulMasteryRuntimeHook };

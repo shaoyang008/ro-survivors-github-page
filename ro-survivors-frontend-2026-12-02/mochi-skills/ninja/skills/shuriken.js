@@ -1,3 +1,42 @@
+import { soulSpecializationTalents } from "./soul.js";
+import { showNinjaProjectileFlight } from "../projectile-fx.js";
+
+var throwingSpecializationKey = soulSpecializationTalents.throwing.split(".").pop();
+var phantomShuriken = Object.freeze({
+  damageRatio: 0.25,
+  searchRadius: 300,
+  tint: 0x929eae,
+  alpha: 0.65
+});
+function phantomDirections(game, impact, direction, trigger) {
+  const targets = [null, null], distances = [Infinity, Infinity];
+  for (const enemy of game.enemiesInRadius(impact.x, impact.y, phantomShuriken.searchRadius)) {
+    if (enemy === trigger || enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time) continue;
+    const x = enemy.x - impact.x, y = enemy.y - impact.y;
+    const distance = x * x + y * y;
+    const forward = direction.x * x + direction.y * y;
+    const side = direction.x * y - direction.y * x;
+    if (distance === 0 || distance > phantomShuriken.searchRadius ** 2 || forward <= 0 || side === 0) continue;
+    const index = side < 0 ? 0 : 1;
+    if (distance < distances[index]) {
+      targets[index] = { x, y };
+      distances[index] = distance;
+    }
+  }
+  return targets.map((target, index) => {
+    if (target) return target;
+    const side = index === 0 ? -1 : 1;
+    return {
+      x: (direction.x - side * direction.y) * Math.SQRT1_2,
+      y: (direction.y + side * direction.x) * Math.SQRT1_2
+    };
+  });
+}
+
+var razorEdgeText = {
+  en: (rank) => `Razor Edge: +${15 * rank} percentage points of piercing chance, subject to the native cap. Hits cause bleeding for ${25 + 5 * Math.min(rank, 5)}% of resolved damage over 3 seconds.`,
+  "zh-TW": (rank) => `裂刃：貫穿機率提高 ${15 * rank} 個百分點，受原有上限限制。命中使敵人在 3 秒內流血，造成實際命中傷害的 ${25 + 5 * Math.min(rank, 5)}%。`
+};
 var shurikenSkill = {
   schemaVersion: 1,
   id: "shuriken",
@@ -14,7 +53,7 @@ var shurikenSkill = {
   requirements: { weapons: [] },
   classification: { registryType: "projectile", tags: ["projectile", "single", "physical", "neutral"] },
   stats: {
-    cooldown: 4,
+    cooldown: 3.2,
     damage: 19.5,
     damageStep: 0.25,
     count: 1,
@@ -31,21 +70,20 @@ var shurikenSkill = {
   },
   upgrades: [],
   deity: {
-    damage: 0.15,
-    countBase: 1,
-    countStep: 1 / 2,
-    pierceBase: 0.1,
-    pierceEvery: 1,
-    splash: 0.15,
-    splashPerRank: 0.01,
-    splashRadius: 110,
-    description: { en: "Shuriken gains damage, projectiles, pierce and splash.", "zh-TW": "手裏劍提升傷害、數量、貫穿與濺射。" },
-    effects: (helpers, c2) => [
-      helpers.damage(c2.damage),
-      helpers.count("proyectil"),
-      helpers.pierce(c2.pierceBase),
-      helpers.splash(c2.splash, c2.splashPerRank, c2.splashRadius)
-    ]
+    name: { en: "Razor Edge", "zh-TW": "裂刃" },
+    description: {
+      en: "Shuriken gains piercing chance and causes bleeding.",
+      "zh-TW": "手裏劍提升貫穿機率，並使敵人流血。"
+    },
+    texts: [razorEdgeText],
+    effects: () => [{
+      text: razorEdgeText.en,
+      mod: (modifier, rank) => {
+        modifier.pierce += 0.15 * rank;
+        modifier.hit.bleed = (modifier.hit.bleed ?? 0) + 0.25 + 0.05 * Math.min(rank, 5);
+        modifier.hit.ninjaShurikenRazorBleed = 0.25 + 0.05 * Math.min(rank, 5);
+      }
+    }]
   },
   registryMetadata: {},
   behavior(id, engine, { stats: stats2 }) {
@@ -61,7 +99,43 @@ var shurikenSkill = {
       radius: stats2.radius,
       view: () => engine.tintedSpriteModel(stats2.sprite, stats2.spriteScale),
       sound: "nj_throw",
-      hit: () => ({ hitFx: engine.hitEffect })
+      hit: () => ({ hitFx: engine.hitEffect }),
+      mochiProjectileCreate(game, { metadata, hit }) {
+        metadata.phantomEligible = !game.mochiVisualOnly &&
+          game.buffs.get("strInt")?.skill === "ninja_soul" &&
+          game.buffValue("strInt") > 0 && engine.talentValue(game, throwingSpecializationKey) > 0;
+        if (metadata.phantomEligible) metadata.phantomBleed = hit.ninjaShurikenRazorBleed ?? 0;
+      },
+      mochiProjectileHit(game, context) {
+        if (game.mochiVisualOnly || !context.metadata.phantomEligible) return;
+        const projectile = context.projectile;
+        const speed = Math.hypot(projectile.vx, projectile.vy);
+        for (const direction of phantomDirections(game, context.impact, context.direction, context.enemy)) {
+          const hit = { hitFx: engine.hitEffect };
+          if (context.metadata.phantomBleed > 0) hit.bleed = context.metadata.phantomBleed;
+          engine.spawnProjectile(game, {
+            position: context.impact,
+            direction,
+            speed,
+            damageCoefficient: context.damageCoefficient * phantomShuriken.damageRatio,
+            sprite: stats2.sprite,
+            source: context.source,
+            pierce: 0,
+            lifetime: projectile.maxLife,
+            radius: projectile.radius,
+            scale: projectile.baseScale,
+            spin: projectile.spin,
+            orient: projectile.orient,
+            tint: phantomShuriken.tint,
+            alpha: phantomShuriken.alpha,
+            hit,
+            excludeEnemy: context.enemy,
+            onVisualCreate(child) {
+              showNinjaProjectileFlight(game, engine, child, null, true);
+            }
+          });
+        }
+      }
     });
   }
 };

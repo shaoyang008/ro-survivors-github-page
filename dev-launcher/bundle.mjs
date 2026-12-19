@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const MAIN_PATH = "build/main-B5fPZH1M.js";
-const MAIN_SHA256 = "03562cee0c3797d2fb7d350cf3971f33c7305279ac7e5fe419185a8ee3c25679";
+const MAIN_SHA256 = "ed71e2848556bf6892c455622a3197a273fee0de12bc646ed60175422b223510";
 const ENGINE_PATH = "build/soul_linker-JI7_ZzFw.js";
-const ENGINE_SHA256 = "c004abbf968fb1fa7ab9c600e5a761efa6e822b5c0f67b3d84e94ef062c57998";
+const ENGINE_SHA256 = "9b4531a50619dfbc5581b312695f748bee3a94eb0f10ba35e2d79f3bc8767a5d";
 
 function requireOnce(source, anchor, description) {
   const first = source.indexOf(anchor);
@@ -22,11 +22,11 @@ export async function validatedBundle(gameRoot) {
     readFile(join(gameRoot, "index.html"), "utf8"),
     readFile(new URL("./panel.js", import.meta.url), "utf8"),
   ]);
-  const actualHash = createHash("sha256").update(main).digest("hex");
+  const actualHash = createHash("sha256").update(main.replace(/\r\n/g, "\n")).digest("hex");
   if (actualHash !== MAIN_SHA256) {
     throw new Error(`Dev launcher: unsupported main bundle SHA-256 ${actualHash}`);
   }
-  const engineHash = createHash("sha256").update(engine).digest("hex");
+  const engineHash = createHash("sha256").update(engine.replace(/\r\n/g, "\n")).digest("hex");
   if (engineHash !== ENGINE_SHA256) {
     throw new Error(`Dev launcher: unsupported engine bundle SHA-256 ${engineHash}`);
   }

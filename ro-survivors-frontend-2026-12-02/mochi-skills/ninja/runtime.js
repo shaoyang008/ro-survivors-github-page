@@ -7,6 +7,8 @@ import {hazeSlasherDeityConfig,installNinjaHazeMistRuntimeHooks} from "./skills/
 import {installShadowSlashVisual} from "./skills/shadow_slash.js";
 import {installTatamiHooks,installTatamiWardVisual} from "./skills/flip_tatami.js";
 import {installSoulMasteryRuntimeHook,installNinjaBladeRuntimeHooks} from "./skills/soul.js";
+import {installKunaiRuntimeHooks} from "./skills/kunai.js";
+import {preloadNinjaProjectileFx} from "./projectile-fx.js";
 import {ninjaBranches} from "./talents/index.js";
 import {installNinjaMarkRuntimeHooks,ninjaMarkVisualTint} from "./mechanics/elemental-marks.js";
 
@@ -95,6 +97,8 @@ export function registerMochiNinjaSkills(r){
   installNinjaBladeRuntimeHooks(r.hooks,r.tags,engine,r.constructors);
   installTatamiHooks(r.hooks,engine);
   installNinjaHazeMistRuntimeHooks(ninjaHooks,hazeSlasherDeityConfig,r.tags);
+  installKunaiRuntimeHooks({hit:r.hooks.hit,enemyMovementModifiers:ninjaHooks.enemyMovementModifiers},engine);
+  r.hooks.start.push(game=>preloadNinjaProjectileFx(game,engine));
   installShadowSlashVisual(engine);
   installTatamiWardVisual(engine);
 }

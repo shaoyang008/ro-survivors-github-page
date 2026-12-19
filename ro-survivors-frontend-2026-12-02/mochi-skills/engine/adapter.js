@@ -20,14 +20,15 @@ export function createNinjaSkillContext(native) {
     },
     engine: {
       ProjectileSkill: native.ProjectileSkill, TargetedStrikeSkill: native.TargetedStrikeSkill,
+      spawnProjectile: native.spawnProjectile, combatRandom: native.combatRandom,
       unitsPerMeter: native.unitsPerMeter,
       AuraSkill: native.AuraSkill, BuffSkill: native.BuffSkill, constant: native.constant,
       relativeScale: native.relativeScale, steppedCount: native.steppedCount,
       tintedSpriteModel: native.tintedSpriteModel, hitEffect: native.hitEffect,
       sprite: native.spriteEffect, followEffect: native.followEffect, talentValue: native.talentValue,
       playSound: (...args) => native.sound.play(...args),
-      ringBurstEffect: (x, y, r, color, duration) =>
-        native.liftEffect(native.ringBurstEffect(x, y, r, color), duration)
+      ringBurstEffect: (x, y, r, color, lift) =>
+        native.liftEffect(native.ringBurstEffect(x, y, r, color), lift)
     }
   };
 }

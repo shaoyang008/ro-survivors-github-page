@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "texture": "ninja-kunai-hit-atlas.png",
+  "frameWidth": 192,
+  "frameHeight": 192,
+  "columns": 6,
+  "frameCount": 12,
+  "fps": 30,
+  "loop": false,
+  "anchor": {
+    "x": 0.5,
+    "y": 0.5
+  },
+  "originPixels": {
+    "x": 96,
+    "y": 96
+  },
+  "frameAddress": "x=(frame%6)*192; y=(rowStart+floor(frame/6))*192",
+  "effects": {
+    "fire": {
+      "rowStart": 0,
+      "displayWorldSize": 224,
+      "rotateWithHit": false
+    },
+    "water": {
+      "rowStart": 2,
+      "displayWorldSize": 144,
+      "rotateWithHit": false
+    },
+    "wind": {
+      "rowStart": 4,
+      "displayWorldSize": 140,
+      "rotateWithHit": true,
+      "direction": "right (+X)"
+    },
+    "earth": {
+      "rowStart": 6,
+      "displayWorldSize": 160,
+      "rotateWithHit": false
+    }
+  }
+}

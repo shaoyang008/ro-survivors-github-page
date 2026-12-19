@@ -1,0 +1,28 @@
+{
+  "version": 4,
+  "texture": "ninja-projectile-trails-v4.png",
+  "frameWidth": 160,
+  "frameHeight": 80,
+  "frameCount": 12,
+  "fps": 24,
+  "loop": true,
+  "anchor": {
+    "x": 0.675,
+    "y": 0.5
+  },
+  "originPixels": {
+    "x": 108,
+    "y": 40
+  },
+  "direction": "right (+X)",
+  "containsLeadingAirCut": true,
+  "recommendedWorldWidth": 120,
+  "recommendedWorldHeight": 60,
+  "rows": {
+    "fire": 0,
+    "water": 1,
+    "wind": 2,
+    "earth": 3,
+    "shadow": 4
+  }
+}
