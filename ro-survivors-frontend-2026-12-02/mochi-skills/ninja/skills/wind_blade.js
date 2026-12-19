@@ -28,16 +28,17 @@ function previewWindBlade(game, engine, start, end) {
 }
 var galeRicochetConfig = Object.freeze({
   baseBounces: 4,
-  normalFirstBounceDamageRatio: 0.75,
-  normalBounceDamageStep: 0.15,
-  normalMinBounceDamageRatio: 0.45,
-  deityFirstBounceDamageRatio: 0.85,
-  deityBounceDamageStep: 0.10,
-  deityMinBounceDamageRatio: 0.65,
+  normalFirstBounceDamageRatio: 0.80,
+  normalBounceDamageStep: 0.20,
+  normalMinBounceDamageRatio: 0.40,
+  deityFirstBounceDamageRatio: 0.80,
+  deityBounceDamageStep: 0.20,
+  deityMinBounceDamageRatio: 0.60,
   baseRadius: 150,
   rankBounceEvery: 2,
   maxBounces: 10,
   maxTotalHitsPerCast: 12,
+  maxSingleTargetHitsPerCast: 5,
   rankRadiusStep: 0.05,
   bounceInterval: 0.08,
   reservationWindow: 0.08
@@ -67,16 +68,21 @@ function galeRicochetRadius(deityRank) {
   if (!Number.isInteger(deityRank) || deityRank <= 0) return 0;
   return galeRicochetConfig.baseRadius * (1 + galeRicochetConfig.rankRadiusStep * (deityRank - 1));
 }
-function findGaleRicochetTarget(game, position, hitSet, radius, allowRepeat, previousTarget) {
-  const eligible = game.enemies.filter((enemy) => enemy && enemy !== previousTarget && !enemy.dead && !enemy.removed && !(enemy.hiddenUntil > game.time) && Math.hypot(enemy.x - position.x, enemy.y - position.y) <= radius);
-  if (!eligible.length) return null;
-  const unhit = eligible.filter((enemy) => !hitSet.has(enemy));
-  const poolInput = unhit.length ? unhit : allowRepeat ? eligible : [];
+function findGaleRicochetTarget(game, position, hitSet, hitCounts, radius, allowRepeat, previousTarget) {
+  const eligible = game.enemies.filter((enemy) => enemy && !enemy.dead && !enemy.removed && !(enemy.hiddenUntil > game.time) && Math.hypot(enemy.x - position.x, enemy.y - position.y) <= radius);
+  if (allowRepeat && eligible.length === 1) {
+    const enemy = eligible[0];
+    return (hitCounts.get(enemy) ?? 0) < galeRicochetConfig.maxSingleTargetHitsPerCast
+      ? { enemy, single: true } : null;
+  }
+  const alternatives = eligible.filter((enemy) => enemy !== previousTarget);
+  const unhit = alternatives.filter((enemy) => !hitSet.has(enemy));
+  const poolInput = unhit.length ? unhit : allowRepeat ? alternatives : [];
   if (!poolInput.length) return null;
   const unmarked = poolInput.filter((enemy) => !(enemy.ninjaConductionMarkUntil > game.time));
   const pool = unmarked.length ? unmarked : poolInput;
   pool.sort((a, b) => Math.hypot(a.x - position.x, a.y - position.y) - Math.hypot(b.x - position.x, b.y - position.y));
-  return pool[0] ?? null;
+  return { enemy: pool[0], single: false };
 }
 function runGaleRicochetChain(game, engine, weapon, options) {
   const {
@@ -90,6 +96,7 @@ function runGaleRicochetChain(game, engine, weapon, options) {
     session
   } = options;
   let lastTarget = previousTarget;
+  let lastRatio = 1;
   const scheduledPositions = [{ x: start.x, y: start.y }];
   let terminated = false;
   for (let bounce = 0; bounce < bounces; bounce++) {
@@ -100,23 +107,27 @@ function runGaleRicochetChain(game, engine, weapon, options) {
         return;
       }
       const chainStart = scheduledPositions[scheduledPositions.length - 1];
-      const enemy = findGaleRicochetTarget(
+      const target = findGaleRicochetTarget(
         game,
         chainStart,
         hitSet,
+        session.hitCounts,
         radius,
         deityRank > 0,
         lastTarget
       );
-      if (!enemy) {
+      if (!target) {
         terminated = true;
         return;
       }
+      const { enemy, single } = target;
       hitSet.add(enemy);
+      session.hitCounts.set(enemy, (session.hitCounts.get(enemy) ?? 0) + 1);
       session.chainHitCount++;
-      const ratio = deityRank > 0
+      const ratio = Math.min(lastRatio, deityRank > 0 && !single
         ? deityChainDamageRatio(bounce)
-        : normalChainDamageRatio(bounce);
+        : normalChainDamageRatio(bounce));
+      lastRatio = ratio;
       game.damageEnemy(enemy, primaryCoefficient * ratio, {
         src: weapon.id,
         part: deityRank > 0 ? "Gale Ricochet" : "Wind Blade Chain",
@@ -145,7 +156,8 @@ function createGaleRicochetSession(game, sessions, castIdentity) {
       primaryHitCount: 0,
       chainHitCount: 0,
       primaryHits: [],
-      hitSet: new Set()
+      hitSet: new Set(),
+      hitCounts: new Map()
     };
     sessions.set(game, session);
   }
@@ -161,8 +173,8 @@ var windBladeSkill = {
   icon: "nj_huujin",
   maxLevel: 8,
   description: {
-    en: () => `Strike targets with wind magic and chain to nearby enemies (up to ${galeRicochetConfig.maxTotalHitsPerCast} total hits per cast).`,
-    "zh-TW": () => `以風屬性魔法攻擊目標並連鎖至附近敵人（每次施放最多${galeRicochetConfig.maxTotalHitsPerCast}次命中）。`,
+    en: () => `Strike targets with wind magic and chain to nearby enemies. Chain damage is 80%, 60%, then 40% (up to ${galeRicochetConfig.maxTotalHitsPerCast} total hits per cast).`,
+    "zh-TW": () => `以風屬性魔法攻擊目標並連鎖至附近敵人。連鎖傷害依序為80%、60%、之後40%（每次施放最多${galeRicochetConfig.maxTotalHitsPerCast}次命中）。`,
     legacy: () => "Golpea los objetivos seleccionados con magia de viento."
   },
   requirements: { weapons: [] },
@@ -194,16 +206,16 @@ var windBladeSkill = {
   deity: {
     name: { en: "Gale Ricochet", "zh-TW": "颶風彈射" },
     texts: [{
-      en: (rank) => `Gale Ricochet: ${galeRicochetBounceCount(rank)} additional hits, up to ${galeRicochetConfig.maxTotalHitsPerCast} total hits per cast; prioritizes unhit enemies, then repeats hits only when none remain (never the immediately previous target); damage starts at 85% and drops 10% per bounce to a 65% minimum; search radius ${Math.round(galeRicochetRadius(rank))}.`,
-      "zh-TW": (rank) => `颶風彈射：額外${galeRicochetBounceCount(rank)}次命中，每次施放最多${galeRicochetConfig.maxTotalHitsPerCast}次命中；優先命中尚未受擊的敵人，無可用目標時才允許重複命中（不可立即重複前一目標）；傷害從85%開始，每次彈射遞減10%，最低65%；搜索半徑${Math.round(galeRicochetRadius(rank))}。`
+      en: (rank) => `Gale Ricochet: ${galeRicochetBounceCount(rank)} additional hits, up to ${galeRicochetConfig.maxTotalHitsPerCast} per cast; prioritizes unhit enemies, then alternates targets. Chain damage is 80%, then 60%. With no other target in range, the current target can be hit again, damage falls to 40%, and that target is limited to ${galeRicochetConfig.maxSingleTargetHitsPerCast} hits per cast. Search radius ${Math.round(galeRicochetRadius(rank))}.`,
+      "zh-TW": (rank) => `颶風彈射：額外${galeRicochetBounceCount(rank)}次命中，每次施放最多${galeRicochetConfig.maxTotalHitsPerCast}次；優先命中尚未受擊的敵人，之後交替命中。連鎖傷害依序為80%、之後60%。範圍內沒有其他目標時可連續命中同一目標，傷害降至40%，該目標每次施放最多受擊${galeRicochetConfig.maxSingleTargetHitsPerCast}次。搜索半徑${Math.round(galeRicochetRadius(rank))}。`
     }],
     description: {
-      en: "Gale Ricochet chains Wind Blade hits with a shared per-cast hit cap, prioritizing unhit targets and repeating hits only after none remain.",
-      "zh-TW": "颶風彈射讓風刃連鎖命中，共用每次施放的命中上限，優先尚未受擊的敵人，沒有剩餘目標時才允許重複命中。"
+      en: "Gale Ricochet prioritizes unhit enemies and can repeatedly hit a lone target, up to five times per cast.",
+      "zh-TW": "颶風彈射優先命中尚未受擊的敵人；範圍內只剩單一目標時可連續命中，每次施放最多對其命中五次。"
     },
     galeRicochet: galeRicochetConfig,
     effects: () => [{
-      text: (rank) => `Gale Ricochet: ${galeRicochetBounceCount(rank)} bounces, up to ${galeRicochetConfig.maxTotalHitsPerCast} total hits per cast, 85%→65% damage, unhit targets first, ${Math.round(galeRicochetRadius(rank))}-unit radius.`,
+      text: (rank) => `Gale Ricochet: ${galeRicochetBounceCount(rank)} bounces, up to ${galeRicochetConfig.maxTotalHitsPerCast} total hits per cast, 80%→60% damage. A lone target can be hit up to ${galeRicochetConfig.maxSingleTargetHitsPerCast} times, with damage falling to 40%. Radius: ${Math.round(galeRicochetRadius(rank))}.`,
       mod: () => {
       }
     }]
@@ -230,6 +242,7 @@ var windBladeSkill = {
             : Math.floor(game.time / galeRicochetConfig.reservationWindow);
           const session = createGaleRicochetSession(game, ricochetSessions, castIdentity);
           session.primaryHitCount++;
+          session.hitCounts.set(target, (session.hitCounts.get(target) ?? 0) + 1);
           const primaryHit = {
             enemy: target,
             position: { x: target.x, y: target.y },
