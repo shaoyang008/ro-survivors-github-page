@@ -71,7 +71,7 @@ try {
     return (await response.json()).save;
   });
   assert.ok(!JSON.stringify(freshSave).includes("smoke-sentinel"));
-  await session.page.locator("#mochi-dev-exit").click().catch(error => {
+  await session.page.locator("#mochi-dev-exit").evaluate(button => button.click()).catch(error => {
     if (!session.page.isClosed()) throw error;
   });
   assert.equal(await session.closed, "exit");

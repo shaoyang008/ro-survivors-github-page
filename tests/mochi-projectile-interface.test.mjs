@@ -44,7 +44,7 @@ const native = new Function("mochiProjectileImpact", `
 `)(mochiProjectileImpact);
 const nativeFactory = new Function("FP", "initializeMochiProjectile", `
   ${projectileFactory}
-  return mochiProjectileV24;
+  return (game, skill, ...args) => mochiProjectileV24(game, skill, null, ...args);
 `)(native.FP, initializeMochiProjectile);
 
 function sprite() {
@@ -61,7 +61,8 @@ function fixture() {
     difficulty: { easy: 1 }, basicAttack: "basic", stillTime: 0,
     heightAt: () => 0, damageMultiplier: () => 2, petrifiedMult: () => 1,
     hitElementMult: () => 1, buffValue: () => 0, logDamage() {}, addNumber() {},
-    applyStatus() {}, mageDeityHit() {}, fxRoom: () => false
+    applyStatus() {}, mageDeityHit() {}, fxRoom: () => false,
+    mochiMageWindSource: () => false, mochiMageWindBonuses: () => ({ chance: 0, damage: 0 })
   });
   return game;
 }
@@ -140,7 +141,7 @@ test("child projectiles are deferred, isolated, non-recursive and respect the na
   assert.equal(child.damage, 25);
   assert.equal(child.pierce, 0);
   assert.equal(child.view.alpha, .5);
-  assert.equal(child.hit.has(target), true);
+  assert.equal(child.mochiExcludeEnemy, target);
   assert.equal(child.hitOpts.afterHit, undefined);
   assert.deepEqual(created, [["example", 1, false, 0x344455]]);
   const secondTarget = enemy();
@@ -154,6 +155,38 @@ test("child projectiles are deferred, isolated, non-recursive and respect the na
     damageCoefficient: 1, sprite: "x", source: "x", pierce: 0,
     lifetime: 1, radius: 1, hit: { afterHit() {} }
   }, native.FP, makeSprite), /cannot contain callbacks/);
+});
+
+test("collision profiles coexist with repeat-hit projectile cooldowns", () => {
+  const game = fixture(), target = enemy(), radii = [];
+  game.enemiesOnSegment = (_x, _y, _endX, _endY, radius) => {
+    radii.push(radius);
+    return [target];
+  };
+  let collides = false;
+  const projectile = new native.FP(sprite(), 0, 0, 10, 0, 100, {
+    radius: 10, pierce: 5, hitOpts: { src: "example" }
+  });
+  projectile.mochiBallHit = new Map();
+  projectile.mochiCollisionProfile = {
+    radiusMultiplier: 1.5,
+    resolve: () => collides ? { damageMultiplier: .5 } : null
+  };
+  game.addProjectile(projectile);
+  game.updateProjectiles(.1, 100);
+  assert.equal(target.hp, 10000);
+  assert.equal(projectile.mochiBallHit.has(target), false);
+  collides = true;
+  game.time = 1.1;
+  game.updateProjectiles(.1, 100);
+  assert.equal(target.hp, 9850);
+  game.time = 1.2;
+  game.updateProjectiles(.1, 100);
+  assert.equal(target.hp, 9850);
+  game.time = 1.56;
+  game.updateProjectiles(.1, 100);
+  assert.equal(target.hp, 9700);
+  assert.deepEqual(radii, [15, 15, 15, 15]);
 });
 
 test("element validation, ghost authority and native deterministic RNG", () => {

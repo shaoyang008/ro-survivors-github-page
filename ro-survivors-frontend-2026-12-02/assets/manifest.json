@@ -1811,7 +1811,6 @@
     "mochi_rifle": "sounds/mochi_rifle_8f32ec2e4afe.wav",
     "mochi_shotgun": "sounds/mochi_shotgun_8986f9f8acb8.wav",
     "mochi_launcher": "sounds/mochi_launcher_96d3474269d7.wav",
-
     "poring_move": "sounds/poring_move.wav",
     "poring_attack": "sounds/poring_attack.wav",
     "poring_damage": "sounds/poring_damage.wav",
@@ -11590,13 +11589,21 @@
       "name": "Murasame",
       "slots": 2,
       "icon": "items/13012.png",
-      "description": ["Physical Ninja weapon.", "Type: Dagger", "Fixed attributes: STR, critical chance."]
+      "description": [
+        "Physical Ninja weapon.",
+        "Type: Dagger",
+        "Fixed attributes: STR, critical chance."
+      ]
     },
     "13014": {
       "name": "Hakujin",
       "slots": 1,
       "icon": "items/13014.png",
-      "description": ["Physical Ninja weapon.", "Type: Dagger", "Fixed attributes: STR, regeneration."]
+      "description": [
+        "Physical Ninja weapon.",
+        "Type: Dagger",
+        "Fixed attributes: STR, regeneration."
+      ]
     },
     "13030": {
       "name": "Dragon Killer",
@@ -11647,13 +11654,21 @@
       "name": "Raksasa",
       "slots": 0,
       "icon": "items/13076.png",
-      "description": ["Magic Ninja weapon.", "Type: Dagger", "Fixed attributes: INT, area."]
+      "description": [
+        "Magic Ninja weapon.",
+        "Type: Dagger",
+        "Fixed attributes: INT, area."
+      ]
     },
     "13078": {
       "name": "Mikatsuki",
       "slots": 0,
       "icon": "items/13078.png",
-      "description": ["Magic Ninja weapon.", "Type: Dagger", "Fixed attributes: INT, cast haste."]
+      "description": [
+        "Magic Ninja weapon.",
+        "Type: Dagger",
+        "Fixed attributes: INT, cast haste."
+      ]
     },
     "13101": {
       "name": "Six Shooter",
@@ -11800,7 +11815,11 @@
       "name": "Huuma Wing Shuriken",
       "slots": 0,
       "icon": "items/13300.png",
-      "description": ["Physical Ninja weapon.", "Type: Huuma Shuriken", "Fixed attributes: DEX, critical chance."]
+      "description": [
+        "Physical Ninja weapon.",
+        "Type: Huuma Shuriken",
+        "Fixed attributes: DEX, critical chance."
+      ]
     },
     "13301": {
       "name": "Huuma Giant Wheel Shuriken",
@@ -11840,7 +11859,11 @@
       "name": "Huuma Calm Mind",
       "slots": 2,
       "icon": "items/13304.png",
-      "description": ["Physical Ninja weapon.", "Type: Huuma Shuriken", "Fixed attributes: DEX, skill haste."]
+      "description": [
+        "Physical Ninja weapon.",
+        "Type: Huuma Shuriken",
+        "Fixed attributes: DEX, skill haste."
+      ]
     },
     "13420": {
       "name": "Red Lotus Sword",
@@ -18711,7 +18734,9 @@
     "str_bubble1": "str/str_bubble1/str.json",
     "str_bubble2": "str/str_bubble2/str.json",
     "str_bubble3": "str/str_bubble3/str.json",
-    "str_bubble4": "str/str_bubble4/str.json"
+    "str_bubble4": "str/str_bubble4/str.json",
+    "mochi_stormgust": "str/mochi_stormgust/str-alpha-v2.json",
+    "mochi_vermilion": "str/mochi_vermilion/str-alpha-v2.json"
   },
   "fxTextures": {
     "tex_poisonbottle": "fxtex/tex_poisonbottle.png",
