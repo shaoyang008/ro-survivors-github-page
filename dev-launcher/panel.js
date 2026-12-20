@@ -1,3 +1,5 @@
+import { CHUNIN_SKILL_IDS as devChuninSkills } from "../mochi-skills/ninja/progression.js";
+
 ;(() => {
   if (typeof Zi !== "function" || !document.body || typeof globalThis.__mochiDevExit !== "function") {
     throw new Error("Dev launcher bridge unavailable");
@@ -869,6 +871,12 @@
   function classSkillMap(game) {
     const result = new Map(VE(game.classDef.id, game.loadout.learned).map(def => [def.id, def]));
     for (const id of game.loadout.learned) if (we[id]) result.set(id, we[id]);
+    if (game.classDef.id === "ninja" && (character?.job === CHUNIN_JOB || character?.promotion === CHUNIN_JOB)) {
+      for (const id of devChuninSkills) {
+        if (!we[id]) throw new Error(`Unregistered Chunin skill: ${id}`);
+        result.set(id, we[id]);
+      }
+    }
     return result;
   }
 

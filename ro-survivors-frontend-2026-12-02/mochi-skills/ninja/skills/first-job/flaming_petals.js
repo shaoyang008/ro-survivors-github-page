@@ -1,4 +1,4 @@
-import { ninjaMarkConfig, applyNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn } from "../mechanics/elemental-marks.js";
+import { ninjaMarkConfig, applyNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn } from "../../mechanics/elemental-marks.js";
 
 var flamingPetalsOverkillConfig = Object.freeze({
   damageRatio: 0.5,

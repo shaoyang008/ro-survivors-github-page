@@ -1,4 +1,5 @@
 import { installMikiriEmpowerment } from "./soul.js";
+import { triggerCloneSkillEcho } from "../../mechanics/clone-skill-echo.js";
 
 var shadowSlashStats = Object.freeze({
   cooldown: 6,
@@ -89,7 +90,7 @@ function installShadowLine(weapon, engine) {
       });
       if ((!shadowVisual || shadowVisual(game,visual) !== true) && engine.sharedFxAvailable?.()) {
         engine.sharedFx(game).frameSequence({
-          manifestUrl:new URL("../../../assets/shadow/manifest.json",import.meta.url).href,
+          manifestUrl:new URL("../../../../assets/shadow/manifest.json",import.meta.url).href,
           anchor:{x,y}, ground:true, groundAngle:visual.angle,
           scale:width/shadowExecution.width,
           lengthScale:length/shadowExecution.fallbackLength/(width/shadowExecution.width)
@@ -118,7 +119,7 @@ export function installShadowSlashVisual(engine) {
     const direction = nearestDirection(visual.angle);
     const widthScale = visual.width / shadowExecution.width;
     engine.sharedFx(game).frameSequence({
-      manifestUrl: new URL("../../../assets/str/str_shadow_execution/ground_cut/manifest.json", import.meta.url).href,
+      manifestUrl: new URL("../../../../assets/str/str_shadow_execution/ground_cut/manifest.json", import.meta.url).href,
       anchor: {x: visual.origin.x, y: visual.origin.y},
       ground: true,
       groundAngle: visual.angle,
@@ -127,7 +128,7 @@ export function installShadowSlashVisual(engine) {
       onError: (error) => console.warn("[shadow-execution-ground]", error)
     });
     const effect = engine.sharedFx(game).frameSequence({
-      manifestUrl: new URL(`../../../assets/str/str_shadow_execution/d${direction}/manifest.json`, import.meta.url).href,
+      manifestUrl: new URL(`../../../../assets/str/str_shadow_execution/d${direction}/manifest.json`, import.meta.url).href,
       anchor: {x: visual.origin.x, y: visual.origin.y},
       ground: true,
       scale: 2 * widthScale,
@@ -209,6 +210,18 @@ var shadowSlashSkill = {
     };
     installShadowLine(weapon, engine);
     installMikiriEmpowerment(weapon);
+    const nativeFire = weapon.fire;
+    weapon.fire = function(game, ...args) {
+      const success = nativeFire.call(this, game, ...args);
+      if (success) {
+        const mod = this.mod(game);
+        const range = stats2.range * game.stats.reachMult * (1 + mod.reach) + 30;
+        triggerCloneSkillEcho(game, {
+          weapon: this, skillId: id, shape: "target", range, part: "Shadow Slash"
+        });
+      }
+      return success;
+    };
     return weapon;
   }
 };

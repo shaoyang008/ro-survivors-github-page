@@ -1,3 +1,7 @@
+import { triggerMirrorBladeDance } from "../../../../standalone-mirror-image.js";
+import { CHUNIN_JOB } from "../../progression.js";
+import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
+
 var soulBalance = Object.freeze({
   cooldown: 25,
   duration: 10,
@@ -28,7 +32,7 @@ const basicAttackEvents = new WeakMap();
 const wrappedBasicAttacks = new WeakSet();
 const mikiriVisuals = ["activate_back", "activate_front"].map(name => ({
   name,
-  manifestUrl: new URL(`../../../assets/str/str_ninja_mikiri/${name}/manifest.json`, import.meta.url).href
+  manifestUrl: new URL(`../../../../assets/str/str_ninja_mikiri/${name}/manifest.json`, import.meta.url).href
 }));
 
 function preloadMikiriVisuals(runtime) {
@@ -69,7 +73,7 @@ function playMikiriVisual(game, engine, constructors) {
 }
 
 function mikiriActive(game) {
-  const active = game.classDef?.id === "ninja" &&
+  const active = (game.classDef?.id === "ninja" || game.classDef?.id === CHUNIN_JOB) &&
     game.buffs.get("strInt")?.skill === "ninja_soul" &&
     game.buffValue("strInt") > 0 && game.stats.ext?.ninja_blade_mikiri > 0;
   if (!active) {
@@ -83,12 +87,22 @@ function mikiriActive(game) {
 }
 
 function wrapMikiriBasicAttack(game) {
-  if (game.classDef?.id !== "ninja") return;
+  if (game.classDef?.id !== "ninja" && game.classDef?.id !== CHUNIN_JOB) return;
   const weapon = game.weapons?.find(w => w.id === game.basicAttack);
   if (!weapon || wrappedBasicAttacks.has(weapon) ||
       typeof weapon.fire !== "function" || typeof weapon.shoots !== "function" ||
-      typeof weapon.cfg?.range !== "function") return;
+      typeof weapon.cfg?.range !== "function" || typeof weapon.mod !== "function") return;
   const fire = weapon.fire;
+  const mod = weapon.mod;
+  weapon.mod = function(run, ...args) {
+    const result = mod.call(this, run, ...args);
+    const attackSpeed = run.classDef?.id === CHUNIN_JOB
+      ? Math.max(0, run.stats.ext?.ninja_chunin_basic_attack_speed ?? 0)
+      : 0;
+    return attackSpeed > 0
+      ? { ...result, cd: Math.min(0.95, result.cd + attackSpeed) }
+      : result;
+  };
   weapon.fire = function(run, ...args) {
     if (this.id !== run.basicAttack || this.shoots(run)) return fire.call(this, run, ...args);
     const previous = basicAttackEvents.get(run);
@@ -129,7 +143,7 @@ export function installMikiriEmpowerment(weapon) {
 export function installNinjaBladeRuntimeHooks(hooks, skillTags, engine, constructors) {
   hooks.start.push(game => {
     wrapMikiriBasicAttack(game);
-    if (game.classDef?.id === "ninja" && engine.sharedFxAvailable?.()) {
+    if ((game.classDef?.id === "ninja" || game.classDef?.id === CHUNIN_JOB) && engine.sharedFxAvailable?.()) {
       void preloadMikiriVisuals(engine.sharedFx(game)).catch(error => console.warn("[mikiri-preload]", error));
     }
   });
@@ -153,6 +167,17 @@ export function installNinjaBladeRuntimeHooks(hooks, skillTags, engine, construc
     state.protectionUntil = game.time + 1;
     state.empowered = true;
     playMikiriVisual(game, engine, constructors);
+    triggerMirrorBladeDance(game);
+    const cooldownRanks = game.stats.ext?.ninja_chunin_flash_strike_mikiri ?? 0;
+    if (cooldownRanks > 0) {
+      const finalStrike = game.weapons?.find(weapon => weapon.id === "final_strike");
+      if (finalStrike && Number.isFinite(finalStrike.timer)) {
+        finalStrike.timer = Math.max(
+          0,
+          finalStrike.timer - CHUNIN_TALENT_BALANCE.finalStrike.mikiriCooldownReduction * cooldownRanks
+        );
+      }
+    }
   });
   hooks.hurt.push((game, damage) => {
     const state = mikiriByGame.get(game);
@@ -161,7 +186,7 @@ export function installNinjaBladeRuntimeHooks(hooks, skillTags, engine, construc
   });
   hooks.damageMult.push((game, _enemy, hit) => {
     const bonus = game.stats.ext?.ninja_blade_damage ?? 0;
-    if (!bonus || game.classDef?.id !== "ninja") return 1;
+    if (!bonus || (game.classDef?.id !== "ninja" && game.classDef?.id !== CHUNIN_JOB)) return 1;
     const weapon = game.weapons?.find(w => w.id === hit.src);
     const melee = weapon ? weapon.has("melee") && !(weapon.id === game.basicAttack && weapon.shoots?.(game)) :
       skillTags[hit.src]?.includes("melee");

@@ -158,7 +158,7 @@ function retaliate(game,engine,ward,rank,broken) {
   game.schedule(0,() => {
     if (game.player.dead || game.state === "over") return;
     if (engine.sharedFxAvailable?.()) engine.sharedFx(game).frameSequence({
-      manifestUrl:new URL("../../../assets/wave/manifest.json",import.meta.url).href,
+      manifestUrl:new URL("../../../../assets/wave/manifest.json",import.meta.url).href,
       anchor:{x,y},ground:true,scale:radius/136
     });
     for (const e of game.enemiesInRadius(x,y,radius)) {
@@ -217,7 +217,7 @@ export function installTatamiWardVisual(engine) {
     const loopNames = ["loop_back", "loop_front"];
     const zone = {expiresAt: state.expiresAt};
     const loops = loopNames.map((name) => runtime.frameSequence({
-      manifestUrl: new URL(`../../../assets/str/str_tatami_ward/${name}/manifest.json`, import.meta.url).href,
+      manifestUrl: new URL(`../../../../assets/str/str_tatami_ward/${name}/manifest.json`, import.meta.url).href,
       anchor: {x: state.position.x, y: state.position.y},
       ground: true,
       zone,
@@ -272,7 +272,7 @@ export function installTatamiWardVisual(engine) {
         if (nextState.lastAbsorptionAt !== null && nextState.lastAbsorptionAt !== lastAbsorptionAt) {
           lastAbsorptionAt = nextState.lastAbsorptionAt;
           const hit = runtime.frameSequence({
-            manifestUrl: new URL("../../../assets/str/str_tatami_ward/hit/manifest.json", import.meta.url).href,
+            manifestUrl: new URL("../../../../assets/str/str_tatami_ward/hit/manifest.json", import.meta.url).href,
             anchor: {x: nextState.position.x, y: nextState.position.y},
             ground: true,
             onError: (error) => console.warn("[tatami-ward-hit]", error)
@@ -297,7 +297,7 @@ export function installTatamiWardVisual(engine) {
         hitEffects.clear();
         if (nextState.terminationReason === "depleted") {
           runtime.frameSequence({
-            manifestUrl: new URL("../../../assets/str/str_tatami_ward/break/manifest.json", import.meta.url).href,
+            manifestUrl: new URL("../../../../assets/str/str_tatami_ward/break/manifest.json", import.meta.url).href,
             anchor: {x: nextState.position.x, y: nextState.position.y},
             ground: true,
             onError: (error) => console.warn("[tatami-ward-break]", error)

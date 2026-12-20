@@ -1,4 +1,4 @@
-import { ninjaMarkConfig, applyNinjaConductionMark } from "../mechanics/elemental-marks.js";
+import { ninjaMarkConfig, applyNinjaConductionMark } from "../../mechanics/elemental-marks.js";
 
 var WIND_BLADE_VISUAL_CONFIG = Object.freeze({
   textureUrl: "assets/fxtex/tex_huujin.png",

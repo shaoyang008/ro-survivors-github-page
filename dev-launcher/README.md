@@ -59,6 +59,9 @@ Automatic spawning is disabled as soon as the native single-player world is
 bound and can be enabled explicitly from the Combat controls. Exiting restores
 the native spawning method.
 
+For isolated testing, Chunin characters can also select registered Chunin
+skills that are not yet part of the normal skill offer pool.
+
 Natural EXP level-ups default to disabled for the disposable run. The Character
 tab contains a **Natural leveling** toggle that restores or blocks the native
 `gainExp` path. When disabled, drops and chests do not advance the in-run level;

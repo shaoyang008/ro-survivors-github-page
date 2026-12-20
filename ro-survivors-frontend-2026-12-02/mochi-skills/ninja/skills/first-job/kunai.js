@@ -1,5 +1,5 @@
 import { soulSpecializationTalents } from "./soul.js";
-import { showKunaiImpact, showKunaiProjectileFlight, showKunaiSprite } from "../projectile-fx.js";
+import { showKunaiImpact, showKunaiProjectileFlight, showKunaiSprite } from "../../projectile-fx.js";
 
 const throwingSpecializationKey = soulSpecializationTalents.throwing.split(".").pop();
 const kunaiElements = [

@@ -1,5 +1,5 @@
 import { talentNode, customTalent, ultimateTalent } from "./shared.js";
-import { soulSpecializationTalents } from "../skills/soul.js";
+import { soulSpecializationTalents } from "../skills/first-job/soul.js";
 
 const throwingSpecializationKey = soulSpecializationTalents.throwing.split(".").pop();
 const text = (en, zh) => ({ en, "zh-TW": zh });

@@ -1,4 +1,4 @@
-import { ninjaMarkConfig, applyNinjaFrostMark } from "../mechanics/elemental-marks.js";
+import { ninjaMarkConfig, applyNinjaFrostMark } from "../../mechanics/elemental-marks.js";
 
 var ICE_SHATTER_MANIFEST_URL = "assets/str/str_ice_shatter/manifest.json";
 var FREEZING_SPEAR_VISUAL_CONFIG = Object.freeze({

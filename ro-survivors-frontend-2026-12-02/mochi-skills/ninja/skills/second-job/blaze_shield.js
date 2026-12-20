@@ -1,0 +1,200 @@
+import { applyNinjaBurnMark, queryNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn } from "../../mechanics/elemental-marks.js";
+import { captureNinjaSkillScene, isNinjaSkillSceneCurrent, installNinjaSkillSceneCleanup } from "../../mechanics/skill-lifecycle.js";
+import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
+
+const config = CHUNIN_TALENT_BALANCE.blazeShield;
+
+function applyNinjaCardModifiers(weapon, { area = false } = {}) {
+  const nativeMod = weapon.mod;
+  weapon.mod = function(game) {
+    const mod = nativeMod.call(this, game);
+    const damage = this.eff("devDamage");
+    const cooldown = this.eff("devHaste");
+    const areaBonus = area ? this.eff("devArea") : 0;
+    return {
+      ...mod,
+      dmg: (1 + mod.dmg) * (1 + damage) - 1,
+      cd: mod.cd + cooldown,
+      area: mod.area + areaBonus
+    };
+  };
+}
+
+const states = new WeakMap();
+
+function clearState(game) {
+  states.delete(game);
+}
+
+function stateFor(game) {
+  let state = states.get(game);
+  if (state && !isNinjaSkillSceneCurrent(game, state.scene)) {
+    clearState(game);
+    state = null;
+  }
+  if (!state) {
+    state = {
+      scene: captureNinjaSkillScene(game, "blaze_field", clearState),
+      fields: [], nextMark: new WeakMap(), inside: new Set(), markInterval: config.markInterval
+    };
+    states.set(game, state);
+  }
+  return state;
+}
+
+function updateMarks(game, state) {
+  if (!isNinjaSkillSceneCurrent(game, state.scene)) {
+    clearState(game);
+    return;
+  }
+  state.fields = state.fields.filter(field =>
+    field.expiresAt > game.time && isNinjaSkillSceneCurrent(game, field.scene));
+  const inside = new Set();
+  for (const field of state.fields) {
+    for (const enemy of game.enemiesInRadius(field.x, field.y, field.radius)) {
+      if (enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time || inside.has(enemy)) continue;
+      inside.add(enemy);
+      if ((!state.inside.has(enemy) || (state.nextMark.get(enemy) ?? -Infinity) <= game.time) &&
+          applyNinjaBurnMark(game, enemy, 0, null, true)) {
+        state.nextMark.set(enemy, game.time + state.markInterval);
+      }
+    }
+  }
+  state.inside = inside;
+}
+
+export function ninjaBlazeBurnAcceleration(game, enemy) {
+  const state = states.get(game);
+  if (!state || !game.stats.ext.ninja_chunin_blazing_burn) return 1;
+  return state.fields.some(field => field.expiresAt > game.time && isNinjaSkillSceneCurrent(game, field.scene) &&
+    Math.hypot(enemy.x - field.x, enemy.y - field.y) <= field.radius)
+    ? 1 + config.burnAcceleration
+    : 1;
+}
+
+export function installBlazeShieldHooks(hooks) {
+  hooks.tick.push(game => {
+    const state = states.get(game);
+    if (state) updateMarks(game, state);
+  });
+}
+
+export const blazeShieldSkill = {
+  schemaVersion: 1,
+  id: "blaze_field",
+  job: "ninja",
+  legacyName: "Blaze Shield",
+  name: { en: "Blaze Shield", "zh-TW": "火炎陣" },
+  localization: { mode: "authored" },
+  icon: "nj_kaensin",
+  maxLevel: 1,
+  description: {
+    en: () => "Create a 2.5-meter fire field for 4 seconds. It hits for 16 magic damage coefficient every 0.5 seconds, applies Fire Marks on entry and every second, and applies a 4-second shared burn totaling 100% of each direct hit. Duration cards add up to 3 seconds.",
+    "zh-TW": () => "展開半徑2.5公尺、持續4秒的火炎陣，每0.5秒造成16係數魔法傷害；敵人進入時及之後每秒獲得火印記。直接命中附加持續4秒、總傷害等同命中值100%的共用燃燒。持續時間卡最多增加3秒。"
+  },
+  requirements: { weapons: [] },
+  classification: { registryType: "aoe", tags: ["area", "ground", "magic", "fire"] },
+  stats: config,
+  upgrades: [
+    // Keep legacy effect keys for saved upgrades; BuffSkill aspects supply these new picks.
+    { key: "devDamage", name: { en: "Damage", "zh-TW": "傷害" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
+    { key: "devHaste", name: { en: "Cooldown", "zh-TW": "冷卻時間" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
+    { key: "devArea", name: { en: "Area", "zh-TW": "範圍" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
+    { key: "fieldDuration", name: { en: "Duration", "zh-TW": "持續時間" }, base: 0, step: 1, max: config.durationCardCap, byRarity: [1, 1, 1, 1, 1], fmt: "s" }
+  ],
+  deity: {
+    name: { en: "Inferno Pillars", "zh-TW": "炎柱地獄" },
+    description: {
+      en: "Every second, strike the enemy with the most Fire Marks inside Blaze Shield with a 1.2-meter pillar for 30 magic damage coefficient; ties favor higher current HP.",
+      "zh-TW": "每秒在火炎陣內火印記最多的敵人處生成半徑1.2公尺炎柱，造成30係數魔法傷害；印記相同時選擇目前生命較高者。"
+    },
+    texts: [{
+      en: () => "Inferno Pillars: every second, a 1.2-meter pillar deals 30 magic damage coefficient at the enemy with the most Fire Marks; ties favor higher current HP.",
+      "zh-TW": () => "炎柱地獄：每秒在火印記最多的敵人處生成半徑1.2公尺炎柱，造成30係數魔法傷害；同層時優先目前生命較高者。"
+    }],
+    effects: () => [{
+      text: () => "Inferno Pillars",
+      mod: () => {}
+    }]
+  },
+  registryMetadata: {},
+  behavior(id, engine, { stats }) {
+    const skill = new engine.BuffSkill(id, engine.constant(stats.cooldown), (game, _level, weapon) => {
+      if (game.player.dead) return false;
+      const { x, y } = game.player, mod = weapon.mod(game);
+      const duration = stats.duration + Math.min(stats.durationCardCap, Math.max(0, weapon.eff("fieldDuration"))) +
+        (game.stats.ext.ninja_chunin_field_duration ?? 0);
+      const radius = stats.radiusMeters * engine.unitsPerMeter * game.stats.areaMult * (1 + mod.area);
+      const state = stateFor(game);
+      const field = { x, y, radius, expiresAt: game.time + duration, scene: state.scene };
+      state.markInterval = stats.markInterval;
+      state.fields.push(field);
+      game.player.cast();
+      engine.playSound("ef_firearrow", 0.5);
+      updateMarks(game, state);
+      const damage = stats.damage * (1 + mod.dmg) * (1 + (game.stats.ext.ninja_chunin_blaze_direct_damage ?? 0));
+      const afterHit = mod.hit?.afterHit;
+      const hit = {
+        ...mod.hit, src: id, part: "Blaze Shield", fromX: x, fromY: y,
+        afterHit(run, enemy, resolved, options) {
+          afterHit?.call(this, run, enemy, resolved, options);
+          if (enemy.hp > 0 && resolved > 0) {
+            run.schedule(0, () => {
+              if (states.get(run) === state && isNinjaSkillSceneCurrent(run, field.scene) &&
+                  !enemy.dead && !enemy.removed && enemy.hp > 0) {
+                applyNinjaCrimsonPetalScatterBurn(run, enemy, resolved, 0, 1);
+              }
+            });
+          }
+        }
+      };
+      const ticks = Math.floor(duration / stats.interval + 1e-9);
+      for (let tick = 1; tick <= ticks; tick++) {
+        game.schedule(tick * stats.interval, () => {
+          if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene) ||
+              game.time > field.expiresAt + 1e-9) return;
+          const effect = engine.ringBurstEffect(x, y, radius, 0xff7830, 0);
+          if (effect) game.addFx(effect);
+          for (const enemy of game.enemiesInRadius(x, y, radius)) {
+            if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene)) return;
+            if (!enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time)) {
+              game.damageEnemy(enemy, damage, { ...hit });
+            }
+          }
+        });
+      }
+      if (game.runItems.deityLevel(id) > 0) {
+        const { afterHit: _afterHit, ...pillarHit } = mod.hit;
+        const pillarRadius = stats.pillarRadiusMeters * engine.unitsPerMeter * game.stats.areaMult * (1 + mod.area);
+        const pillars = Math.floor(duration / stats.pillarInterval + 1e-9);
+        for (let pillar = 1; pillar <= pillars; pillar++) {
+          game.schedule(pillar * stats.pillarInterval, () => {
+            if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene) ||
+                game.time > field.expiresAt + 1e-9) return;
+            const targets = game.enemiesInRadius(x, y, radius).filter(enemy =>
+              !enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time));
+            targets.sort((a, b) => (queryNinjaBurnMark(game, b)?.stacks ?? 0) - (queryNinjaBurnMark(game, a)?.stacks ?? 0) || b.hp - a.hp);
+            const target = targets[0];
+            if (!target) return;
+            const px = target.x, py = target.y;
+            const effect = engine.ringBurstEffect(px, py, pillarRadius, 0xff7830, 0);
+            if (effect) game.addFx(effect);
+            for (const enemy of game.enemiesInRadius(px, py, pillarRadius)) {
+              if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene)) return;
+              if (!enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time)) {
+                game.damageEnemy(enemy, stats.pillarDamage * (1 + mod.dmg), {
+                  ...pillarHit, src: id, part: "Inferno Pillars", fromX: px, fromY: py
+                });
+              }
+            }
+          });
+        }
+      }
+      return true;
+    }, ["dmg", "cd", "area"]);
+    applyNinjaCardModifiers(skill, { area: true });
+    installNinjaSkillSceneCleanup(skill, clearState);
+    skill.noRepeat = true;
+    return skill;
+  }
+};

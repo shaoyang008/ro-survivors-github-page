@@ -6038,7 +6038,7 @@ function mochiCombatRandom(game){
 }
 function mochiProjectileV24(game,skill,target,...args){
     const p=new FP(...args);
-    if(skill.cfg&&(skill.cfg.mochiProjectileCreate||skill.cfg.mochiProjectileHit||skill.cfg.mochiLockTarget))initializeMochiProjectile(game,skill,p,target);
+    if(skill.cfg&&(skill.cfg.mochiProjectileCreate||skill.cfg.mochiProjectileHit||skill.cfg.mochiProjectileCollisionProfile||skill.cfg.mochiLockTarget))initializeMochiProjectile(game,skill,p,target);
     if(skill.mochiGunKey!=="rifle")return p;
     try{
         const x=p.x,y=p.y+35,anchor={x,y},g=new Qe();

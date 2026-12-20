@@ -1,5 +1,5 @@
 import { soulSpecializationTalents } from "./soul.js";
-import { showNinjaProjectileFlight } from "../projectile-fx.js";
+import { showNinjaProjectileFlight } from "../../projectile-fx.js";
 
 var throwingSpecializationKey = soulSpecializationTalents.throwing.split(".").pop();
 var phantomShuriken = Object.freeze({

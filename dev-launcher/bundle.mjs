@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const MAIN_PATH = "build/main-B5fPZH1M.js";
-const MAIN_SHA256 = "cd522ff83b0166496daa127ff0a2b2cc1414497006a3cafa81017e3be286d63e";
+const MAIN_SHA256 = "06c9cb78a0226ba67875255a26faf717b6db7d5859d43601ae31e43448e8c06c";
 const ENGINE_PATH = "build/soul_linker-JI7_ZzFw.js";
-const ENGINE_SHA256 = "e3569badf884106e9cea3790953248cc12cdb5910810fe3223b65e5893f26d73";
+const ENGINE_SHA256 = "3426bae66c27f5a39039262824d35dd30a36a9d0d48a082d9e72e2c7269e803b";
 
 function requireOnce(source, anchor, description) {
   const first = source.indexOf(anchor);
@@ -38,6 +38,8 @@ export async function validatedBundle(gameRoot) {
   requireOnce(main, "function Zi(", "native session start anchor");
   requireOnce(main, "function aG(a,e)", "native character creation lifecycle");
   requireOnce(main, "damageEnemy(e,t,s)", "native damage anchor");
+  requireOnce(main, "n.mochiCollisionProfile", "native projectile collision profile");
+  requireOnce(main, "killContext?.normalRewardMultiplier", "native ordinary reward modifier");
   requireOnce(main, "freshChoices(){", "native skill eligibility");
   requireOnce(main, "chooseSkillDeity(e){", "native deity selection");
   requireOnce(main, "const Mv = (a,", "native specialization selection");
@@ -52,6 +54,7 @@ export async function validatedBundle(gameRoot) {
   requireOnce(main, "setSkillDeity(e){", "native deity lifecycle");
   requireOnce(main, "syncSkillDeity(){", "native deity rank lifecycle");
   requireOnce(engine, "Mn as ActiveWeapon", "native active skill class");
+  requireOnce(engine, "skill.cfg.mochiProjectileCollisionProfile", "native projectile profile initializer");
   requireOnce(engine, "saveState(){", "native skill state serialization");
   requireOnce(engine, "loadState(e){", "native skill state restoration");
   return {

@@ -1,4 +1,5 @@
 import { installMikiriEmpowerment } from "./soul.js";
+import { triggerCloneSkillEcho } from "../../mechanics/clone-skill-echo.js";
 
 var hazeSlasherStats = Object.freeze({
   cooldown: 7,
@@ -275,7 +276,7 @@ var hazeSlasherSkill = {
         if (deityRank > 0) {
           const zone = createNinjaHazeMist(game, deityRank, hazeSlasherDeityConfig, engine.basicAttackConeVisual);
           if (engine.sharedFxAvailable?.()) engine.sharedFx(game).frameSequence({
-            manifestUrl: new URL("../../../assets/mist/manifest.json", import.meta.url).href,
+            manifestUrl: new URL("../../../../assets/mist/manifest.json", import.meta.url).href,
             anchor: zone, scale: zone.radius / 146, ground: true, zone
           });
         }
@@ -298,6 +299,18 @@ var hazeSlasherSkill = {
       }
     });
     installMikiriEmpowerment(weapon);
+    const nativeFire = weapon.fire;
+    weapon.fire = function(game, ...args) {
+      const success = nativeFire.call(this, game, ...args);
+      if (success) {
+        const mod = this.mod(game);
+        const radius = this.cfg.radius(this.level) * game.stats.areaMult * (1 + mod.area);
+        triggerCloneSkillEcho(game, {
+          weapon: this, skillId: id, shape: "area", radius, part: "Haze Slasher"
+        });
+      }
+      return success;
+    };
     return weapon;
   }
 };
