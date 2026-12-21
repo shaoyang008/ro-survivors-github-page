@@ -74,6 +74,7 @@ export const CHUNIN_TALENT_BALANCE = Object.freeze({
   }),
   blazeShield: Object.freeze({
     cooldown: 8,
+    castTime: 3,
     duration: 4,
     durationCardCap: 3,
     radiusMeters: 2.5,
@@ -87,6 +88,7 @@ export const CHUNIN_TALENT_BALANCE = Object.freeze({
   }),
   wateryEvasion: Object.freeze({
     cooldown: 12,
+    castTime: 3,
     duration: 6,
     durationCardCap: 3,
     radiusMeters: 4,

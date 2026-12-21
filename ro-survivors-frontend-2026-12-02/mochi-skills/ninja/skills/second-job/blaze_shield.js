@@ -142,11 +142,11 @@ export const blazeShieldSkill = {
   icon: "nj_kaensin",
   maxLevel: 1,
   description: {
-    en: () => "Create a 2.5-meter fire field for 4 seconds. It hits for 16 magic damage coefficient every 0.5 seconds, applies Fire Marks on entry and every second, and applies a 4-second shared burn totaling 100% of each direct hit. Duration cards add up to 3 seconds.",
-    "zh-TW": () => "展開半徑2.5公尺、持續4秒的火炎陣，每0.5秒造成16係數魔法傷害；敵人進入時及之後每秒獲得火印記。直接命中附加持續4秒、總傷害等同命中值100%的共用燃燒。持續時間卡最多增加3秒。"
+    en: () => "After a 3-second base cast, create a 2.5-meter fire field for 4 seconds. It hits for 16 magic damage coefficient every 0.5 seconds, applies Fire Marks on entry and every second, and applies a 4-second shared burn totaling 100% of each direct hit. Duration cards add up to 3 seconds.",
+    "zh-TW": () => "基礎詠唱3秒後展開半徑2.5公尺、持續4秒的火炎陣，每0.5秒造成16係數魔法傷害；敵人進入時及之後每秒獲得火印記。直接命中附加持續4秒、總傷害等同命中值100%的共用燃燒。持續時間卡最多增加3秒。"
   },
   requirements: { weapons: [] },
-  classification: { registryType: "aoe", tags: ["area", "ground", "magic", "fire"] },
+  classification: { registryType: "aoe", tags: ["area", "ground", "magic", "fire", "cast"] },
   stats: config,
   upgrades: [
     // Keep legacy effect keys for saved upgrades; BuffSkill aspects supply these new picks.
@@ -248,6 +248,8 @@ export const blazeShieldSkill = {
       }
       return true;
     }, ["dmg", "cd", "area"]);
+    skill.castTime = stats.castTime;
+    skill.castKind = "area";
     applyNinjaCardModifiers(skill, { area: true });
     installNinjaSkillSceneCleanup(skill, clearState);
     skill.noRepeat = true;

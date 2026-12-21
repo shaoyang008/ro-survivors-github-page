@@ -244,11 +244,11 @@ export const wateryEvasionSkill = {
   icon: "nj_suiton",
   maxLevel: 1,
   description: {
-    en: () => "Create a 4-meter water field for 6 seconds. Enemies are slowed by 30% for 1 second after leaving and gain a Frost Mark on entry and every second. Duration cards add up to 3 seconds.",
-    "zh-TW": () => "展開半徑4公尺、持續6秒的水遁，使敵人緩速30%，離開後持續1秒；敵人進入時及之後每秒獲得一層冰印記。持續時間卡最多增加3秒。"
+    en: () => "After a 3-second base cast, create a 4-meter water field for 6 seconds. Enemies are slowed by 30% for 1 second after leaving and gain a Frost Mark on entry and every second. Duration cards add up to 3 seconds.",
+    "zh-TW": () => "基礎詠唱3秒後展開半徑4公尺、持續6秒的水遁，使敵人緩速30%，離開後持續1秒；敵人進入時及之後每秒獲得一層冰印記。持續時間卡最多增加3秒。"
   },
   requirements: { weapons: [] },
-  classification: { registryType: "aoe", tags: ["area", "ground", "magic", "water"] },
+  classification: { registryType: "aoe", tags: ["area", "ground", "magic", "water", "cast"] },
   stats: config,
   upgrades: [
     // Keep legacy effect keys for saved upgrades; BuffSkill aspects supply these new picks.
@@ -305,6 +305,8 @@ export const wateryEvasionSkill = {
       updateFields(game, state, engine);
       return true;
     }, ["dmg", "cd", "area"]);
+    skill.castTime = stats.castTime;
+    skill.castKind = "area";
     applyNinjaCardModifiers(skill, { area: true });
     installNinjaSkillSceneCleanup(skill, clearState);
     skill.noRepeat = true;

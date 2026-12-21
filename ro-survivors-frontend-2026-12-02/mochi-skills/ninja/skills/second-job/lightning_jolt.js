@@ -372,6 +372,7 @@ var lightningJoltSkill = {
   behavior(id, engine, { stats: stats2 }) {
     const skill = new engine.AuraSkill(id, {
       halo: stats2.halo,
+      needEnemies: false,
       cd: engine.constant(stats2.cooldown),
       dmg: engine.relativeScale(stats2.damage, stats2.damagePerRank),
       radius: engine.relativeScale(stats2.radiusMeters * engine.unitsPerMeter, stats2.radiusPerRank),

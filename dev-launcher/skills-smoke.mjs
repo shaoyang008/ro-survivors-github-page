@@ -23,6 +23,7 @@ globalThis.__devSkillTest = {
   },
   grant(ids) { W.grantSkills(ids); },
   game() { return W; },
+  skill(id) { return W.weapons.find(weapon => weapon.id === id); },
   hero() { return Ht; },
   jobIndex(id) { return [...Wt, ...za].findIndex(job => job.id === id); },
   starterGear() {
@@ -162,6 +163,96 @@ try {
     await applyCapstone(page, id, talent);
     await page.waitForFunction(key => globalThis.__devSkillTest.game().stats.ext[key] === 1, stat);
     assert.equal(await page.evaluate(key => globalThis.__devSkillTest.hero().talents[key] ?? 0, talent), 0);
+  }
+  const castChecks = await page.evaluate(() => {
+    const api = globalThis.__devSkillTest;
+    const game = api.game();
+    const original = {
+      enemiesInRadius: game.enemiesInRadius, schedule: game.schedule, damageEnemy: game.damageEnemy,
+      deityLevel: game.runItems.deityLevel, addBuff: game.addBuff,
+      recomputeStats: game.recomputeStats, buffValue: game.buffValue,
+      dex: game.stats.dex, castHaste: game.stats.castHaste
+    };
+    let queries = 0;
+    let target = null;
+    let hits = 0;
+    const buffs = [];
+    const scheduled = [];
+    const skills = [];
+    try {
+      game.enemiesInRadius = () => { queries++; return target ? [target] : []; };
+      game.schedule = (_delay, callback) => { scheduled.push(callback); };
+      game.damageEnemy = () => { hits++; };
+      game.runItems.deityLevel = id => id === "lightning_strike" ? 1 : 0;
+      game.addBuff = id => { buffs.push(id); };
+      game.recomputeStats = () => {};
+      game.buffValue = () => 0;
+      game.stats.dex = 0;
+      game.stats.castHaste = 0;
+      const lightning = api.skill("lightning_strike");
+      skills.push(lightning);
+      lightning.clearScene(game);
+      const aim = lightning.aim(game);
+      const lightningCast = lightning.release(game, aim);
+      const lightningArmor = buffs.includes("mochiLightningArmor");
+      scheduled.length = 0;
+      target = { x: game.player.x, y: game.player.y };
+      const lightningWithTarget = lightning.fire(game);
+      for (const callback of scheduled.splice(0)) callback();
+      const lightningHits = hits;
+      target = null;
+      const fields = [];
+      for (const id of ["blaze_field", "water_escape"]) {
+        const skill = api.skill(id);
+        skills.push(skill);
+        skill.clearScene(game);
+        const duration = skill.finalCastTime(game);
+        game.stats.dex = 75;
+        const dexDuration = skill.finalCastTime(game);
+        game.stats.dex = 0;
+        game.stats.castHaste = 0.5;
+        const hastedDuration = skill.finalCastTime(game);
+        game.stats.castHaste = 0;
+        queries = 0;
+        skill.beginCast(game);
+        skill.tickCast(2.99, game);
+        const beforeRelease = queries;
+        skill.clearScene(game);
+        const interrupted = queries;
+        skill.beginCast(game);
+        skill.tickCast(2.99, game);
+        const beforeFinish = queries;
+        skill.tickCast(0.02, game);
+        fields.push({ duration, dexDuration, hastedDuration, beforeRelease, interrupted, beforeFinish, afterFinish: queries, tags: skill.tags });
+      }
+      return { aim: aim?.kind, lightningCast, lightningArmor, lightningWithTarget, lightningHits, fields };
+    } finally {
+      for (const skill of skills) skill.clearScene(game);
+      game.enemiesInRadius = original.enemiesInRadius;
+      game.schedule = original.schedule;
+      game.damageEnemy = original.damageEnemy;
+      game.runItems.deityLevel = original.deityLevel;
+      game.addBuff = original.addBuff;
+      game.recomputeStats = original.recomputeStats;
+      game.buffValue = original.buffValue;
+      game.stats.dex = original.dex;
+      game.stats.castHaste = original.castHaste;
+    }
+  });
+  assert.equal(castChecks.aim, "self");
+  assert.equal(castChecks.lightningCast, true);
+  assert.equal(castChecks.lightningArmor, true);
+  assert.equal(castChecks.lightningWithTarget, true);
+  assert.equal(castChecks.lightningHits, 1);
+  for (const field of castChecks.fields) {
+    assert.equal(field.duration, 3);
+    assert.equal(field.dexDuration, 1.5);
+    assert.ok(field.hastedDuration < 3);
+    assert.equal(field.beforeRelease, 0);
+    assert.equal(field.interrupted, 0);
+    assert.equal(field.beforeFinish, 0);
+    assert.ok(field.afterFinish > 0);
+    assert.ok(field.tags.includes("cast"));
   }
   await page.evaluate(() => {
     const game = globalThis.__devSkillTest.game();
