@@ -306,7 +306,8 @@ var hazeSlasherSkill = {
         const mod = this.mod(game);
         const radius = this.cfg.radius(this.level) * game.stats.areaMult * (1 + mod.area);
         triggerCloneSkillEcho(game, {
-          weapon: this, skillId: id, shape: "area", radius, part: "Haze Slasher"
+          weapon: this, skillId: id, shape: "area", radius, part: "Haze Slasher",
+          visual: decoy => this.cfg.fx(game, decoy.x, decoy.y, radius)
         });
       }
       return success;

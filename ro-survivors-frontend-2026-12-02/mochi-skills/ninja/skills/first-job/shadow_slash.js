@@ -157,6 +157,15 @@ var SHADOW_SLASH_VISUAL_CONFIG = Object.freeze({
   scale: 1,
   playbackSpeed: 1
 });
+function showShadowSlashVisual(game, engine, x, y) {
+  if (engine.sharedFxAvailable?.()) {
+    engine.sharedFx(game).frameSequence({
+      ...SHADOW_SLASH_VISUAL_CONFIG,
+      anchor: { x, y },
+      onError: (error) => console.warn("[shadow-slash-visual]", error)
+    });
+  }
+}
 var shadowSlashSkill = {
   schemaVersion: 1,
   id: "shadow_slash",
@@ -190,13 +199,7 @@ var shadowSlashSkill = {
       range: stats2.range,
       sound: stats2.sound,
       fx: (game, x, y) => {
-        if (game.runItems.deityLevel(id) <= 0 && engine.sharedFxAvailable?.()) {
-          engine.sharedFx(game).frameSequence({
-            ...SHADOW_SLASH_VISUAL_CONFIG,
-            anchor: { x, y },
-            onError: (error) => console.warn("[shadow-slash-visual]", error)
-          });
-        }
+        if (game.runItems.deityLevel(id) <= 0) showShadowSlashVisual(game, engine, x, y);
         return null;
       }
     });
@@ -217,7 +220,10 @@ var shadowSlashSkill = {
         const mod = this.mod(game);
         const range = stats2.range * game.stats.reachMult * (1 + mod.reach) + 30;
         triggerCloneSkillEcho(game, {
-          weapon: this, skillId: id, shape: "target", range, part: "Shadow Slash"
+          weapon: this, skillId: id, shape: "target", range, part: "Shadow Slash",
+          visual: (_decoy, targets) => {
+            for (const target of targets) showShadowSlashVisual(game, engine, target.x, target.y);
+          }
         });
       }
       return success;
