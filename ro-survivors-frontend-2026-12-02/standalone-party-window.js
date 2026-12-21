@@ -109,6 +109,10 @@ export function mountPartyWindow({root, jobName = () => "", stageName = () => ""
     try { place = text(stageName(target?.stage)); } catch {}
     const destinationLabel = state.proposedTrip ? "確認中" : "目的地";
     trip.textContent = room.quickQueue?"快速對戰・保持原隊伍配對中":room.mode==="pvp"?`${pvpFormat(room)} ${pvpRulesName(room)}`:state.connection !== "online" ? "正在連線戰鬥服務…" : place ? `${destinationLabel}：${target.diff?.pace ?? 1}× ${place}` : "";
+    if(room.warWaiting){
+      heading.textContent="公會戰等候中";
+      trip.textContent="請至公會情報組隊進場";
+    }
     panel.dataset.connection = state.connection;
     schedule();
   }

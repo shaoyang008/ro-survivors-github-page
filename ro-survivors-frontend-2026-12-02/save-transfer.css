@@ -77,6 +77,11 @@
 }
 .save-history-row p { margin-top: 3px; }
 .save-history-row .ro-btn { padding-inline: 10px; }
+@media (max-width: 359px) {
+  .save-history-row { gap: 4px; padding-inline: 5px; }
+  .save-history-row time { margin-inline-start: 4px; }
+  .save-history-row .ro-btn { padding-inline: 6px; }
+}
 #npc-text:has(> .save-warning) > ul { padding-inline-start: 1.5em; overflow-wrap: anywhere; }
 
 .save-code-option {

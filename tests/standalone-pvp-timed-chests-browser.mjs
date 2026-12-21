@@ -34,6 +34,8 @@ try{
  for(const p of people)await p.page.waitForFunction(()=>window.__timedTest.world()?.pvp&&window.__timedTest.world().coop.me,null,{timeout:120000});await wait(()=>room.pvp.view().startAt!==null);setTime(room.pvp.view().startAt);room.pvp.publish();
  for(const p of people){await p.page.waitForFunction(()=>window.__timedTest.world().coop.started);await p.page.evaluate(()=>{const g=window.__timedTest.world();g.god=true;g.autoPick=true;g.autoChest=false;g.weapons=[];g.spawn=()=>{};g.zeny=0;g.stats.freeChest=0;g.difficulty.pick=10;for(const e of g.enemies)g.vanishEnemy(e);});}
  assert.match(await first.locator('#pvp-scoreboard > b').innerText(),/獸人村/);
+ const opening=await first.evaluate(()=>{const g=window.__timedTest.world(),e=g.spawnEnemy('orc_warrior',1,false),stats={hp:e.maxHp,attack:e.damage,speed:e.def.speed,gem:e.gemMult,heroSpeed:g.classDef.speed};g.vanishEnemy(e);return stats;});
+ report.opening=opening;
  setTime(room.pvp.view().startAt+9999);await first.waitForTimeout(200);for(const p of people)assert.equal(await boxes(p),0);
  setTime(room.pvp.view().startAt+10000);for(const p of people)await p.page.waitForFunction(()=>window.__timedTest.world().pickups.filter(p=>p.kind==='chest'&&p.value===1&&!p.dead).length===1);
  report.checks.push('no box before ten seconds; each team receives exactly one native timed chest and teammates share its pickup');
@@ -74,6 +76,51 @@ try{
   report.checks.push('a second handoff after all prior boxes are opened preserves the ID cursor, so a new delivery cannot reuse a consumed pickup ID');
 
  }
+ // Exercise the new balance through the native spawn, movement and death
+ // paths, after verifying the unchanged native fee/card/handoff behavior.
+ for(const p of people)await p.page.evaluate(()=>{const g=window.__timedTest.world();g.weapons=[];for(const e of g.enemies)g.vanishEnemy(e);});
+ const growth=[];
+ for(const seconds of [120,180,300,390,480,599]){
+  setTime(room.pvp.view().startAt+seconds*1000);room.pvp.publish();
+  for(const p of people)await p.page.waitForFunction(t=>Math.abs(600-window.__timedTest.world().pvp.remaining()-t)<1&&Math.abs(window.__timedTest.world().waveTime-t)<1&&Math.abs(window.__timedTest.world().difficulty.speed-(1+Math.max(0,(t-180)/420)*.5))<.01,seconds);
+  const actual=await first.evaluate(()=>{
+   const g=window.__timedTest.world(),e=g.spawnEnemy('orc_warrior',1,false),stats={hp:e.maxHp,attack:e.damage,speed:e.def.speed,worldSpeed:g.difficulty.speed,heroSpeed:g.classDef.speed,seconds:600-g.pvp.remaining()};
+   const base=Object.getPrototypeOf(g).spawnEnemy.call(g,'orc_warrior',1,false);stats.baseHp=base.maxHp;stats.baseAttack=base.damage;stats.baseGem=base.gemMult;g.vanishEnemy(base);
+   // leadPoint uses the real movement formula, including the same world speed
+   // factor as live pursuit. An already spawned creature must accelerate too.
+   const walk=g.walk;g.walk=null;e.x=g.player.x-300;e.y=g.player.y;e.speedMult=1;
+   const mover=g.__timedMover??=Object.getPrototypeOf(g).spawnEnemy.call(g,'orc_warrior',1,false);mover.hp=mover.maxHp=1e9;mover.x=e.x;mover.y=e.y;mover.speedMult=1;const point=g.leadPoint(mover,1);stats.lead=Math.hypot(point.x-mover.x,point.y-mover.y);g.walk=walk;g.vanishEnemy(e);
+   const capture=forwarded=>{
+    const enemy=g.spawnEnemy('orc_warrior',1,false);enemy.pvpExtra=forwarded;
+    enemy.gemMult=999; // Simulate a replica/default or stale host multiplier.
+    g.stats.extraGemChance=0;g.stats.ext.orcArcherChance=0;
+    const values=[],drop=g.dropGem;g.dropGem=(x,y,value)=>values.push(value);
+    try{g.killEnemy(enemy);}finally{g.dropGem=drop;}
+    return {mult:enemy.gemMult,gems:values.reduce((a,b)=>a+b,0),expected:enemy.def.exp*enemy.gemMult/g.coop.partyScale().count};
+   };
+   stats.natural=capture(false);stats.forwarded=capture(true);return stats;
+  });
+  const age=actual.seconds,late=Math.max(0,(age-120)/480)**1.25;
+  growth.push({...actual,seconds});report.growth=growth;
+  assert.ok(Math.abs(actual.hp/actual.baseHp-(1+age/600+late*.5))<.02,JSON.stringify(actual));
+  assert.ok(Math.abs(actual.attack/actual.baseAttack-(1+age/1200+late*.25))<.02,JSON.stringify(actual));
+  assert.equal(actual.speed,opening.speed);assert.equal(actual.heroSpeed,opening.heroSpeed);
+  assert.ok(Math.abs(actual.forwarded.mult/actual.natural.mult-.5)<.001,JSON.stringify(actual));
+  for(const reward of [actual.natural,actual.forwarded])assert.ok(Math.abs(reward.gems-reward.expected)<=1,JSON.stringify(actual));
+  if(seconds===120)assert.ok(Math.abs(actual.natural.mult/actual.baseGem-1.8)<.005);
+  if(seconds>=480)assert.ok(Math.abs(actual.natural.mult/actual.baseGem-2)<.005);
+ }
+ assert.ok(Math.abs(growth.at(-1).lead/growth[0].lead-1.5)<.01,JSON.stringify(growth));
+ const lateChests=await first.evaluate(()=>{
+  const g=window.__timedTest.world(),count=()=>g.pickups.filter(p=>p.kind==='chest'&&!p.dead).length;
+  g.zeny=0;g.autoChest=false;g.stats.freeChest=0;const fee=g.chestCost(),speed=g.difficulty.speed;g.difficulty.speed=1;const baseFee=g.chestCost();g.difficulty.speed=speed;
+  const before=count();for(const forwarded of [false,true]){const e=g.spawnEnemy('orc_warrior',1,false,undefined,true);if(!e.elite)throw Error('native elite fixture failed');e.pvpExtra=forwarded;g.killEnemy(e);}
+  return {added:count()-before,fee,baseFee};
+ });
+ assert.equal(lateChests.added,2);assert.equal(lateChests.fee,lateChests.baseFee);
+ report.checks.push('both native and forwarded elites still drop their guaranteed chest late in the match; time acceleration does not change the native opening fee');
+ for(const p of people)assert.equal(await p.page.evaluate(()=>window.__timedTest.snapshot()),p.save);
+ report.growth=growth;report.checks.push('native PvP HP/attack preserve the opening then reach the new cap; actual movement accelerates after three minutes without speeding up the hero or compounding transfers; kill-time EXP caps at 2x and forwarded kills receive half even with stale gem metadata');
  assert.deepEqual(report.errors,[]);report.ok=true;
 }catch(e){report.failure=e.stack;console.error(e.stack);report.state=[...app.rooms.values()].map(r=>r.pvp?.view());for(const [i,p]of people.entries())await p.page.screenshot({path:fileURLToPath(new URL('failure-'+i+'.png',results))}).catch(()=>{});process.exitCode=1;}
 finally{await writeFile(new URL('report.json',results),JSON.stringify(report,null,2));await browser?.close();server.kill('SIGTERM');await app.close();}

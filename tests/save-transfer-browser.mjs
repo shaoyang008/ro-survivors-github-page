@@ -32,15 +32,8 @@ try {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", route => route.request().url().startsWith(url) ? route.continue() : route.abort());
-  // Only this browser fixture skips the bulk combat texture preload. The
-  // character selector, storage, dialogs and download handlers run unchanged.
-  const assets = await readFile(new URL("ro-survivors-frontend-2026-12-02/build/soul_linker-JI7_ZzFw.js", root), "utf8");
-  const preload = "this.bgm.set(u,Ys+m);const s=Object.entries(o.items??{})";
-  assert.equal(assets.split(preload).length, 2);
-  await page.route("**/build/soul_linker-JI7_ZzFw.js", route => route.fulfill({
-    contentType: "text/javascript",
-    body: assets.replace(preload, "this.bgm.set(u,Ys+m);if(e)e(1);if(this.manifest)return;const s=Object.entries(o.items??{})"),
-  }));
+  // The normal title only loads startup assets. Keep its real asset loader
+  // so save verification exercises the same paths as a new player.
   const main = await readFile(new URL("ro-survivors-frontend-2026-12-02/build/main-B5fPZH1M.js", root), "utf8");
   await page.route("**/build/main-B5fPZH1M.js", route => route.fulfill({contentType: "text/javascript", body: main + `
     window.makeSaveFixture = () => {

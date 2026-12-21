@@ -28,6 +28,20 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
   function lock(value){getParty()?.lockChallenge(value);}
   const packet=(type,extra={})=>({type,inviteId:active.c.inviteId,...extra});
   async function send(to,data){try{const result=await getNetwork()?.sendParty(to,data);return result?.ok===true;}catch{return false;}}
+  const wakeRetries=tx=>{for(const retry of tx.retries)retry.resolve();tx.retries.clear();};
+  // Inbox ACKs can arrive after the authenticated reply or disappear when a
+  // player leaves town for battle. Never roll back a newer handshake state.
+  // Retry the same invitation within its existing deadline; receivers already
+  // make every step idempotent. No extra wait is added to successful delivery.
+  async function deliver(tx,to,data,confirmed=()=>false){
+    while(active===tx){
+      const ok=await send(to,data);
+      if(active!==tx)return tx.committed;
+      if(ok||confirmed())return true;
+      await new Promise(resolve=>tx.retries.add({at:now()+1000,resolve}));
+    }
+    return tx.committed;
+  }
   function current(c){
     const side=c.teams.findIndex(t=>t.includes(id)),group=ownGroup(c.size);
     return side>=0&&group&&group.room===c.rooms[side]&&JSON.stringify(group.peers)===JSON.stringify(c.teams[side])&&JSON.stringify(group.mids)===JSON.stringify(c.mids[side]);
@@ -35,11 +49,11 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
   function finish(message="",broadcast=true){
     const tx=active;if(!tx)return;
     if(tx.committed)return;
-    active=null;tx.stage?.close();lock(false);emit();
+    active=null;wakeRetries(tx);tx.stage?.close();lock(false);emit();
     if(broadcast)for(const other of tx.c.teams.flat())if(other!==id)void send(other,{type:"pvp-cancel",inviteId:tx.c.inviteId});
     if(message)notify(message);
   }
-  function make(c,phase){active={c,phase,deadline:c.expiresAt,armed:new Set([id]),seated:new Set(),launch:new Set(),stage:null,pending:false,committed:false};lock(true);emit();return active;}
+  function make(c,phase){active={c,phase,deadline:c.expiresAt,armed:new Set([id]),seated:new Set(),launch:new Set(),retries:new Set(),stage:null,pending:false,committed:false};lock(true);emit();return active;}
   function eligibility(peerId,size,rules="character"){
     if(rules==="duel"&&!getNetwork()?.peer(peerId)?.pvpDuels)return "對方版本尚未支援決鬥，請對方更新遊戲。";
     if(destroyed||active)return "目前已有邀戰，請先完成或取消。";
@@ -60,7 +74,7 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
     if(new Set(names).size!==names.length){notify("兩隊有同名角色，請先更換角色名稱後再邀戰。");return false;}
     const c={type:"pvp-request",inviteId:makeId(),...rules==="duel"?{rules}:{},size,teams:[a.peers,b.peers],rooms:[a.room,b.room],mids:[a.mids,b.mids],expiresAt:now()+PVP_CHALLENGE_MS};
     const tx=make(c,"waiting");seen.add(c.inviteId);cooldowns.set(peerId,now());if(cooldowns.size>500)cooldowns.delete(cooldowns.keys().next().value);
-    const results=await Promise.all([send(b.peers[0],c),...a.peers.slice(1).map(peer=>send(peer,{...c,type:"pvp-team"}))]);
+    const results=await Promise.all([deliver(tx,b.peers[0],c,()=>tx.accepted),...a.peers.slice(1).map(peer=>deliver(tx,peer,{...c,type:"pvp-team"},()=>tx.armed.has(peer)))]);
     if(active===tx&&results.some(ok=>!ok))finish("邀戰未能送達，原隊伍仍保留。請稍後再試。");
     return active===tx;
   }
@@ -69,8 +83,10 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
     if(!current(tx.c)){finish("隊伍已改變，請重新邀戰。");return;}
     tx.phase="preparing";tx.deadline=now()+PVP_CHALLENGE_MS;emit();
     const ally=tx.c.teams[1].slice(1);
-    if((await Promise.all(ally.map(peer=>send(peer,{...tx.c,type:"pvp-team"})))).some(ok=>!ok)){if(active===tx)finish("隊友未能確認邀戰，原隊伍仍保留。");return;}
-    if(active===tx&&!await send(tx.c.teams[0][0],packet("pvp-answer",{status:"accepted"})))finish("未能確認接受邀戰，原隊伍仍保留。");
+    if((await Promise.all(ally.map(peer=>deliver(tx,peer,{...tx.c,type:"pvp-team"})))).some(ok=>!ok)){if(active===tx)finish("隊友未能確認邀戰，原隊伍仍保留。");return;}
+    if(active!==tx)return;
+    const accepted=await deliver(tx,tx.c.teams[0][0],packet("pvp-answer",{status:"accepted"}),()=>tx.pending||!!tx.stage);
+    if(active===tx&&!accepted)finish("未能確認接受邀戰，原隊伍仍保留。");
   }
   function decline(){const tx=active;if(!tx||tx.phase!=="incoming")return;void send(tx.c.teams[0][0],packet("pvp-answer",{status:"declined"}));finish("已拒絕邀戰。",false);}
   async function seat(tx,slot,code=null){
@@ -80,7 +96,7 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
     try{
       const stage=await getParty().stageChallenge({code,teamSize:tx.c.size,rules:tx.c.rules??"character",
         onRoom:()=>{if(active===tx)void progress(tx);},
-        onStart:()=>{if(active===tx){tx.committed=true;active=null;emit();}},
+        onStart:()=>{if(active===tx){tx.committed=true;active=null;wakeRetries(tx);emit();}},
         onError:()=>{if(active===tx)finish("對戰房準備失敗，原隊伍仍保留。請重新邀戰。");},
       });
       if(active!==tx){if(!tx.committed)stage?.close();return;}
@@ -98,25 +114,26 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
     if(!tx.reported){
       tx.reported=true;
       if(id===tx.c.teams[0][0])tx.seated.add(id);
-      else if(!await send(tx.c.teams[0][0],packet("pvp-seated",{slot:tx.slot}))){if(active===tx)finish("未能確認入房，邀戰取消。");return;}
+      else if(!await deliver(tx,tx.c.teams[0][0],packet("pvp-seated",{slot:tx.slot}),()=>tx.phase==="launching")){if(active===tx)finish("未能確認入房，邀戰取消。");return;}
     }
+    if(active!==tx)return;
     const total=tx.c.size*2;
     if(id!==tx.c.teams[0][0]){
       if(tx.launchAsked&&room.members.length===total&&room.members.every(m=>m.online&&m.ready)){
         tx.phase="launching";tx.deadline=now()+150000;tx.launchAsked=false;emit();
-        if(!await send(tx.c.teams[0][0],packet("pvp-launch-ack"))&&active===tx)finish("未能確認出發，原隊伍仍保留。");
+        if(!await deliver(tx,tx.c.teams[0][0],packet("pvp-launch-ack"))&&active===tx)finish("未能確認出發，原隊伍仍保留。");
       }
       return;
     }
     if(tx.seated.size<total){
       const next=tx.seated.size;
-      if(next>0&&next<total&&tx.inviting!==next){tx.inviting=next;if(!await send(tx.c.teams.flat()[next],{...tx.c,type:"pvp-stage",code:room.code,slot:next})){if(active===tx)finish("隊員未能進入對戰房，原隊伍仍保留。");}}
+      if(next>0&&next<total&&tx.inviting!==next){tx.inviting=next;const peer=tx.c.teams.flat()[next];if(!await deliver(tx,peer,{...tx.c,type:"pvp-stage",code:room.code,slot:next},()=>tx.seated.has(peer))){if(active===tx)finish("隊員未能進入對戰房，原隊伍仍保留。");}}
       return;
     }
     if(room.members.length!==total||!room.members.every(m=>m.online&&m.ready))return;
     if(tx.phase!=="launching"&&tx.phase!=="starting"){
       tx.phase="launching";tx.deadline=now()+150000;tx.launch.add(id);emit();
-      const sent=await Promise.all(tx.c.teams.flat().filter(p=>p!==id).map(p=>send(p,packet("pvp-launch"))));
+      const sent=await Promise.all(tx.c.teams.flat().filter(p=>p!==id).map(p=>deliver(tx,p,packet("pvp-launch"),()=>tx.launch.has(p))));
       if(active===tx&&sent.some(ok=>!ok))finish("隊員未能確認出發，原隊伍仍保留。");
     }
     if(active===tx&&tx.phase==="launching"&&tx.launch.size===total){tx.phase="starting";emit();if(!tx.stage.start())finish("無法開始對戰，原隊伍仍保留。");}
@@ -137,7 +154,7 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
       // A captain can accept near the invitation deadline. Give followers the
       // same preparation window instead of expiring while their seat opens.
       if(data.type==="pvp-team"){tx.deadline=Math.max(data.expiresAt,now())+PVP_CHALLENGE_MS;emit();}
-      if(data.type==="pvp-team"&&!await send(data.teams[0][0],packet("pvp-armed"))&&active===tx)finish("未能確認隊伍邀戰，原隊伍仍保留。");
+      if(data.type==="pvp-team"&&!await deliver(tx,data.teams[0][0],packet("pvp-armed"),()=>tx.pending||!!tx.stage)&&active===tx)finish("未能確認隊伍邀戰，原隊伍仍保留。");
       return;
     }
     const tx=active;if(!tx||data.inviteId!==tx.c.inviteId)return;
@@ -154,6 +171,11 @@ export function createTownPvpChallenges({id,name,getNetwork,getParty,onChange=()
     }else if(data.type==="pvp-launch-ack"&&id===coordinator&&tx.phase==="launching"){tx.launch.add(message.id);void progress(tx);return;}
     if(active===tx&&id===coordinator&&tx.accepted&&tx.armed.size===all.length&&!tx.stage&&!tx.pending)void seat(tx,0);
   }
-  function tick(){const tx=active;if(!tx)return;if(now()>=tx.deadline){finish("邀戰已逾時，原隊伍仍保留。請重新邀戰。");return;}if(!["launching","starting"].includes(tx.phase)&&(!current(tx.c)||tx.c.teams.flat().some(p=>p!==id&&!getNetwork()?.peer(p))))finish("有隊員離線或隊伍改變，邀戰取消。");}
+  function tick(){
+    const tx=active;if(!tx)return;
+    if(now()>=tx.deadline){finish("邀戰已逾時，原隊伍仍保留。請重新邀戰。");return;}
+    if(!["launching","starting"].includes(tx.phase)&&(!current(tx.c)||tx.c.teams.flat().some(p=>p!==id&&!getNetwork()?.peer(p)))){finish("有隊員離線或隊伍改變，邀戰取消。");return;}
+    for(const retry of tx.retries)if(now()>=retry.at){tx.retries.delete(retry);retry.resolve();}
+  }
   return {request,receive,accept,decline,tick,eligibility,get busy(){return !!active;},presence:()=>challengeParty(state().room,state().me),cancel(){if(active&&!['launching','starting'].includes(active.phase))finish("已取消邀戰，原隊伍仍保留。");},destroy(){if(!destroyed){finish("",true);destroyed=true;}}};
 }

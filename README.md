@@ -332,7 +332,7 @@ P(row, col, "existing_key", {
 
 私人站點由 Nginx Basic Auth 保護，玩家再輸入 ID。這是熟人伺服器的信任模式，不等於每個帳號有獨立的強認證，也不適合直接作為公共經濟系統。原生 `en() = !!se && !Mt()` 並非單純登入 flag；會切換商店、精煉、郵件、寶石等遠端 API。**禁止全域 force online mode。**
 
-`private-account.js` 使用 localStorage Proxy、account prefix、tab lease、local journal 與 revision 驗證。進度 key 使用明確 allowlist，包括：
+`private-account.js` 使用原版 `save-slots.js` 的 account namespace、`save-transfer.js` 的序列化／驗證／還原，以及 Mochi HTTP backend 的 tab lease、revision 與 dirty marker。原生進度 storage wrapper 透過 `writeSaveSlot` 通知 private adapter，不再 Proxy window.localStorage。進度 key 使用明確 allowlist，包括：
 
 ```text
 ro-survivors.characters.v1
@@ -345,7 +345,7 @@ ro-survivors.run.v1.<id>
 ro-survivors.stages-seen.v1.<id>
 ```
 
-上例來自 1.8.0 整合 payload，非全部 browser key。session ID、pending journal、lease 不應誤列為玩家進度。新增任何持久化資料（localStorage、IndexedDB、cache、server state）前先確認 account scope、snapshot、restore、revision 與跨 tab 行為。原版 save-history IndexedDB 不受 Proxy 自動隔離，是我們停用本機歷史還原的原因之一。
+上例來自 1.8.0 整合 payload，非全部 browser key。session ID、pending journal、lease 不應誤列為玩家進度。新增任何持久化資料（localStorage、IndexedDB、cache、server state）前先確認 account scope、snapshot、restore、revision 與跨 tab 行為。玩家匯入及歷史還原維持停用，避免繞過私人經濟與郵件 receipt 驗證。舊版 pending journal 僅用於單次遷移，成功驗證後移除；未同步進度保存在原版帳號 namespace。
 
 存檔格式為 `ro-survivors-save` v1；現行私人 API 使用 `PUT /api/private/save/{id}` 與 `{revision, save}`。HTTP 409 不能靜默蓋掉 pending progress。郵件 claim 需保留 receipt/idempotence 與現行保存流程；不要為新功能直接寫玩家 JSON 或改 revision 來避開 validation。
 

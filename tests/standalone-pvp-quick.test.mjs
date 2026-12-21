@@ -26,7 +26,7 @@ test('two solo quick players automatically enter a 1v1 character battle with fre
  assert.ok(a.client.room.quickQueue);assert.equal(a.starts.length,0);
  const b=await f.person('快戰乙',{quick:true,teamSize:1});await until(()=>a.starts.length===1&&b.starts.length===1);
  assert.notEqual(a.client.room.code,old);assert.equal(a.client.room.code,b.client.room.code);assert.equal(f.app.rooms.size,1);
- const room=a.client.room;assert.equal(room.trip.stage,'orc_village');assert.equal(room.pvpRulesVersion,3);assert.equal(room.quick,true);assert.equal(room.pvpRules,'character');assert.equal(room.teamSize,1);assert.equal(room.phase,'running');assert.deepEqual(room.members.map(m=>m.team),[0,1]);
+ const room=a.client.room;assert.equal(room.trip.stage,'orc_village');assert.equal(room.pvpRulesVersion,4);assert.equal(room.quick,true);assert.equal(room.pvpRules,'character');assert.equal(room.teamSize,1);assert.equal(room.phase,'running');assert.deepEqual(room.members.map(m=>m.team),[0,1]);
  assert.equal(JSON.parse(a.io.getItem('ro-party-session')).code,room.code);assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
 });
 

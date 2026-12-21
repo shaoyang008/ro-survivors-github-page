@@ -20,10 +20,22 @@ import {townRealtimeFixture} from "./fixtures/town-realtime.mjs";
 
 const root=new URL("../",import.meta.url),results=new URL("../test-results/world-boss-party/",import.meta.url);
 await mkdir(results,{recursive:true});
-// 20,000 points: seven outside players take it into phase two while the party waits.
+// 12,000 points: seven outside players take it into phase two while the party waits.
 const start=Date.now();
-const boss=createWorldBoss({times:"always",minutes:60,firstPool:20000,random:()=>.05,
-  now:()=>Date.UTC(2026,11,11,4,5)+(Date.now()-start)});
+let shift=0;
+const contributions=[];
+const boss=createWorldBoss({times:"always",minutes:60,firstPool:12000,random:()=>.05,
+  log(line){if(line.startsWith('{"type":"world_boss_contribution"'))contributions.push(JSON.parse(line));},
+  now:()=>Date.UTC(2026,11,11,4,5)+(Date.now()-start)+shift});
+// Capture the actual batches: the second hunt can include additional damage
+// before the forced last hit, and the two browsers do not tick in lockstep.
+const samples=[], submit=boss.report;
+boss.report=(request,at)=>{
+  const reply=submit(request,at);
+  if(request.points>0 && ["ok","capped"].includes(reply.reason))
+    samples.push({name:request.name,points:request.points,damage:request.rawDamage});
+  return reply;
+};
 const battle=createPartyServer({worldBoss:boss}),battleURL=await battle.listen();
 const server=spawn("python3",["serve_local.py","--no-browser","--port","0","--party-server",battleURL+"/"],{cwd:fileURLToPath(root)});
 const url=await new Promise((resolve,reject)=>{
@@ -119,7 +131,7 @@ try{
     await p.page.waitForFunction(()=>document.querySelector('.standalone-party .party-trip-text')?.textContent.includes("世界王討伐：蟻后"),null,{timeout:15000});
   }
   report.trip=await member.page.locator('.standalone-party .party-trip-text').textContent();
-  assert.match(report.trip,/2 倍速.*一場 10 分鐘/);
+  assert.match(report.trip,/2 倍速.*一場 15 分鐘/);
   async function startHunt(){
     for(const p of [leader,member]){
       if(!await p.page.locator('[data-party-action="ready"]').isVisible())await openPartyUI(p);
@@ -150,7 +162,7 @@ try{
   const [host,mate]=await startHunt();
   for(const p of [host,mate]){
     const left=await run(p,()=>window.__wbParty.run().left());
-    assert.ok(left>570&&left<=600,"Both players start with ten minutes after Maya arrives: "+left);
+    assert.ok(left>870&&left<=900,"Both players start with fifteen minutes after Maya arrives: "+left);
   }
   report.copies=await Promise.all([host,mate].map(p=>run(p,()=>{const m=window.__wbParty.maya();return{floor:m.hpFloor,scale:m.def.scale,maxHp:Math.round(m.maxHp)};})));
   for(const copy of report.copies)assert.equal(copy.floor,1,"every copy keeps her alive: "+JSON.stringify(report.copies));
@@ -179,13 +191,21 @@ try{
   report.feed=boss.view().event.feed.map(e=>`${e.type}:${e.name??""}`);
   assert.ok(report.feed.includes(`burrow:${host.name}`),"the host's burrow reaches the feed: "+JSON.stringify(report.feed));
 
-  // Ten minutes after she arrived the host makes her leave; both get their result.
+  // Fifteen minutes after she arrived the host makes her leave; both get their result.
   await run(host,()=>{const w=window.__wbParty.world(),r=window.__wbParty.run();w.time+=r.left()-.2;});
   for(const p of [host,mate])await p.page.waitForFunction(()=>window.__wbParty.world()?.state==="over"&&document.querySelector("#wb-result")?.textContent.includes("#"),null,{timeout:30000});
   report.results=await Promise.all([host,mate].map(p=>run(p,()=>({ended:window.__wbParty.run().ended,victory:document.body.innerText.includes("勝利！"),title:document.querySelector("#go-title").textContent,result:document.querySelector("#wb-result").textContent,hud:!!document.querySelector("#wb-hud")}))));
   for(const result of report.results){
     assert.equal(result.ended,"time");assert.equal(result.victory,false,"no victory loot countdown when she leaves");assert.equal(result.title,"討伐結束");assert.equal(result.hud,false);
     assert.match(result.result,/本場時間到/);assert.match(result.result,/#\d+ \/ 9/);
+  }
+  for(const p of [host,mate]){
+    const first=samples.filter(row=>row.name===p.name);
+    const damage=first.reduce((sum,row)=>sum+row.damage,0);
+    const rawShare=damage/report.copies[0].maxHp;
+    assert.ok(Math.abs(rawShare - (p === host ? .8 : .2)) < .02, "each client reports only their own HP damage");
+    const points=first.reduce((sum,row)=>sum+row.points,0);
+    assert.ok(Math.abs(points-rawShare*1000-100)<.01,"each member's half bonus adds points but no damage");
   }
   await mate.page.screenshot({path:fileURLToPath(new URL("member-result.png",results))});
 
@@ -202,10 +222,19 @@ try{
   }
   await run(leader,()=>window.__wbParty.ownMaya());
   const [finalHost,finalMate]=await startHunt();
+  // Bind returning players before the next full reporting interval.
+  for(const p of [leader,member])await run(p,()=>window.__wbParty.run().flush());
+  shift+=2000;
+  // The two hunters' totals across both runs now exceed each outside player's 600.
+  for(const p of [leader,member])await run(p,async()=>{
+    const r=window.__wbParty.run();r.add(600);await r.flush();
+  });
   for(let i=0;i<25&&boss.view().event.left>100;i++)
     boss.report({key:`anon:finish-${String(i).padStart(16,"0")}`,name:"外部",job:"wizard",run:`run-finish-${i}`,seq:1,points:Math.min(1000,boss.view().event.left-100)});
+  assert.equal(boss.view().event.left,100);
+  shift+=2000;
   // Both see the victory. Only the winning member gets the card at settlement.
-  // Leave the member's winning points unsent until the host reaches 10:00.
+  // Leave the member's winning points unsent until the host reaches 15:00.
   await run(finalMate,async()=>{const r=window.__wbParty.run();await r.flush();r.add(500);});
   await run(finalHost,()=>{const w=window.__wbParty.world();w.time+=window.__wbParty.run().left();});
   const victory="全服已擊敗蟻后！ 最後一擊: "+finalMate.name+"，獲得[蟻后卡片]";
@@ -219,19 +248,36 @@ try{
   }
   for(const p of [leader,member]){
     assert.equal(boss.view().event.lastHit?.name,finalMate.name);
+    const stats=contributions.filter(row=>row.name===p.name);
+    assert.equal(stats.length,1,"one contribution summary across both runs");
+    const submitted=samples.filter(row=>row.name===p.name);
+    assert.equal(stats[0].reports,submitted.length);
+    assert.equal(stats[0].rawPoints,submitted.reduce((sum,row)=>sum+row.points,0));
+    assert.equal(stats[0].rawDamage,submitted.reduce((sum,row)=>sum+row.damage,0));
     await p.page.locator('#wb-result [data-reward="participation"]').waitFor({timeout:35000});
     assert.equal(await p.page.locator('#wb-result [data-reward="last-hit"]').count(),p===finalMate?1:0);
+    const rank=boss.view().event.top.findIndex(row=>row.name===p.name)+1;
+    assert.ok(rank===1||rank===2);
+    const prize=await run(p,()=>window.__wbParty.run().rankReward);
+    assert.equal(prize.rank,rank);
+    assert.equal(prize.quality,5);
+    assert.equal(await p.page.locator('#wb-result [data-reward="rank"] small').textContent(),"貢獻獎");
   }
   report.rewards=await Promise.all([leader,member].map(p=>run(p,()=>window.__wbParty.rewards())));
   for (const [i,p] of [leader,member].entries())
     report.rewards[i].gear=report.rewards[i].gear.filter(item=>!previousGear.get(p).has(item.uid));
   const [owner,first]=report.rewards;
   assert.deepEqual(owner.pet,{name:"小后",intimacy:925});
-  assert.equal(owner.gear.length,1);
+  assert.equal(owner.gear.length,2);
   assert.ok([2234,2235,2615].includes(owner.gear[0].itemId));
   assert.equal(owner.gear[0].tier,4);
   assert.equal(first.pet?.intimacy,250);
-  assert.deepEqual(first.gear,[]);
+  assert.equal(first.gear.length,1);
+  for(const [i,p] of [leader,member].entries()){
+    const prize=await run(p,()=>window.__wbParty.run().rankReward);
+    const saved=report.rewards[i].gear.at(-1);
+    assert.deepEqual([saved.itemId,saved.quality,saved.tier,saved.ilvl],[prize.id,prize.quality,4,60]);
+  }
   for(const p of [leader,member])assert.equal(await run(p,()=>window.__wbParty.cards()),p===finalMate?1:0);
   // A reconnect to the south gate must reconstruct the same notice from state.
   await member.page.locator("#btn-restart").click();

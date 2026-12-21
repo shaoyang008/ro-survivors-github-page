@@ -70,7 +70,7 @@ try{
   page.on('response',async response=>{if(response.url().startsWith(base)&&response.status()>=400)console.error('Room API',index,response.status(),await response.text().catch(()=>'<response disposed>'));});
   page.on('console',message=>{if(message.type()==='error'&&!/Content Security Policy|Service Worker|service worker:|Failed to load resource/.test(message.text()))console.error('Game console',index,message.text().slice(0,600));});
   page.on('pageerror',e=>{report.errors.push(e.stack);console.error(e.stack);});
-  page.on('websocket',s=>s.on('framesent',f=>{try{const p=JSON.parse(f.payload);if(p.t==='run'||p.t.startsWith('pvp'))report.packets.push({player:index,type:p.t,k:p.d?.k});}catch{}}));
+  page.on('websocket',s=>s.on('framesent',f=>{try{const p=JSON.parse(f.payload);if(p.t==='run'||p.t.startsWith('pvp'))report.packets.push({player:index,type:p.t,k:p.d?.k,...p.t==='pvpKills'?{ids:p.kills.map(k=>k.nid)}:{}});}catch{}}));
   const instrumented=main.replace('async function loadStandalonePartyBattle(launch){','async function loadStandalonePartyBattle(launch){if(window.__holdPvpOpening){document.querySelector("#loading .loading-text").textContent="PVP 開場載入中…";gt("loading");await new Promise(resolve=>window.__releasePvpOpening=resolve);window.__holdPvpOpening=false;}');
   await page.route('**/build/main-B5fPZH1M.js',r=>r.fulfill({contentType:'text/javascript',body:instrumented+hook}));
   await page.route('**/standalone-pvp.js',r=>r.fulfill({contentType:'text/javascript',body:pvpSource.replace('  const update=coop.update.bind(coop);','  window.__pvpRuntime=()=>({finished,destroyed,outbox:[...outbox.keys()],elapsed:elapsed(),updates:window.__pvpUpdates});\n  const update=coop.update.bind(coop);').replace('  coop.update=dt=>{','  coop.update=dt=>{window.__pvpUpdates=(window.__pvpUpdates??0)+1;')}));
@@ -213,8 +213,19 @@ try{
  await pages[3].waitForFunction(()=>window.__pvpTest.world().enemies.filter(e=>e.pvpExtra&&!e.dead).every(e=>e.pvpBase?.hp===100));
  await pages[2].evaluate(()=>{Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
  await pages[3].waitForFunction(()=>window.__pvpTest.world().coop.isHost);
- await pages[3].evaluate(()=>{const g=window.__pvpTest.world();g.killEnemy(g.enemies.find(e=>e.pvpExtra&&!e.killed&&!e.dead));});
- for(let i=0;i<300&&room.pvp.view().teams[1].kills<2;i++)await new Promise(r=>setTimeout(r,30));assert.equal(room.pvp.view().teams[1].kills,2);
+ const handoffReward=await pages[3].evaluate(()=>{
+  const g=window.__pvpTest.world(),enemy=g.enemies.find(e=>e.pvpExtra&&!e.killed&&!e.dead),before=enemy.gemMult;
+  const natives=g.enemies.filter(e=>e.pvpExtra).map(e=>({nid:e.nid,hp:e.hp,state:e.state,paid:e.netPaid,killed:e.killed}));
+  g.killEnemy(enemy);
+  const i=g.script.waves.findIndex(w=>g.waveTime>=w.from&&g.waveTime<w.to),ref=g.waveRef[i<0?g.waveRef.length-1:i],native=g.script.ramp.gems*g.script.gemExp*ref.exp/enemy.def.exp;
+  return {before,paid:enemy.gemMult,native,seconds:600-g.pvp.remaining(),nid:enemy.nid,natives,host:g.coop.isHost,started:g.coop.started,runtime:window.__pvpRuntime?.()};
+ });
+ report.handoffReward=handoffReward;
+ assert.equal(handoffReward.before,1,'the native replica does not inherit reward metadata');
+ const expectedGemGrowth=1.8+.2*Math.min(1,Math.max(0,(handoffReward.seconds-120)/330));
+ assert.ok(Math.abs(handoffReward.paid/handoffReward.native-expectedGemGrowth*.5)<.001,JSON.stringify(handoffReward));
+ report.checks.push('a real forwarded creature killed after captain handoff still pays half EXP with native wave calibration');
+ for(let i=0;i<300&&room.pvp.view().teams[1].kills<2;i++)await new Promise(r=>setTimeout(r,30));assert.equal(room.pvp.view().teams[1].kills,2,JSON.stringify(handoffReward));
  setTime(time+3000);await pages[0].waitForFunction(()=>window.__pvpTest.world().enemies.filter(e=>e.pvpExtra).length===2);
  assert.equal(await pages[0].evaluate(()=>window.__pvpTest.world().enemies.filter(e=>e.pvpExtra).every(e=>Math.abs(e.maxHp-121)<1e-8&&Math.abs(e.damage-22.05)<1e-8&&e.pvpBase.hp===100)),true);
  report.checks.push('captain handoff preserves original bases; fractional current strength survives another return');
