@@ -7,7 +7,7 @@ var ninjaClass = {
   preserveLegacyTranslations: true,
   stats: { health: 90, speed: 165, armor: 0 },
   progression: { startSkill: "shuriken", castAction: "attack", tier: "extended", scaling: "ranged" },
-  skillPool: ["shuriken", "kunai", "huuma", "flaming_petals", "freezing_spear", "wind_blade", "ninja_soul", "haze_slasher", "shadow_slash", "flip_tatami"]
+  skillPool: ["shuriken", "kunai", "flaming_petals", "freezing_spear", "wind_blade", "ninja_soul", "haze_slasher", "shadow_slash", "flip_tatami"]
 };
 
 export { ninjaClass };

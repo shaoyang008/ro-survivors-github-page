@@ -6298,7 +6298,7 @@ function mochiCombatRandom(game){
 }
 function mochiProjectileV24(game,skill,target,...args){
     const p=new FP(...args);
-    if(skill.cfg&&(skill.cfg.mochiProjectileCreate||skill.cfg.mochiProjectileHit||skill.cfg.mochiLockTarget))initializeMochiProjectile(game,skill,p,target);
+    if(skill.cfg&&(skill.cfg.mochiProjectileCreate||skill.cfg.mochiProjectileHit||skill.cfg.mochiProjectileCollisionProfile||skill.cfg.mochiLockTarget))initializeMochiProjectile(game,skill,p,target);
 
     if(skill.id==="jupitel_thunder"&&mochiMageRank(game,skill.id)){
       const t=mochiMageDeityTuning;

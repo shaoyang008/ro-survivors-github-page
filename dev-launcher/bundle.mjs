@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const MAIN_PATH = "build/main-B5fPZH1M.js";
-const MAIN_SHA256 = "cd522ff83b0166496daa127ff0a2b2cc1414497006a3cafa81017e3be286d63e";
+const MAIN_SHA256 = "c20309a641d2035b17314b75c8b6142436438589779db67a34a2b8bf3d63041f";
 const ENGINE_PATH = "build/soul_linker-JI7_ZzFw.js";
-const ENGINE_SHA256 = "e3569badf884106e9cea3790953248cc12cdb5910810fe3223b65e5893f26d73";
+const ENGINE_SHA256 = "83f811a8e3effcb8649f1c0029746774120057c01d1469da137dd178667a383c";
 
 function requireOnce(source, anchor, description) {
   const first = source.indexOf(anchor);
@@ -31,13 +31,15 @@ export async function validatedBundle(gameRoot) {
     throw new Error(`Dev launcher: unsupported engine bundle SHA-256 ${engineHash}`);
   }
   requireOnce(account, `await import("./${MAIN_PATH}")`, "game bootstrap import");
-  requireOnce(html, 'src="./private-account.js?v=12"', "account bootstrap");
+  requireOnce(html, 'src="./private-account.js?v=13"', "account bootstrap");
   requireOnce(html, 'id="private-login-form"', "login form");
   requireOnce(html, 'id="charcreate"', "native character creation screen");
   requireOnce(html, 'id="hud"', "native gameplay HUD");
   requireOnce(main, "function Zi(", "native session start anchor");
   requireOnce(main, "function aG(a,e)", "native character creation lifecycle");
   requireOnce(main, "damageEnemy(e,t,s)", "native damage anchor");
+  requireOnce(main, "n.mochiCollisionProfile", "native projectile collision profile");
+  requireOnce(main, "killContext?.normalRewardMultiplier", "native ordinary reward modifier");
   requireOnce(main, "freshChoices(){", "native skill eligibility");
   requireOnce(main, "chooseSkillDeity(e){", "native deity selection");
   requireOnce(main, "const Mv = (a,", "native specialization selection");
@@ -52,6 +54,7 @@ export async function validatedBundle(gameRoot) {
   requireOnce(main, "setSkillDeity(e){", "native deity lifecycle");
   requireOnce(main, "syncSkillDeity(){", "native deity rank lifecycle");
   requireOnce(engine, "Mn as ActiveWeapon", "native active skill class");
+  requireOnce(engine, "skill.cfg.mochiProjectileCollisionProfile", "native projectile profile initializer");
   requireOnce(engine, "saveState(){", "native skill state serialization");
   requireOnce(engine, "loadState(e){", "native skill state restoration");
   return {

@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "format": "str-layer-atlas-json",
+  "fps": 30,
+  "frameCount": 9,
+  "durationMs": 300,
+  "canvas": {
+    "width": 220,
+    "height": 220
+  },
+  "anchor": {
+    "x": 110,
+    "y": 110
+  },
+  "padding": 2,
+  "atlases": [
+    {
+      "id": 0,
+      "image": "atlases/atlas-0.webp"
+    }
+  ],
+  "frames": [
+    {
+      "frame": 0,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 730,
+            "y": 2,
+            "width": 60,
+            "height": 47
+          },
+          "x": 94,
+          "y": 75,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 1,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 653,
+            "y": 2,
+            "width": 73,
+            "height": 59
+          },
+          "x": 94,
+          "y": 63,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 2,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 373,
+            "y": 2,
+            "width": 86,
+            "height": 75
+          },
+          "x": 94,
+          "y": 47,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 3,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 2,
+            "y": 2,
+            "width": 90,
+            "height": 79
+          },
+          "x": 94,
+          "y": 43,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 4,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 96,
+            "y": 2,
+            "width": 89,
+            "height": 79
+          },
+          "x": 94,
+          "y": 43,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 5,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 189,
+            "y": 2,
+            "width": 89,
+            "height": 79
+          },
+          "x": 94,
+          "y": 43,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 6,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 282,
+            "y": 2,
+            "width": 87,
+            "height": 77
+          },
+          "x": 95,
+          "y": 44,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 7,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 463,
+            "y": 2,
+            "width": 91,
+            "height": 75
+          },
+          "x": 95,
+          "y": 45,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 8,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 558,
+            "y": 2,
+            "width": 91,
+            "height": 70
+          },
+          "x": 98,
+          "y": 48,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    }
+  ]
+}

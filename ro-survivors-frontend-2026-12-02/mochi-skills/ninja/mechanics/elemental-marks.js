@@ -1,3 +1,5 @@
+import { CHUNIN_TALENT_BALANCE } from "../chunin-balance.js";
+
 var NINJA_MARK_IDS = Object.freeze({
   burn: "ninja_burn_mark",
   conduction: "ninja_conduction_mark",
@@ -50,8 +52,8 @@ function ninjaMarksEnabled(game, talentValue) {
 function liveMark(mark, game) {
   return !!mark && mark.until > game.time;
 }
-function applyNinjaBurnMark(game, enemy, _sourceCoefficient, talentValue) {
-  if (!ninjaMarksEnabled(game, talentValue) || !enemy || enemy.dead || enemy.removed) return false;
+function applyNinjaBurnMark(game, enemy, _sourceCoefficient, talentValue, unconditional = false) {
+  if ((!unconditional && !ninjaMarksEnabled(game, talentValue)) || !enemy || enemy.dead || enemy.removed) return false;
   const now = game.time;
   const existing = enemy.ninjaBurnMark;
   const stacks = existing && existing.until > now ? Math.min(ninjaMarkConfig.burn.maxStacks, existing.stacks + 1) : 1;
@@ -81,10 +83,11 @@ function consumeNinjaBurnMark(enemy) {
   if (enemy) delete enemy.ninjaBurnMark;
   return mark;
 }
-function applyNinjaConductionMark(game, enemy, talentValue) {
-  if (!ninjaMarksEnabled(game, talentValue) || !enemy || enemy.dead || enemy.removed) return false;
+function applyNinjaConductionMark(game, enemy, talentValue, unconditional = false, duration = ninjaMarkConfig.conduction.duration) {
+  if ((!unconditional && !ninjaMarksEnabled(game, talentValue)) || !enemy || enemy.dead || enemy.removed) return false;
   // Native addMark increases all damage. Keep this mark on the existing Ninja timer only.
-  enemy.ninjaConductionMarkUntil = game.time + ninjaMarkConfig.conduction.duration;
+  if (!Number.isFinite(duration) || duration <= 0) throw new RangeError("Invalid Ninja Conduction duration");
+  enemy.ninjaConductionMarkUntil = Math.max(enemy.ninjaConductionMarkUntil ?? 0, game.time + duration);
   return true;
 }
 function conductionDamageMultiplier(game, enemy, hit, skillTags) {
@@ -92,8 +95,8 @@ function conductionDamageMultiplier(game, enemy, hit, skillTags) {
   const tags = skillTags?.[hit.src];
   return Array.isArray(tags) && tags.includes("magic") ? 1 + ninjaMarkConfig.conduction.damageTaken : 1;
 }
-function applyNinjaFrostMark(game, enemy, talentValue) {
-  if (!ninjaMarksEnabled(game, talentValue) || !enemy || enemy.dead || enemy.removed) return false;
+function applyNinjaFrostMark(game, enemy, talentValue, unconditional = false) {
+  if ((!unconditional && !ninjaMarksEnabled(game, talentValue)) || !enemy || enemy.dead || enemy.removed) return false;
   const now = game.time;
   const existing = enemy.ninjaFrostMark;
   const stacks = existing && existing.until > now ? Math.min(ninjaMarkConfig.frost.maxStacks, existing.stacks + 1) : 1;
@@ -164,15 +167,17 @@ function ninjaMarkVisualTint(enemy, time) {
 }
 function ninjaFrostMovementMultiplier(game, enemy) {
   const mark = queryNinjaFrostMark(game, enemy);
-  if (!mark) return 1;
   const resistance = enemy.def?.boss ? ninjaMarkConfig.frost.bossSlowMultiplier : 1;
-  const reduction = Math.min(
+  const frostReduction = mark ? Math.min(
     ninjaMarkConfig.frost.maxSlow,
     mark.stacks * ninjaMarkConfig.frost.slowPerStack * resistance
-  );
-  return 1 - reduction;
+  ) : 0;
+  const waterReduction = enemy.ninjaWaterSlowUntil > game.time
+    ? CHUNIN_TALENT_BALANCE.wateryEvasion.slowFraction + (game.stats.ext.ninja_chunin_water_slow ?? 0)
+    : 0;
+  return 1 - Math.max(frostReduction, waterReduction);
 }
-function advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta) {
+function advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta, acceleration = 1) {
   const burn = enemy?.ninjaCrimsonPetalScatterBurn;
   if (!burn) return;
   const tickInterval = ninjaMarkConfig.crimsonPetalScatter.tickInterval;
@@ -182,7 +187,11 @@ function advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta) {
     Math.max(0, delta),
     Math.max(0, tickEnd - lastTickAt)
   );
-  burn.tickAcc += elapsed;
+  const remaining = burn.remainingTime ?? Math.max(0, burn.until - lastTickAt);
+  const settled = Math.min(remaining, elapsed * acceleration);
+  burn.remainingTime = Math.max(0, remaining - settled);
+  burn.tickAcc += settled;
+  burn.acceleration = acceleration;
   burn.lastTickAt = tickEnd;
   while (burn.tickAcc + 1e-9 >= tickInterval) {
     burn.tickAcc = Math.max(0, burn.tickAcc - tickInterval);
@@ -202,18 +211,21 @@ function advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta) {
     burn.tickActive = false;
     if (enemy.dead || enemy.removed) break;
   }
-  if (game.time >= burn.until && enemy.ninjaCrimsonPetalScatterBurn === burn) {
+  if ((game.time >= burn.until || burn.remainingTime <= 1e-9) &&
+      enemy.ninjaCrimsonPetalScatterBurn === burn) {
     delete enemy.ninjaCrimsonPetalScatterBurn;
   }
 }
-function applyNinjaCrimsonPetalScatterBurn(game, enemy, sourceCoefficient, deityRank) {
+function applyNinjaCrimsonPetalScatterBurn(game, enemy, sourceCoefficient, deityRank, totalDamageRatio = 0.5) {
   if (!enemy || enemy.dead || enemy.removed || !Number.isFinite(sourceCoefficient) || sourceCoefficient <= 0 || !Number.isInteger(deityRank) || deityRank < 0) return false;
+  if (!Number.isFinite(totalDamageRatio) || totalDamageRatio <= 0) throw new RangeError("Invalid Ninja burn damage ratio");
   const currentBurn = enemy.ninjaCrimsonPetalScatterBurn;
   if (currentBurn && enemy.hp > 0) {
     advanceNinjaCrimsonPetalScatterBurn(
       game,
       enemy,
-      Math.max(0, game.time - (Number.isFinite(currentBurn.lastTickAt) ? currentBurn.lastTickAt : game.time))
+      Math.max(0, game.time - (Number.isFinite(currentBurn.lastTickAt) ? currentBurn.lastTickAt : game.time)),
+      currentBurn.acceleration ?? 1
     );
     if (enemy.dead || enemy.removed) return false;
   }
@@ -223,7 +235,7 @@ function applyNinjaCrimsonPetalScatterBurn(game, enemy, sourceCoefficient, deity
   const radiusMultiplier = deityRank > 0
     ? 1 + ninjaMarkConfig.crimsonPetalScatter.rankRadiusStep * (deityRank - 1)
     : 1;
-  const dpsPerSecond = sourceCoefficient * ninjaMarkConfig.crimsonPetalScatter.baseDpsRatio * rankMultiplier;
+  const dpsPerSecond = sourceCoefficient * totalDamageRatio / ninjaMarkConfig.crimsonPetalScatter.duration * rankMultiplier;
   const radius = ninjaMarkConfig.crimsonPetalScatter.baseRadius * radiusMultiplier;
   const existing = enemy.ninjaCrimsonPetalScatterBurn;
   const refreshedDps = existing && existing.until > game.time ? Math.max(existing.dpsPerSecond, dpsPerSecond) : dpsPerSecond;
@@ -231,6 +243,7 @@ function applyNinjaCrimsonPetalScatterBurn(game, enemy, sourceCoefficient, deity
     dpsPerSecond: refreshedDps,
     radius: Math.max(existing && existing.until > game.time ? existing.radius : 0, radius),
     until: game.time + ninjaMarkConfig.crimsonPetalScatter.duration,
+    remainingTime: ninjaMarkConfig.crimsonPetalScatter.duration,
     tickAcc: existing && existing.until > game.time ? existing.tickAcc : 0,
     lastTickAt: existing && existing.until > game.time
       ? existing.lastTickAt
@@ -241,7 +254,9 @@ function applyNinjaCrimsonPetalScatterBurn(game, enemy, sourceCoefficient, deity
 }
 function queryNinjaCrimsonPetalScatterBurn(game, enemy) {
   const burn = enemy?.ninjaCrimsonPetalScatterBurn;
-  if (!burn || (burn.until <= game.time && burn.tickActive !== true)) {
+  if (!burn || (burn.tickActive !== true &&
+      (burn.until <= game.time || (burn.remainingTime <= 1e-9 &&
+        burn.tickAcc + 1e-9 < ninjaMarkConfig.crimsonPetalScatter.tickInterval)))) {
     if (enemy) delete enemy.ninjaCrimsonPetalScatterBurn;
     return null;
   }
@@ -261,6 +276,7 @@ function spreadNinjaCrimsonPetalScatter(game, enemy, burn) {
   if (!burn) return;
   for (const target of game.enemiesInRadius(enemy.x, enemy.y, burn.radius * game.stats.areaMult)) {
     if (target === enemy || target.dead || target.removed) continue;
+    queryNinjaCrimsonPetalScatterBurn(game, target);
     const existing = target.ninjaCrimsonPetalScatterBurn;
     target.ninjaCrimsonPetalScatterBurn = {
       dpsPerSecond: Math.max(
@@ -272,6 +288,7 @@ function spreadNinjaCrimsonPetalScatter(game, enemy, burn) {
         burn.radius
       ),
       until: game.time + ninjaMarkConfig.crimsonPetalScatter.duration,
+      remainingTime: ninjaMarkConfig.crimsonPetalScatter.duration,
       tickAcc: existing && existing.until > game.time ? existing.tickAcc : 0,
       lastTickAt: existing && existing.until > game.time ? existing.lastTickAt : game.time,
       spreadOnDeath: true
@@ -307,11 +324,16 @@ function installNinjaMarkRuntimeHooks(hooks, helpers) {
         if (enemy.ninjaConductionMarkUntil) enemy.ninjaConductionMarkUntil = 0;
         delete enemy.ninjaBurnMark;
         delete enemy.ninjaFrostMark;
+        delete enemy.ninjaWaterSlowUntil;
         delete enemy.ninjaCrimsonPetalScatterBurn;
         continue;
       }
       const burn = enemy.ninjaCrimsonPetalScatterBurn;
-      if (burn) advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta);
+      if (burn) {
+        const acceleration = helpers.burnAcceleration?.(game, enemy) ?? 1;
+        if (!Number.isFinite(acceleration) || acceleration < 1) throw new RangeError("Invalid Ninja burn acceleration");
+        advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta, acceleration);
+      }
       if (enemy.ninjaBurnMark) {
         if (enemy.ninjaBurnMark.until <= game.time) delete enemy.ninjaBurnMark;
       }
@@ -344,7 +366,7 @@ function installNinjaMarkRuntimeHooks(hooks, helpers) {
 }
 
 export {
-  ninjaMarkConfig, applyNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn,
-  applyNinjaFrostMark, applyNinjaConductionMark, ninjaMarkVisualTint,
+  ninjaMarkConfig, applyNinjaBurnMark, queryNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn,
+  applyNinjaFrostMark, queryNinjaFrostMark, applyNinjaConductionMark, ninjaMarkVisualTint,
   installNinjaMarkRuntimeHooks
 };

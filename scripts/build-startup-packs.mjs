@@ -13,7 +13,11 @@ const game = fileURLToPath(new URL("../ro-survivors-frontend-2026-12-02/", impor
 // Follow only static imports. The town, optional mods and dynamic renderers
 // stay lazy. The output graph is inspected, not shipped as a second bundle.
 export async function startupModules(root, html) {
-  const entry = html.match(/<script type="module" crossorigin src="\.\/(build\/main-[^"]+\.js)"/)?.[1];
+  let entry = html.match(/<script type="module" crossorigin src="\.\/(build\/main-[^"]+\.js)"/)?.[1];
+  if (!entry && html.includes('src="./private-account.js')) {
+    const account = await readFile(path.join(root, "private-account.js"), "utf8");
+    entry = account.match(/await import\("\.\/(build\/main-[^"]+\.js)"\)/)?.[1];
+  }
   if (!entry) throw Error("Missing main module");
   const { metafile: { inputs } } = await build({
     absWorkingDir: path.resolve(root), entryPoints: [entry], write: false, bundle: true,

@@ -26,6 +26,7 @@ export function createNinjaSkillContext(native) {
       relativeScale: native.relativeScale, steppedCount: native.steppedCount,
       tintedSpriteModel: native.tintedSpriteModel, hitEffect: native.hitEffect,
       sprite: native.spriteEffect, followEffect: native.followEffect, talentValue: native.talentValue,
+      faceTarget: native.faceTarget, animateAttack: native.animateAttack,
       playSound: (...args) => native.sound.play(...args),
       ringBurstEffect: (x, y, r, color, lift) =>
         native.liftEffect(native.ringBurstEffect(x, y, r, color), lift)

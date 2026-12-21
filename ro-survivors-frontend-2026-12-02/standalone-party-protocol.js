@@ -158,7 +158,8 @@ export function validateBattleData(value) {
     case "me": return ["x","y","f","hp","mhp"].every(key => finite(value[key])) && Math.abs(value.x)<=1000000 && Math.abs(value.y)<=1000000
       && (value.sw === undefined || validStemWormPct(value.sw))
       // A Mirror Image clone standing in for the sender.
-      && (value.dc === undefined || numbers("dc") && value.dc.length === 2 && value.dc.every(n => Math.abs(n) <= 1000000));
+      && (value.dc === undefined || numbers("dc") && (value.dc.length === 2 || value.dc.length === 3)
+        && value.dc.every(n => Math.abs(n) <= 1000000) && (value.dc.length === 2 || value.dc[2] > 0));
     case "acts": return rows("a",3,3);
     case "skills": return lists(["s"]);
     case "help": return finite(value.x) && finite(value.y) && record(value.h) && typeof value.h.src === "string";

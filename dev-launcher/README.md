@@ -28,16 +28,8 @@ alternate start command.
 
 The skill catalog comes from the live native and Mochi registry. Eligible skills
 can be added using the native skill lifecycle and the current class, equipment,
-slot and ban checks. The native grant method restores health. Existing weapon
-rank and registered effects are displayed. When a native level-up offer appears,
-the panel can choose one of its actual cards, including registered skill
-upgrades. A deity can be chosen from the native offer when it appears; its rank
-is derived from the run level. The panel refreshes while it is not being edited.
-
-Removing individual skills, directly setting or reducing skill levels, choosing
-arbitrary cards, and changing or removing a deity independently of the native
-flow are disabled: safe native lifecycle operations for these were not verified.
-Use the ordinary game flow or start a fresh disposable session instead.
+slot checks. The native grant method restores health. Existing weapon rank and
+registered effects are displayed. The panel refreshes while it is not being edited.
 
 During normal gameplay a small gear button appears at the HUD's bottom-left
 corner. The developer panel starts collapsed, opens from the gear and closes
@@ -47,17 +39,25 @@ loading, character selection and results.
 
 The Dev Mode panel uses Traditional Chinese regardless of the game's language setting.
 The panel retains uncommitted inputs across refreshes and groups controls into
-**Character**, **Skills**, **Deities**, **Combat**, **Monsters** and
-**Skill Pause**. It automatically binds to a verified native single-player
+**Character**, **Skills** and **Monsters**. It automatically binds to a verified native single-player
 world, whether started by the ordinary UI or other existing isolated flow. It
 provides:
 
-The skill and deity selectors are limited to the current character's native
-job pool plus its registered talent-learned skills. The monster selector is
-limited to normal monsters in the selected stage's wave and mixed pools.
+The skill selector includes the current job pool and the registered skills of
+its corresponding second-job branches, even before promotion. Equipment and
+slot restrictions still apply. The deity selector uses eligible equipped
+skills. The monster selector is limited to the selected stage's monster pools.
 Automatic spawning is disabled as soon as the native single-player world is
 bound and can be enabled explicitly from the Combat controls. Exiting restores
 the native spawning method.
+
+The Character tab can temporarily select one first-job and one corresponding
+second-job ultimate talent for the current run. It bypasses talent prerequisites
+and points, and temporarily replaces the character's original ultimate talents;
+other invested talents remain active. Use **還原原有天賦** to restore the
+original loadout. The selection does not automatically equip skills. Native
+weapon restrictions still apply to talent effects. These controls do not change
+the character's saved talents or the normal skill card pool.
 
 Natural EXP level-ups default to disabled for the disposable run. The Character
 tab contains a **Natural leveling** toggle that restores or blocks the native
@@ -65,8 +65,8 @@ tab contains a **Natural leveling** toggle that restores or blocks the native
 use the Run level control instead. The native method is always restored when
 the Dev Mode world ends.
 
-The gameplay panel is organized into **Character**, **Skills**, **Combat** and
-**Monsters** tabs. Skill and monster pickers are searchable, skill icons use the
+The gameplay panel is organized into **Character**, **Skills** and **Monsters**
+tabs. Skill and monster pickers are searchable, skill icons use the
 native icon resolver, and selected skill configuration keeps level, upgrades,
 pause state, cooldown reset and deity controls together. The selected tab,
 search terms and uncommitted values survive refreshes.

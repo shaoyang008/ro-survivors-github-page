@@ -77,7 +77,13 @@ native bundles
 
 忍者在 Job Lv 50 通過普隆德拉城堡後轉為中忍；中忍達 Job Lv 50、
 擊敗巴風特並完成古城救援後轉為上忍。沿用原生二轉／進階二轉經驗與等級規則。
-中忍和上忍暫無新增技能或天賦；二轉點數保留供未來使用。
+中忍的忍刀、忍術與投擲分支共用 50 點二轉天賦預算，並可解鎖七項中忍技能。
+忍術分支包含各 10 點的火、水、雷路線及 35 點共通天賦；三條路線與核心天賦不互斥。
+忍術的三個習得節點只將技能加入局內卡池，不給予開場技能。舊版已點的忍術核心
+若不符合新的前置及門檻，會依原生存檔還原規則退還點數。
+依最終確認，忍法精通每級增加 3% 魔法傷害；法術擴張及忍術極意分別增加全域範圍及
+全域爆擊傷害，包含物理技能。
+上忍天賦仍保留供未來使用。
 已覺醒的忍者存檔會轉換為中忍階段：舊 Job Lv 51–100 對應中忍 1–50，
 保留原天賦、經驗與物品。舊版一轉樹超過 50 點的配點會保留並占用二轉點數，
 但退還後不能再超過原生一轉樹的 50 點上限。有進行中遠征時延後遷移。
@@ -97,6 +103,13 @@ native bundles
 Learn Shuriken 和 Learn Kunai 使用原生開場技能機制，各佔一般技能欄位。
 單一武器路線可連同其對應開場技能達到 30 點；若兩個開場技能都不選，
 至少需要投入另一武器路線 1 點才能達到終極天賦門檻。
+
+### 敵人輸出傷害介面
+
+`engine/enemy-output.js` 的 `registerEnemyOutputModifier` 接受
+`(game, attacker, target, unavoidable) => multiplier`；`enemyOutputDamage`
+在原生結算前套用倍率，無來源時保留原傷害。原生玩家受擊及一般分身近戰、
+遠程受擊路徑提供來源；沒有可靠來源的路徑不推測攻擊者。
 Huuma 與陷阱專精保留給未來進階職業，不屬於本分支。
 
 ### Ninja 專用武器
@@ -110,6 +123,22 @@ weapon-stat profile，沿用法杖的階級、品質與精煉數值，不改變�
 沒有參考 `elv` 的 13078 採用既有短劍 13007 的 35；13300、13304 採用既有
 風魔手裏劍 13301 的 42。卡槽參考資料與物品註冊資料分開保存；既有物品不改原資料。
 `drainliar` 的 13076 掉落也會出現在 T3 金字塔，因為該怪物共用掉落表。
+
+### Chunin skill display names
+
+| Persistent skill ID | Skill module | English display name |
+| --- | --- | --- |
+| `final_strike` | `ninja/skills/second-job/killing_stroke.js` | Killing Stroke |
+| `huuma` | `ninja/skills/second-job/huuma_shuriken.js` | Huuma Shuriken |
+| `throw_zeny` | `ninja/skills/second-job/throw_coins.js` | Throw Coins |
+| `illusionary_clone` | `ninja/skills/second-job/mirror_image.js` | Mirror Image |
+| `blaze_field` | `ninja/skills/second-job/blaze_shield.js` | Blaze Shield |
+| `water_escape` | `ninja/skills/second-job/watery_evasion.js` | Watery Evasion |
+| `lightning_strike` | `ninja/skills/second-job/lightning_jolt.js` | Lightning Jolt |
+
+For future original Ragnarok Online skill names, use [iRO Wiki](https://irowiki.org/wiki/Main_Page)
+as the English naming reference only. Do not copy its balance or mechanics; Mochi deity
+and talent names remain original content.
 
 六個新增圖示取自 [iRO Wiki Dagger](https://irowiki.org/wiki/Dagger) 與
 [Huuma Shuriken](https://irowiki.org/wiki/Huuma_Shuriken)；
@@ -205,6 +234,14 @@ mochiProjectileHit(game, context) {
 }
 ```
 
+`mochiProjectileTurnaround(game, context)` 可選用於原生 `returns` 投射物；
+它在原生將 `projectile.returning` 設為 `true` 時執行一次，適合在轉向點排入
+返回子投射物。返回子投射物可透過 `returns: true`、`returning: true`、
+`hitHistory: Set` 共用命中歷史，並以 `returnCurve: { angleOffset, duration }`
+設定開始時的側向曲率；角度為有號弧度，曲率會在指定秒數內線性收斂至零。
+`onProjectileCreate(projectile)` 可設定原生生命週期狀態；它與僅供視覺的
+`onVisualCreate` 不同，錯誤會向外傳遞。只有受信任的職業技能應使用這些介面。
+
 Factory 的 `position` 使用世界座標；`direction` 會正規化，`speed` 為每秒速度。
 `tint`、`alpha`、`scale`、`spin`、`orient`、`hit`、`metadata`、`excludeEnemy`
 和 `lockedTarget`
@@ -227,3 +264,41 @@ Factory 的 `position` 使用世界座標；`direction` 會正規化，`speed` �
 或同步本機的追蹤與元素色調。若需同步額外
 視覺，必須另行設計多人事件。`engine.combatRandom(game)` 使用原生戰鬥 RNG；只在
 確實需要時呼叫，因為它會改變後續 RNG 序列。舊技能若不啟用回呼，不額外消耗 RNG。
+
+### 預命中碰撞 Profile
+
+`ProjectileSkill` 可選擇提供 `mochiProjectileCollisionProfile(game, context)`。
+它在投射物建立時執行一次，回傳 `null` 表示不覆寫碰撞，或回傳：
+
+```js
+{
+  radiusMultiplier: 1.5,
+  resolve(game, { projectile, enemy, from, to, nativeRadius, phase }) {
+    // Return null to reject this candidate, or one damage multiplier.
+    return { damageMultiplier: 0.5 };
+  }
+}
+```
+
+`radiusMultiplier` 必須為正數，用來擴大或縮小原生線段 broadphase 範圍。
+`resolve` 在原生命中紀錄更新與傷害結算前呼叫；`from`、`to` 是世界座標，
+`nativeRadius` 是該投射物目前的碰撞半徑，`phase` 為 `"outbound"` 或 `"return"`。
+回傳 `null` 不會記錄命中、不消耗貫穿次數，也不造成傷害；有效結果只會產生一次
+原生傷害事件。未設定 Profile 的投射物仍使用原生半徑、命中歷史、貫穿與返回行為。
+
+`engine.spawnProjectile` 可透過 `collisionProfile` 將同一 Profile 傳給子投射物。
+Profile 僅應包含可信任的同步分類邏輯；不要在碰撞分類中呼叫 RNG。
+
+### 擊殺歸因與一般獎勵修正
+
+`hooks.kill` 保留既有 `(game, enemy)` 呼叫方式，並可選擇接收第三個 `hitContext`：
+`source`、`skillId`、`attacker`、`critical`、`lethal` 與 `resolvedDamage`。
+`critical` 來自原生實際暴擊判定，`lethal` 表示該次命中使敵人 HP 歸零；
+不可用傷害數字推測暴擊。技能命中可在 hit options 設定 `attacker`，供原生歸因
+召喚物或分身；未設定時由原生技能來源推導玩家攻擊者。
+
+權威端 kill hook 可在一般死亡結算前設定
+`hitContext.normalRewardMultiplier`。原生會在所有 kill hooks 執行後讀取倍率，
+並在原有掉落擲骰及數量計算後調整局內一般 Zeny 與經驗寶石；不增加 RNG，
+也不改動角色 Base／Job 經驗、劇情、任務、帳號或其他
+腳本獎勵。舊有兩參數 hook 不受影響；多人副本端不得自行套用獎勵倍率。
