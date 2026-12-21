@@ -18,9 +18,14 @@ save responses exist only in the launcher process; other API routes, online town
 party connections, external requests and service workers are blocked. The local
 server accepts only its own browser's session token and never proxies requests.
 
-The launcher keeps the original character creation and selection screens.
+The launcher keeps the original character creation and selection screens and
+offers both first- and second-job characters in its isolated session.
 Dev-only **Base Level** and **Job Level** inputs are inserted into the native
-character creation dialog. Their ranges follow the selected registered class;
+character creation dialog. Job Level defaults to the selected class's maximum;
+second-job characters also have the native first-job talent budget.
+They receive their base job's ordinary starter equipment instead of the native
+test character's legendary equipment.
+Their ranges follow the selected registered class;
 values are applied immediately before the native creator saves the character,
 so normal name validation, starter data, equipment, talent screens and game
 entry remain unchanged. There is no separate Dev Panel character creator or
@@ -54,10 +59,18 @@ the native spawning method.
 The Character tab can temporarily select one first-job and one corresponding
 second-job ultimate talent for the current run. It bypasses talent prerequisites
 and points, and temporarily replaces the character's original ultimate talents;
-other invested talents remain active. Use **還原原有天賦** to restore the
+applying this picker also replaces the listed choices made in the Skills tab.
+Other invested talents remain active. Use **還原原有天賦** to restore the
 original loadout. The selection does not automatically equip skills. Native
 weapon restrictions still apply to talent effects. These controls do not change
 the character's saved talents or the normal skill card pool.
+
+Equipped second-job skills also have their own final-talent picker in the Skills
+tab. It replaces only that skill's choice and keeps choices for other skills.
+Create the corresponding second-job character to test its class-specific effects.
+In isolated Chunin runs the runtime uses the Chunin identity so those effects
+are active. Hidden legacy upgrade keys stay in saved skill state but are not
+duplicated in the panel; conditional upgrades appear when eligible.
 
 Natural EXP level-ups default to disabled for the disposable run. The Character
 tab contains a **Natural leveling** toggle that restores or blocks the native
@@ -146,4 +159,5 @@ Damage statistics are not included.
 The response-only bridge is pinned to the current main and engine bundle hashes
 and checks bootstrap and native-operation anchors. A bundle update requires reviewing and updating
 `bundle.mjs` and `panel.js`; it deliberately refuses to start on an unreviewed version.
-Run the bounded smoke check with `node dev-launcher\smoke.mjs`.
+Run the bounded smoke checks with `node dev-launcher\smoke.mjs` and
+`node dev-launcher\skills-smoke.mjs`.

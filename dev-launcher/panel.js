@@ -414,7 +414,7 @@
   function selectedCreationJob() {
     const buttons = [...document.querySelectorAll("#cc-jobs .job-btn")];
     const index = buttons.findIndex(button => button.classList.contains("active"));
-    const available = Mt() ? za : Wt;
+    const available = [...Wt, ...za];
     return index >= 0 ? available[index] : available[0];
   }
 
@@ -443,7 +443,7 @@
     jobLevel.max = String(Wi(job.id));
     if (creationFieldsJob !== job.id) {
       base.value = String(baseMin);
-      jobLevel.value = String(jobMin);
+      jobLevel.value = String(Wi(job.id));
       creationFieldsJob = job.id;
     }
   }
@@ -656,6 +656,7 @@
           } finally {
             clearManualMonsterControls();
             combat.game.loadout = combat.originalLoadout;
+            combat.game.classDef = combat.originalClassDef;
             if (combat.invulnerable) combat.game.god = combat.originalGod;
             if (combat.damageEnemyDescriptor) {
               Object.defineProperty(combat.game, "damageEnemy", combat.damageEnemyDescriptor);
@@ -757,9 +758,22 @@
       deityRankOverride: null, deitySync: null,
       gainExpWrapper: null, gainExpDescriptor: null,
       originalLoadout: candidate.loadout,
+      originalClassDef: candidate.classDef,
+      devTalents: { ...character.talents },
       damageEnemyDescriptor: Object.getOwnPropertyDescriptor(candidate, "damageEnemy"),
       damageEnemyWrapper: null,
     };
+    if (character.job === CHUNIN_JOB && candidate.classDef.id === NINJA_JOB) {
+      candidate.classDef = { ...candidate.classDef, id: CHUNIN_JOB };
+      try {
+        candidate.recomputeStats();
+      } catch (error) {
+        candidate.classDef = combat.originalClassDef;
+        combat = null;
+        ownedWorld = null;
+        throw error;
+      }
+    }
     if (typeof candidate.damageEnemy === "function") {
       const originalDamageEnemy = candidate.damageEnemy;
       combat.damageEnemyWrapper = function devDamageEnemy(enemy, ...args) {
@@ -907,16 +921,26 @@
     };
   }
 
-  function applyUltimateChoices(game, firstId, secondId) {
-    const choices = ultimateChoices();
-    const first = firstId ? choices.first.find(node => node.id === firstId) : null;
-    const second = secondId ? choices.second.find(node => node.id === secondId) : null;
-    if ((firstId && !first) || (secondId && !second)) throw new Error("所選最終天賦不屬於此職業");
-    const talents = { ...character.talents };
-    for (const node of [...choices.first, ...choices.second]) delete talents[node.id];
-    if (first) talents[first.id] = 1;
-    if (second) talents[second.id] = 1;
-    const loadout = yg({ ...character, job: second?.job ?? character.job, talents });
+  function skillCapstoneSkill(node, seen = new Set()) {
+    if (!node || seen.has(node.id)) return null;
+    seen.add(node.id);
+    if (node.path) return node.path.split(".")[0];
+    if (node.learn || node.start?.skill) return node.learn ?? node.start.skill;
+    const skills = [...new Set([node.req, node.req2]
+      .filter(Boolean)
+      .map(id => skillCapstoneSkill(It[id], new Set(seen)))
+      .filter(Boolean))];
+    return skills.length === 1 ? skills[0] : null;
+  }
+
+  function skillCapstones(id) {
+    const jobs = relatedJobs().second;
+    return Object.values(It).filter(node => jobs.includes(node.job) && !node.advanced &&
+      node.row === 9 && node.maxRank === 1 && skillCapstoneSkill(node) === id);
+  }
+
+  function setDevTalents(game, talents, job = character.job) {
+    const loadout = yg({ ...character, job, talents });
     const previous = game.loadout;
     game.loadout = loadout;
     try {
@@ -926,14 +950,44 @@
       game.recomputeStats();
       throw error;
     }
+    combat.devTalents = talents;
+  }
+
+  function applySkillCapstone(game, id, selectedId) {
+    if ((_e(character.job).rank ?? 1) !== 2) throw new Error("請建立對應的二轉角色以測試終極天賦");
+    const choices = skillCapstones(id).filter(node => node.job === character.job);
+    const selected = selectedId ? choices.find(node => node.id === selectedId) : null;
+    if (selectedId && !selected) throw new Error("所選終極天賦不屬於此技能或職業");
+    const talents = { ...combat.devTalents };
+    for (const node of choices) delete talents[node.id];
+    if (selected) talents[selected.id] = 1;
+    setDevTalents(game, talents);
+    drafts.delete("mochi-dev-ultimate-first");
+    drafts.delete("mochi-dev-ultimate-second");
+    return selected ? `已套用${chineseText(selected.name)}` : "已移除此技能的終極天賦";
+  }
+
+  function applyUltimateChoices(game, firstId, secondId) {
+    const choices = ultimateChoices();
+    const first = firstId ? choices.first.find(node => node.id === firstId) : null;
+    const second = secondId ? choices.second.find(node => node.id === secondId) : null;
+    if ((firstId && !first) || (secondId && !second)) throw new Error("所選最終天賦不屬於此職業");
+    const talents = { ...combat.devTalents };
+    for (const node of [...choices.first, ...choices.second]) delete talents[node.id];
+    if (first) talents[first.id] = 1;
+    if (second) talents[second.id] = 1;
+    setDevTalents(game, talents, second?.job ?? character.job);
+    for (const key of drafts.keys()) if (key.startsWith("mochi-dev-capstone-")) drafts.delete(key);
     return "已套用本局最終天賦；相關技能需自行裝備";
   }
 
   function restoreUltimateChoices(game) {
     game.loadout = combat.originalLoadout;
     game.recomputeStats();
+    combat.devTalents = { ...character.talents };
     drafts.delete("mochi-dev-ultimate-first");
     drafts.delete("mochi-dev-ultimate-second");
+    for (const key of drafts.keys()) if (key.startsWith("mochi-dev-capstone-")) drafts.delete(key);
     return "已還原角色原有天賦";
   }
 
@@ -1366,7 +1420,7 @@
             node.id, `${chineseText(_e(node.job).name)} · ${chineseText(node.name)}`,
           ])]);
           if (!drafts.has(id)) {
-            picker.value = nodes.find(node => (character.talents[node.id] ?? 0) > 0)?.id ?? "";
+            picker.value = nodes.find(node => (combat?.devTalents[node.id] ?? 0) > 0)?.id ?? "";
           }
           return picker;
         };
@@ -1392,7 +1446,7 @@
         }
         const note = document.createElement("p");
         note.className = "mochi-dev-muted";
-        note.textContent = "各選一個最終天賦，忽略前置與點數；會暫時取代原有最終天賦，不自動裝備技能。";
+        note.textContent = "各選一個最終天賦，忽略前置與點數；套用會取代角色頁列出的所有終極天賦（包括技能頁選擇），不自動裝備技能。";
         talentCard.append(note,
           button("套用最終天賦", !combatReady, () =>
             applyUltimateChoices(combatWorld(), first.value, second.value)),
@@ -1541,6 +1595,7 @@
                 value => setUpgradeValue(world(), weapon, key, value), range.step, !combatReady));
           }
           for (const effect of weapon.effects) {
+            if (effect.when && !effect.when(game)) continue;
             const key = `effect:${effect.key}`;
             const range = upgradeRange(weapon, key);
             if (!range || range.max <= range.min) continue;
@@ -1554,6 +1609,34 @@
           passive.className = "mochi-dev-muted";
           passive.textContent = "被動技能等級會立即更新角色能力；被動技能無法施放或暫停。";
           detail.append(passive);
+        }
+        const capstones = skillCapstones(id);
+        if (capstones.length) {
+          const eligible = capstones.filter(node => node.job === character.job);
+          const pickerId = `mochi-dev-capstone-${id}`;
+          const picker = select(pickerId, [["", "無"], ...capstones.map(node => [
+            node.id, `${chineseText(_e(node.job).name)} · ${chineseText(node.name)}`,
+            node.job !== character.job
+          ])]);
+          if (!drafts.has(pickerId)) {
+            picker.value = eligible.find(node => (combat.devTalents[node.id] ?? 0) > 0)?.id ?? "";
+          }
+          picker.addEventListener("change", render);
+          line(detail, "終極天賦", picker);
+          const chosen = capstones.find(node => node.id === picker.value);
+          if (chosen) {
+            const description = document.createElement("p");
+            description.className = "mochi-dev-muted";
+            description.textContent = chineseText(chosen.desc(1));
+            detail.append(description);
+          }
+          const note = document.createElement("p");
+          note.className = "mochi-dev-muted";
+          note.textContent = eligible.length
+            ? "僅影響本局；此技能的其他終極天賦會被取代。"
+            : "請建立對應的二轉角色以測試此技能的終極天賦。";
+          detail.append(note, button("套用技能終極天賦", !combatReady || !eligible.length,
+            () => applySkillCapstone(combatWorld(), id, picker.value)));
         }
       }
 

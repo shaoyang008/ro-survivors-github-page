@@ -5,7 +5,7 @@ import { join } from "node:path";
 const MAIN_PATH = "build/main-B5fPZH1M.js";
 const MAIN_SHA256 = "c20309a641d2035b17314b75c8b6142436438589779db67a34a2b8bf3d63041f";
 const ENGINE_PATH = "build/soul_linker-JI7_ZzFw.js";
-const ENGINE_SHA256 = "83f811a8e3effcb8649f1c0029746774120057c01d1469da137dd178667a383c";
+const ENGINE_SHA256 = "2809fb625eeef9d40c5d62cae535acb4d21841bafc82f215ea41f1352dd72b07";
 
 function requireOnce(source, anchor, description) {
   const first = source.indexOf(anchor);
@@ -57,8 +57,17 @@ export async function validatedBundle(gameRoot) {
   requireOnce(engine, "skill.cfg.mochiProjectileCollisionProfile", "native projectile profile initializer");
   requireOnce(engine, "saveState(){", "native skill state serialization");
   requireOnce(engine, "loadState(e){", "native skill state restoration");
+  const creationJobs = "s=Mt()?za:Wt";
+  const creationEquipment = "p.dev?H7(p):io(p)";
+  const creationEquipmentNote = 'G=R.rank===2?`<br>🔧 ${d("Personaje de pruebas: empieza a Nv {lv} y Job Lv {jl}, con todos sus puntos por repartir y equipo legendario de unos {gs} de gearscore.",{lv:NM,jl:OM,gs:uc})}`:""';
+  requireOnce(main, creationJobs, "native character creation job list");
+  requireOnce(main, creationEquipment, "native test character equipment assignment");
+  requireOnce(main, creationEquipmentNote, "native test character equipment description");
   return {
-    path: `/${MAIN_PATH}`, body: `${main}\n${bridge}`,
+    path: `/${MAIN_PATH}`, body: `${main
+      .replace(creationJobs, "s=[...Wt,...za]")
+      .replace(creationEquipment, "io(p)")
+      .replace(creationEquipmentNote, 'G=""')}\n${bridge}`,
     engine: { path: `/${ENGINE_PATH}`, body: engine },
   };
 }

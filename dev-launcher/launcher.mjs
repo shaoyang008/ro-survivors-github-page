@@ -20,7 +20,7 @@ const mimeTypes = {
   ".wav": "audio/wav", ".wasm": "application/wasm", ".webm": "video/webm",
 };
 const csp = [
-  "default-src 'self'", "connect-src 'self'", "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
+  "default-src 'self'", "connect-src 'self' data:", "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
   "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
   "media-src 'self' data: blob:", "worker-src 'self' blob:", "form-action 'self'",
   "object-src 'none'", "base-uri 'self'",

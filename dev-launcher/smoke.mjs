@@ -24,6 +24,7 @@ try {
   const checks = await session.page.evaluate(async other => {
     localStorage.setItem("mochi-dev-smoke", "temporary");
     const externalBlocked = await fetch(other).then(() => false, () => true);
+    const inlineAsset = await fetch("data:image/png;base64,iVBORw0KGgo=").then(response => response.ok);
     const privateBlocked = (await fetch("/api/private/mail")).status === 403;
     const partyDisabled = !(await (await fetch("/standalone-party-config.json")).json()).enabled;
     const serviceWorkers = await navigator.serviceWorker.getRegistrations();
@@ -48,11 +49,11 @@ try {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "mochi-dev" }),
     }).then(response => response.json());
     return {
-      externalBlocked, privateBlocked, partyDisabled, serviceWorkers: serviceWorkers.length, socketBlocked,
+      externalBlocked, inlineAsset, privateBlocked, partyDisabled, serviceWorkers: serviceWorkers.length, socketBlocked,
       memorySave: saved.ok && stored.save.data["ro-survivors.characters.v1"][0].id === "smoke-sentinel",
     };
   }, otherOrigin);
-  assert.deepEqual(checks, { externalBlocked: true, privateBlocked: true, partyDisabled: true, serviceWorkers: 0, socketBlocked: true, memorySave: true });
+  assert.deepEqual(checks, { externalBlocked: true, inlineAsset: true, privateBlocked: true, partyDisabled: true, serviceWorkers: 0, socketBlocked: true, memorySave: true });
   assert.equal(contacts, 0);
 
   await Promise.all([
