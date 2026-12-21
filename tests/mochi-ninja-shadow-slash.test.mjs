@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  installShadowSlashVisual,
   setShadowExecutionVisual,
   shadowSlashSkill
 } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/first-job/shadow_slash.js";
@@ -107,6 +108,32 @@ test("deity retains its fallback effect when its renderer is unavailable", () =>
   assert.equal(weapon.fire(game), true);
   assert.equal(effects.length, 1);
   assert.ok(effects[0].manifestUrl.endsWith("/assets/shadow/manifest.json"));
+  assert.equal(effects[0].playbackSpeed, 2 / 3);
+});
+
+test("deity visuals move and animate more slowly without delaying damage", () => {
+  const { weapon, game, engine, hits } = fixture(1, 0, [
+    enemy("first", 100, 0, 10), enemy("other", 150, 0, 80)
+  ]);
+  const effects = [];
+  engine.sharedFxAvailable = () => true;
+  engine.sharedFx = () => ({
+    frameSequence(options) {
+      const effect = { anchor: { ...options.anchor }, update: () => false };
+      effects.push({ options, effect });
+      return effect;
+    }
+  });
+  installShadowSlashVisual(engine);
+  assert.equal(weapon.fire(game), true);
+  assert.deepEqual(hits.map(hit => hit.enemy), ["first", "other"]);
+  assert.equal(effects.length, 2);
+  assert.ok(effects.every(({ options }) => options.playbackSpeed === 2 / 3));
+  const moving = effects[1].effect;
+  assert.equal(moving.update(225), false);
+  assert.equal(moving.anchor.x, 255);
+  assert.equal(moving.update(225), true);
+  assert.equal(moving.anchor.x, 510);
 });
 
 test("primary targets in overlapping rectangles never take secondary damage", () => {

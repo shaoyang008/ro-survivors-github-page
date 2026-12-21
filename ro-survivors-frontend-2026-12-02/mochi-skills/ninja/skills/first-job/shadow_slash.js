@@ -14,7 +14,8 @@ const shadowExecution = Object.freeze({
   lengthMultiplier: 3,
   widthMultiplier: 1.5,
   secondaryDamage: Object.freeze([0.70, 0.75, 0.80, 0.85, 0.90]),
-  visualDuration: 0.3,
+  visualDuration: 0.45,
+  playbackSpeed: 2 / 3,
   fallbackLength: 180
 });
 const shadowExecutionRatio = rank => shadowExecution.secondaryDamage[Math.min(5, Math.max(1, rank)) - 1];
@@ -94,7 +95,8 @@ function installShadowLine(weapon, engine) {
           manifestUrl:new URL("../../../../assets/shadow/manifest.json",import.meta.url).href,
           anchor:{x,y}, ground:true, groundAngle:visual.angle,
           scale:width/shadowExecution.width,
-          lengthScale:length/shadowExecution.fallbackLength/(width/shadowExecution.width)
+          lengthScale:length/shadowExecution.fallbackLength/(width/shadowExecution.width),
+          playbackSpeed:shadowExecution.playbackSpeed
         });
       }
     }
@@ -126,6 +128,7 @@ export function installShadowSlashVisual(engine) {
       groundAngle: visual.angle,
       scale: widthScale,
       lengthScale: visual.length / 284 / widthScale,
+      playbackSpeed: shadowExecution.playbackSpeed,
       onError: (error) => console.warn("[shadow-execution-ground]", error)
     });
     const effect = engine.sharedFx(game).frameSequence({
@@ -133,6 +136,7 @@ export function installShadowSlashVisual(engine) {
       anchor: {x: visual.origin.x, y: visual.origin.y},
       ground: true,
       scale: 2 * widthScale,
+      playbackSpeed: shadowExecution.playbackSpeed,
       onError: (error) => console.warn("[shadow-execution-visual]", error)
     });
     if (!effect) return false;
