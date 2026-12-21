@@ -120,20 +120,20 @@ test("primary targets in overlapping rectangles never take secondary damage", ()
   assert.equal(visuals.length, 2);
 });
 
-test("single-target geometry, rank damage and eligibility remain unchanged", () => {
+test("deity geometry includes its new boundaries while preserving rank damage and eligibility", () => {
   const dead = enemy("dead", 40, 0, 40);
   dead.dead = true;
   const hidden = enemy("hidden", 50, 0, 50);
   hidden.hiddenUntil = 1;
   const { weapon, game, hits, visuals } = fixture(5, 0, [
-    enemy("first", 100, 0, 10), enemy("edge", 230, 30, 60),
-    enemy("too-far", 230.01, 0, 70), enemy("too-wide", 100, 30.01, 80), dead, hidden
+    enemy("first", 100, 0, 10), enemy("edge", 510, 45, 60),
+    enemy("too-far", 510.01, 0, 70), enemy("too-wide", 100, 45.01, 80), dead, hidden
   ]);
   assert.equal(weapon.fire(game), true);
   assert.deepEqual(hits.map(hit => [hit.enemy, hit.damage]), [["first", 95], ["edge", 85.5]]);
   assert.equal(visuals.length, 1);
-  assert.equal(visuals[0].length, 230);
-  assert.equal(visuals[0].width, 60);
+  assert.equal(visuals[0].length, 510);
+  assert.equal(visuals[0].width, 90);
 });
 
 test("no eligible target does not fire, and secondary targets are rechecked after primary damage", () => {
@@ -158,7 +158,7 @@ test("Mikiri empowers all lines in one cast and is consumed only once", () => {
   ]);
   const hooks = { start: [], tick: [], hit: [], hurt: [], damageMult: [] };
   const basic = {
-    id: "basic", cfg: { range: () => 1 }, shoots: () => false,
+    id: "basic", cfg: { range: () => 1 }, shoots: () => false, mod: () => ({ cd: 0 }),
     fire: run => hooks.hit[0](run, null, 1, { src: "basic" })
   };
   Object.assign(game, {
