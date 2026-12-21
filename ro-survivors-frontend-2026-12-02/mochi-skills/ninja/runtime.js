@@ -15,7 +15,7 @@ import {installLightningArmorHooks} from "./skills/second-job/lightning_jolt.js"
 import {installFinalStrikeBloodAegis,preloadFinalStrikeVisuals} from "./skills/second-job/killing_stroke.js";
 import {preloadMirrorImageVisuals} from "./skills/second-job/mirror_image.js";
 import {preloadHuumaVisuals} from "./skills/second-job/huuma_shuriken.js";
-import {installThrowCoinsHooks} from "./skills/second-job/throw_coins.js";
+import {installThrowCoinsHooks,preloadThrowCoinsVisuals} from "./skills/second-job/throw_coins.js";
 import {preloadNinjaProjectileFx} from "./projectile-fx.js";
 import {ninjaBranches} from "./talents/index.js";
 import {chuninBranches} from "./talents/chunin.js";
@@ -128,6 +128,7 @@ export function registerMochiNinjaSkills(r){
   r.hooks.start.push(game=>preloadFinalStrikeVisuals(game,engine));
   r.hooks.start.push(game=>preloadMirrorImageVisuals(game,engine));
   r.hooks.start.push(game=>preloadHuumaVisuals(game,engine));
+  r.hooks.start.push(game=>preloadThrowCoinsVisuals(game,engine));
   installShadowSlashVisual(engine);
   installTatamiWardVisual(engine);
 }

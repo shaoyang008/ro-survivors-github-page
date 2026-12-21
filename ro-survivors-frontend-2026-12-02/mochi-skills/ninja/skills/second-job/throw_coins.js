@@ -1,5 +1,6 @@
 import { CHUNIN_JOB } from "../../progression.js";
 import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
+import { captureNinjaSkillScene, installNinjaSkillSceneCleanup, isNinjaSkillSceneCurrent } from "../../mechanics/skill-lifecycle.js";
 
 const successfulCasts = new WeakMap();
 const bountyTargets = new WeakMap();
@@ -7,6 +8,106 @@ const bountyRewards = new WeakMap();
 const greedyTargets = new WeakMap();
 const greedyRewards = new WeakMap();
 const windfallRewards = new WeakMap();
+const coinVisuals = new WeakMap();
+const coinSequences = [
+  "normal_impact", "all_in_impact", "reward_glint",
+  ...["normal", "all_in"].flatMap(kind =>
+    Array.from({ length: 8 }, (_, direction) => `${kind}_trace_${direction}`))
+];
+const coinManifest = name => new URL(
+  `../../../../assets/str/str_ninja_throw_coins/${name}/manifest.json?v=3`, import.meta.url
+).href;
+const visualError = error => console.warn("[throw-coins-visual]", error);
+
+export function preloadThrowCoinsVisuals(game, engine) {
+  if ((game.classDef?.id !== "ninja" && game.classDef?.id !== CHUNIN_JOB &&
+      !game.weapons?.some(weapon => weapon.id === "throw_zeny")) ||
+      !engine.sharedFxAvailable?.()) return;
+  const fx = engine.sharedFx(game);
+  for (const name of coinSequences) {
+    void fx.preloadFrameSequence({ manifestUrl: coinManifest(name) }).catch(visualError);
+  }
+}
+
+function clearCoinVisuals(game) {
+  const effects = coinVisuals.get(game);
+  if (effects) for (const effect of [...effects]) effect.destroy();
+  coinVisuals.delete(game);
+}
+
+function addCoinVisual(game, engine, name, anchor, scene, offset = 0) {
+  const effect = engine.sharedFx(game).frameSequence({
+    manifestUrl: coinManifest(name), anchor, scale: 0.9, onError: visualError
+  });
+  if (!effect) return;
+  let effects = coinVisuals.get(game);
+  if (!effects) coinVisuals.set(game, effects = new Set());
+  effects.add(effect);
+  const destroy = effect.destroy;
+  effect.destroy = function() {
+    effects.delete(effect);
+    destroy.call(this);
+  };
+  if (offset) {
+    const view = effect.view;
+    const parent = view.parent;
+    if (!parent) {
+      effect.destroy();
+      throw new Error("Missing Throw Coins effect layer");
+    }
+    const holder = new engine.constructors.Container();
+    parent.addChildAt(holder, parent.getChildIndex(view));
+    holder.addChild(view);
+    effect.view = holder;
+    const destroyOffset = effect.destroy;
+    effect.destroy = function() {
+      destroyOffset.call(this);
+      holder.destroy({ children: true });
+    };
+  }
+  const update = effect.update;
+  effect.update = function(delta) {
+    if (!isNinjaSkillSceneCurrent(game, scene)) return true;
+    if (offset) {
+      const scale = game.pixelScale(anchor.x, anchor.y);
+      if (scale > 0) effect.view.children[0].position.set(offset / scale, 0);
+    }
+    return update.call(this, delta);
+  };
+}
+
+function showCoinVisuals(game, engine, anchor, cast) {
+  if (game.mochiVisualOnly || !engine.sharedFxAvailable?.()) return;
+  try {
+    const scene = captureNinjaSkillScene(game, "throw-coins-visuals", clearCoinVisuals);
+    const kind = cast?.allOrNothing ? "all_in" : "normal";
+    addCoinVisual(game, engine, `${kind}_impact`, anchor, scene);
+    if (typeof game.screenPos !== "function") return;
+    const origin = cast?.origin ?? game.player;
+    const start = game.screenPos(origin.x, origin.y);
+    const end = game.screenPos(anchor.x, anchor.y);
+    const dx = end.x - start.x, dy = end.y - start.y;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx, dy) < 24) return;
+    const direction = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+    const count = cast?.planned ?? 1;
+    for (let index = 0; index < count; index++) {
+      addCoinVisual(game, engine, `${kind}_trace_${direction}`, anchor, scene,
+        (index - (count - 1) / 2) * 16);
+    }
+  } catch (error) {
+    visualError(error);
+  }
+}
+
+function showCoinReward(game, engine, anchor) {
+  if (game.mochiVisualOnly || !engine.sharedFxAvailable?.()) return;
+  try {
+    const scene = captureNinjaSkillScene(game, "throw-coins-visuals", clearCoinVisuals);
+    addCoinVisual(game, engine, "reward_glint", anchor, scene);
+  } catch (error) {
+    visualError(error);
+  }
+}
 
 function eligibleChuninLootEnemy(game, enemy) {
   const script = game.script;
@@ -61,7 +162,12 @@ export function installThrowCoinsHooks(hooks, engine) {
         if (engine.combatRandom(game) < chance) {
           const x = enemy.x, y = enemy.y;
           game.schedule(0, () => {
-            if (game.state !== "over" && !game.player.dead) game.dropPickup("chest", x, y);
+            if (game.state !== "over" && !game.player.dead) {
+              const previousCount = game.pickups.length;
+              game.dropPickup("chest", x, y);
+              const chest = game.pickups[previousCount];
+              if (chest?.kind === "chest") showCoinReward(game, engine, { x: chest.x, y: chest.y });
+            }
           });
         }
       }
@@ -166,6 +272,7 @@ export const throwCoinsSkill = {
   registryMetadata: {},
   behavior(id, engine, definition) {
     const { stats } = definition;
+    let visualCast = null;
     const weapon = new engine.TargetedStrikeSkill(id, {
       cd: engine.constant(stats.cooldown),
       dmg: engine.constant(stats.damage),
@@ -173,19 +280,25 @@ export const throwCoinsSkill = {
       target: "nearest",
       range: stats.rangeMeters * engine.unitsPerMeter,
       sound: "ef_coin2",
-      hit: () => ({
-        afterHit(game, target, resolvedDamage) {
-          if (!Number.isFinite(resolvedDamage) || resolvedDamage <= 0 || target.removed) return;
-          const ext = game.stats.ext ?? {};
-          if (ext.ninja_chunin_bounty_hunter_final > 0) {
-            markChuninBountyTarget(game, target);
+      hit: () => {
+        const cast = visualCast;
+        return {
+          afterHit(game, target, resolvedDamage) {
+            if (!Number.isFinite(resolvedDamage) || resolvedDamage <= 0) return;
+            showCoinVisuals(game, engine, { x: target.x, y: target.y }, cast);
+            if (target.removed) return;
+            const ext = game.stats.ext ?? {};
+            if (ext.ninja_chunin_bounty_hunter_final > 0) {
+              markChuninBountyTarget(game, target);
+            }
+            if (ext.ninja_chunin_greedy_mark > 0) {
+              markChuninGreedyTarget(game, target);
+            }
           }
-          if (ext.ninja_chunin_greedy_mark > 0) {
-            markChuninGreedyTarget(game, target);
-          }
-        }
-      }),
-      fx: (_game, x, y) => engine.sprite("str_maemor", x, y, 0.9, 0)
+        };
+      },
+      fx: (_game, x, y) => engine.sharedFxAvailable?.()
+        ? null : engine.sprite("str_maemor", x, y, 0.9, 0)
     });
     applyNinjaCardModifiers(weapon, { criticalDamage: true });
     weapon.pick = function(game, count) {
@@ -226,16 +339,20 @@ export const throwCoinsSkill = {
         ? normalDamage
         : originalDamage(level) + plannedBonusDamage) *
         (allOrNothing ? deity.damageMultiplier : 1);
+      const previousVisualCast = visualCast;
+      visualCast = { allOrNothing, planned, origin: { x: game.player.x, y: game.player.y } };
       let success = false;
       try {
         success = nativeRelease.call(this, game, { kind: "enemy", e: target, all: [target], only: true });
         return success;
       } finally {
+        visualCast = previousVisualCast;
         this.cfg.dmg = originalDamage;
         if (success) successfulCasts.set(game, priorSuccessfulCasts + 1);
         else if (!game.endless) game.zeny += spent;
       }
     };
+    installNinjaSkillSceneCleanup(weapon, clearCoinVisuals);
     return weapon;
   }
 };
