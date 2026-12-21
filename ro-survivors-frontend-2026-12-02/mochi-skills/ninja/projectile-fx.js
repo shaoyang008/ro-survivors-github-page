@@ -1,4 +1,5 @@
 import { PhantomKunaiTrail, PROJECTED_BUFFER_LENGTH, PROJECTED_STRIDE, TRAIL_COLORS, writeSegmentStyle } from "./phantom-kunai-trail.js";
+import { CHUNIN_JOB, NINJA_JOB } from "./progression.js";
 
 const flight = {
   texture: "assets/ninja-projectile-fx/preview-flight-atlas.png",
@@ -22,7 +23,7 @@ const elements = {
 const onError = error => console.warn("[ninja-projectile-fx]", error);
 
 export function preloadNinjaProjectileFx(game, engine) {
-  if (game.classDef?.id !== "ninja" || !engine.sharedFxAvailable()) return;
+  if ((game.classDef?.id !== NINJA_JOB && game.classDef?.id !== CHUNIN_JOB) || !engine.sharedFxAvailable()) return;
   const fx = engine.sharedFx(game);
   for (const atlas of [flight, kunaiFlight, impact]) void fx.preloadGridAtlas(atlas).catch(onError);
   void fx.preloadProjectile({ texture: kunaiSprite }).catch(onError);

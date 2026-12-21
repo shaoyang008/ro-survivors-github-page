@@ -1,3 +1,5 @@
+import { CHUNIN_JOB, NINJA_JOB } from "../../progression.js";
+
 var flipTatamiStats = Object.freeze({
   cooldown: 15,
   damage: 55,
@@ -69,7 +71,7 @@ function endWard(game, reason) {
 }
 
 function observe(game) {
-  if (game.classDef?.id !== "ninja" || observers.has(game) ||
+  if ((game.classDef?.id !== NINJA_JOB && game.classDef?.id !== CHUNIN_JOB) || observers.has(game) ||
       typeof game.enemyArrow !== "function" || !Array.isArray(game.fx)) return;
   const original = game.enemyArrow;
   const own = Object.getOwnPropertyDescriptor(game,"enemyArrow");
@@ -172,7 +174,8 @@ function retaliate(game,engine,ward,rank,broken) {
 export function installTatamiHooks(hooks,engine) {
   hooks.tick.push(game => {
     const ward = wards.get(game);
-    const weapon = game.classDef?.id === "ninja" && !game.player.dead && game.state !== "over" &&
+    const weapon = (game.classDef?.id === NINJA_JOB || game.classDef?.id === CHUNIN_JOB) &&
+      !game.player.dead && game.state !== "over" &&
       game.weapons?.find(w => w.id === "flip_tatami");
     if (weapon) observe(game);
     else observers.get(game)?.(game.player.dead ? "death" : game.state === "over" ? "session-ended" : "weapon-removed");
