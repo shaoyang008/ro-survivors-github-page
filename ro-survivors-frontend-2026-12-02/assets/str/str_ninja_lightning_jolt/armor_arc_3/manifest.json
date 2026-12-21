@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "format": "str-layer-atlas-json",
+  "fps": 30,
+  "frameCount": 6,
+  "durationMs": 200,
+  "canvas": {
+    "width": 208,
+    "height": 96
+  },
+  "anchor": {
+    "x": 24,
+    "y": 48
+  },
+  "padding": 2,
+  "atlases": [
+    {
+      "id": 0,
+      "image": "atlases/atlas-0.webp"
+    }
+  ],
+  "frames": [
+    {
+      "frame": 0,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 2,
+            "y": 2,
+            "width": 180,
+            "height": 73
+          },
+          "x": 14,
+          "y": 17,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 1,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 186,
+            "y": 2,
+            "width": 180,
+            "height": 73
+          },
+          "x": 14,
+          "y": 17,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 2,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 370,
+            "y": 2,
+            "width": 180,
+            "height": 65
+          },
+          "x": 14,
+          "y": 22,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 3,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 554,
+            "y": 2,
+            "width": 180,
+            "height": 65
+          },
+          "x": 14,
+          "y": 22,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 4,
+      "layers": [
+        {
+          "atlasRegion": {
+            "atlas": 0,
+            "x": 738,
+            "y": 2,
+            "width": 178,
+            "height": 64
+          },
+          "x": 15,
+          "y": 23,
+          "blend": "normal",
+          "alpha": 1
+        }
+      ]
+    },
+    {
+      "frame": 5,
+      "layers": []
+    }
+  ]
+}

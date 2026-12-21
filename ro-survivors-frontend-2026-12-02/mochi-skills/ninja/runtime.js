@@ -9,9 +9,9 @@ import {installShadowSlashVisual} from "./skills/first-job/shadow_slash.js";
 import {installTatamiHooks,installTatamiWardVisual} from "./skills/first-job/flip_tatami.js";
 import {installSoulMasteryRuntimeHook,installNinjaBladeRuntimeHooks} from "./skills/first-job/soul.js";
 import {installKunaiRuntimeHooks} from "./skills/first-job/kunai.js";
-import {installBlazeShieldHooks,ninjaBlazeBurnAcceleration} from "./skills/second-job/blaze_shield.js";
-import {installWateryEvasionHooks} from "./skills/second-job/watery_evasion.js";
-import {installLightningArmorHooks} from "./skills/second-job/lightning_jolt.js";
+import {installBlazeShieldHooks,ninjaBlazeBurnAcceleration,preloadBlazeShieldVisuals} from "./skills/second-job/blaze_shield.js";
+import {installWateryEvasionHooks,preloadWateryEvasionVisuals} from "./skills/second-job/watery_evasion.js";
+import {installLightningArmorHooks,preloadLightningJoltVisuals} from "./skills/second-job/lightning_jolt.js";
 import {installFinalStrikeBloodAegis,preloadFinalStrikeVisuals} from "./skills/second-job/killing_stroke.js";
 import {preloadMirrorImageVisuals} from "./skills/second-job/mirror_image.js";
 import {preloadHuumaVisuals} from "./skills/second-job/huuma_shuriken.js";
@@ -129,6 +129,9 @@ export function registerMochiNinjaSkills(r){
   r.hooks.start.push(game=>preloadMirrorImageVisuals(game,engine));
   r.hooks.start.push(game=>preloadHuumaVisuals(game,engine));
   r.hooks.start.push(game=>preloadThrowCoinsVisuals(game,engine));
+  r.hooks.start.push(game=>preloadBlazeShieldVisuals(game,engine));
+  r.hooks.start.push(game=>preloadWateryEvasionVisuals(game,engine));
+  r.hooks.start.push(game=>preloadLightningJoltVisuals(game,engine));
   installShadowSlashVisual(engine);
   installTatamiWardVisual(engine);
 }

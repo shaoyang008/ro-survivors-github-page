@@ -336,12 +336,40 @@ function createFrameSequenceEffect(game, options, renderer) {
   let currentFrame = -1;
   let failed = false;
   let disposed = false;
-  // Rotate in world coordinates before the native ground projection.
-  const plane = options.groundAngle == null ? view : renderer.createContainer();
+  // Keep the native FX placement on the outer view.
+  const plane = options.groundAngle == null && !options.segment && !options.offset
+    ? view : renderer.createContainer();
   if (plane !== view) {
-    plane.rotation = options.groundAngle;
-    plane.scale.set(options.lengthScale ?? 1, 1);
+    if (options.groundAngle != null) {
+      plane.rotation = options.groundAngle;
+      plane.scale.set(options.lengthScale ?? 1, 1);
+    }
+    if (options.offset) plane.position.set(options.offset.x, options.offset.y);
     view.addChild(plane);
+  }
+  if (options.segment) {
+    const { start, end, referenceLength } = options.segment;
+    if (!(referenceLength > 0) || !Number.isFinite(referenceLength) ||
+        ![start?.x, start?.y, start?.offsetX, start?.offsetY,
+          end?.x, end?.y, end?.offsetX, end?.offsetY].every(Number.isFinite) ||
+        typeof game.screenPos !== "function" || typeof game.pixelScale !== "function") {
+      throw new TypeError("Invalid frame-sequence segment");
+    }
+    view.onRender = () => {
+      const origin = game.screenPos(anchor.x, anchor.y);
+      const originScale = game.pixelScale(anchor.x, anchor.y);
+      const startScale = game.pixelScale(start.x, start.y);
+      const endScale = game.pixelScale(end.x, end.y);
+      const a = game.screenPos(start.x, start.y), b = game.screenPos(end.x, end.y);
+      const ax = a.x + start.offsetX * startScale, ay = a.y + start.offsetY * startScale;
+      const bx = b.x + end.offsetX * endScale, by = b.y + end.offsetY * endScale;
+      const dx = bx - ax, dy = by - ay, length = Math.hypot(dx, dy);
+      plane.visible = originScale > 0 && startScale > 0 && endScale > 0 && length >= 2;
+      if (!plane.visible) return;
+      plane.position.set((ax - origin.x) / originScale, (ay - origin.y) / originScale);
+      plane.rotation = Math.atan2(dy, dx);
+      plane.scale.set(length / (referenceLength * scale * originScale), startScale / originScale);
+    };
   }
   const layers = [];
   const animationStates = [];

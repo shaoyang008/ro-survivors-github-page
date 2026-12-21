@@ -1,8 +1,24 @@
 import { applyNinjaBurnMark, queryNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn } from "../../mechanics/elemental-marks.js";
 import { captureNinjaSkillScene, isNinjaSkillSceneCurrent, installNinjaSkillSceneCleanup } from "../../mechanics/skill-lifecycle.js";
 import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
+import { playGroundAtlas } from "../../../effects/ground-atlas.js";
 
 const config = CHUNIN_TALENT_BALANCE.blazeShield;
+const visualNames = ["field_ignite", "field_loop", "field_tick", "pillar_base", "pillar_flame"];
+const visualManifest = name => new URL(
+  `../../../../assets/str/str_ninja_blaze_shield/${name}/manifest.json?v=4`, import.meta.url
+).href;
+const visualError = error => console.warn("[blaze-shield-visual]", error);
+
+export function preloadBlazeShieldVisuals(game, engine) {
+  if ((game.classDef?.id !== "ninja" && game.classDef?.id !== "chunin" &&
+      !game.weapons?.some(weapon => weapon.id === "blaze_field")) ||
+      !engine.sharedFxAvailable?.()) return;
+  const fx = engine.sharedFx(game);
+  for (const name of visualNames) {
+    void fx.preloadFrameSequence({ manifestUrl: visualManifest(name) }).catch(visualError);
+  }
+}
 
 function applyNinjaCardModifiers(weapon, { area = false } = {}) {
   const nativeMod = weapon.mod;
@@ -23,6 +39,8 @@ function applyNinjaCardModifiers(weapon, { area = false } = {}) {
 const states = new WeakMap();
 
 function clearState(game) {
+  const state = states.get(game);
+  if (state) for (const effect of [...state.effects]) effect.destroy();
   states.delete(game);
 }
 
@@ -35,11 +53,46 @@ function stateFor(game) {
   if (!state) {
     state = {
       scene: captureNinjaSkillScene(game, "blaze_field", clearState),
-      fields: [], nextMark: new WeakMap(), inside: new Set(), markInterval: config.markInterval
+      fields: [], effects: new Set(), nextMark: new WeakMap(), inside: new Set(), markInterval: config.markInterval
     };
     states.set(game, state);
   }
   return state;
+}
+
+function trackVisual(state, effect) {
+  if (!effect) return;
+  state.effects.add(effect);
+  const destroy = effect.destroy;
+  effect.destroy = function() {
+    state.effects.delete(effect);
+    destroy.call(this);
+  };
+}
+
+function playGroundVisual(game, engine, state, name, anchor, radius, referenceRadius, options = {}) {
+  if (!engine.sharedFxAvailable?.()) return;
+  const fx = engine.sharedFx(game);
+  trackVisual(state, playGroundAtlas(game, {
+    manifestUrl: visualManifest(name), anchor, worldUnitsPerPixel: radius / referenceRadius,
+    loadFrameSequence: params => fx.preloadFrameSequence(params), constructors: engine.constructors,
+    isValid: () => states.get(game) === state && isNinjaSkillSceneCurrent(game, state.scene),
+    onError: visualError, ...options
+  }));
+}
+
+function playPillarFlame(game, engine, state, anchor, radius) {
+  if (!engine.sharedFxAvailable?.()) return;
+  const effect = engine.sharedFx(game).frameSequence({
+    manifestUrl: visualManifest("pillar_flame"), anchor, scale: radius / 72, onError: visualError
+  });
+  if (!effect) return;
+  const update = effect.update;
+  effect.update = function(delta) {
+    if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return true;
+    return update.call(this, delta);
+  };
+  trackVisual(state, effect);
 }
 
 function updateMarks(game, state) {
@@ -132,6 +185,9 @@ export const blazeShieldSkill = {
       game.player.cast();
       engine.playSound("ef_firearrow", 0.5);
       updateMarks(game, state);
+      playGroundVisual(game, engine, state, "field_ignite", field, radius, 150);
+      playGroundVisual(game, engine, state, "field_loop", field, radius, 150,
+        { loop: true, expiresAt: field.expiresAt });
       const damage = stats.damage * (1 + mod.dmg) * (1 + (game.stats.ext.ninja_chunin_blaze_direct_damage ?? 0));
       const afterHit = mod.hit?.afterHit;
       const hit = {
@@ -153,8 +209,7 @@ export const blazeShieldSkill = {
         game.schedule(tick * stats.interval, () => {
           if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene) ||
               game.time > field.expiresAt + 1e-9) return;
-          const effect = engine.ringBurstEffect(x, y, radius, 0xff7830, 0);
-          if (effect) game.addFx(effect);
+          playGroundVisual(game, engine, state, "field_tick", field, radius, 150);
           for (const enemy of game.enemiesInRadius(x, y, radius)) {
             if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene)) return;
             if (!enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time)) {
@@ -177,8 +232,9 @@ export const blazeShieldSkill = {
             const target = targets[0];
             if (!target) return;
             const px = target.x, py = target.y;
-            const effect = engine.ringBurstEffect(px, py, pillarRadius, 0xff7830, 0);
-            if (effect) game.addFx(effect);
+            const anchor = { x: px, y: py };
+            playGroundVisual(game, engine, state, "pillar_base", anchor, pillarRadius, 72);
+            playPillarFlame(game, engine, state, anchor, pillarRadius);
             for (const enemy of game.enemiesInRadius(px, py, pillarRadius)) {
               if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene)) return;
               if (!enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time)) {

@@ -2,8 +2,27 @@ import { applyNinjaFrostMark } from "../../mechanics/elemental-marks.js";
 import { captureNinjaSkillScene, isNinjaSkillSceneCurrent, installNinjaSkillSceneCleanup } from "../../mechanics/skill-lifecycle.js";
 import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
 import { registerEnemyOutputModifier } from "../../../engine/enemy-output.js";
+import { playGroundAtlas } from "../../../effects/ground-atlas.js";
 
 const config = CHUNIN_TALENT_BALANCE.wateryEvasion;
+const visualNames = [
+  "water_appear", "water_loop", "pressure_overlay", "whirlpool_loop", "surge",
+  "water_spray", "whirlpool_spray", "surge_spray"
+];
+const visualManifest = name => new URL(
+  `../../../../assets/str/str_ninja_water_escape/${name}/manifest.json?v=5`, import.meta.url
+).href;
+const visualError = error => console.warn("[watery-evasion-visual]", error);
+
+export function preloadWateryEvasionVisuals(game, engine) {
+  if ((game.classDef?.id !== "ninja" && game.classDef?.id !== "chunin" &&
+      !game.weapons?.some(weapon => weapon.id === "water_escape")) ||
+      !engine.sharedFxAvailable?.()) return;
+  const fx = engine.sharedFx(game);
+  for (const name of visualNames) {
+    void fx.preloadFrameSequence({ manifestUrl: visualManifest(name) }).catch(visualError);
+  }
+}
 
 function applyNinjaCardModifiers(weapon, { area = false } = {}) {
   const nativeMod = weapon.mod;
@@ -26,6 +45,7 @@ const states = new WeakMap();
 function clearState(game) {
   const state = states.get(game);
   if (!state) return;
+  for (const effect of [...state.effects]) effect.destroy();
   for (const enemy of state.slowed) delete enemy.ninjaWaterSlowUntil;
   states.delete(game);
 }
@@ -40,6 +60,7 @@ function stateFor(game) {
     state = {
       scene: captureNinjaSkillScene(game, "water_escape", clearState),
       fields: [],
+      effects: new Set(),
       nextMark: new WeakMap(),
       inside: new Set(),
       slowed: new Set(),
@@ -51,14 +72,51 @@ function stateFor(game) {
   return state;
 }
 
+function trackVisual(state, effect) {
+  if (!effect) return null;
+  state.effects.add(effect);
+  const destroy = effect.destroy;
+  effect.destroy = function() {
+    state.effects.delete(effect);
+    destroy.call(this);
+  };
+  return effect;
+}
+
+function playGroundVisual(game, engine, state, field, name, options = {}) {
+  if (!engine.sharedFxAvailable?.()) return null;
+  const fx = engine.sharedFx(game);
+  return trackVisual(state, playGroundAtlas(game, {
+    manifestUrl: visualManifest(name), anchor: { x: field.x, y: field.y }, worldUnitsPerPixel: field.radius / 150,
+    loadFrameSequence: params => fx.preloadFrameSequence(params), constructors: engine.constructors,
+    isValid: () => states.get(game) === state && isNinjaSkillSceneCurrent(game, state.scene),
+    onError: visualError, ...options
+  }));
+}
+
+function playSprayVisual(game, engine, state, field, name, loop = false) {
+  if (!engine.sharedFxAvailable?.()) return;
+  const effect = engine.sharedFx(game).frameSequence({
+    manifestUrl: visualManifest(name), anchor: { x: field.x, y: field.y }, scale: field.radius / 150,
+    ...(loop ? { zone: field } : {}), onError: visualError
+  });
+  if (!effect) return;
+  const update = effect.update;
+  effect.update = function(delta) {
+    if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return true;
+    return update.call(this, delta);
+  };
+  trackVisual(state, effect);
+}
+
 function releaseSurge(game, state, field, engine) {
+  playGroundVisual(game, engine, state, field, "surge");
+  playSprayVisual(game, engine, state, field, "surge_spray");
   const hit = new Set();
   for (let step = 1; step <= config.surgeSteps; step++) {
     game.schedule(config.surgeDuration * step / config.surgeSteps, () => {
       if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
       const radius = field.radius * config.surgeRadiusRatio * step / config.surgeSteps;
-      const effect = engine.ringBurstEffect(field.x, field.y, radius, 0x58aaff, 0);
-      if (effect) game.addFx(effect);
       for (const enemy of game.enemiesInRadius(field.x, field.y, radius)) {
         if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
         if (hit.has(enemy) || enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time) continue;
@@ -88,6 +146,15 @@ function updateFields(game, state, engine, delta = 0) {
   const whirlpoolVisited = new Set();
   const pullVisited = new Set();
   for (const field of state.fields) {
+    if (game.stats.ext.ninja_chunin_deepwater_pressure) {
+      if (!field.pressureVisual) {
+        field.pressureVisual = playGroundVisual(game, engine, state, field, "pressure_overlay",
+          { loop: true, expiresAt: field.expiresAt, alpha: 0.65 });
+      }
+    } else if (field.pressureVisual) {
+      field.pressureVisual.destroy();
+      field.pressureVisual = null;
+    }
     for (const enemy of game.enemiesInRadius(field.x, field.y, field.radius)) {
       if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
       if (enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time) continue;
@@ -216,7 +283,7 @@ export const wateryEvasionSkill = {
         (game.stats.ext.ninja_chunin_water_duration ?? 0) + (game.stats.ext.ninja_chunin_field_duration ?? 0);
       const state = stateFor(game);
       const { afterHit: _afterHit, ...hit } = mod.hit;
-      state.fields.push({
+      const field = {
         x, y, radius, centralRadius: Math.min(radius, stats.centralRadiusMeters * engine.unitsPerMeter * areaScale),
         expiresAt: game.time + duration,
         whirlpool: game.runItems.deityLevel(id) > 0,
@@ -227,18 +294,14 @@ export const wateryEvasionSkill = {
         whirlpoolInterval: stats.whirlpoolInterval,
         markInterval: stats.markInterval,
         hit
-      });
+      };
+      state.fields.push(field);
       game.player.cast();
       engine.playSound("water_spray", 0.5);
-      const effect = engine.ringBurstEffect(x, y, radius, 0x58aaff, 0);
-      if (effect) game.addFx(effect);
-      for (let second = 1; second < duration; second++) {
-        game.schedule(second, () => {
-          if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
-          const pulse = engine.ringBurstEffect(x, y, radius, 0x58aaff, 0);
-          if (pulse) game.addFx(pulse);
-        });
-      }
+      playGroundVisual(game, engine, state, field, "water_appear");
+      playGroundVisual(game, engine, state, field, field.whirlpool ? "whirlpool_loop" : "water_loop",
+        { loop: true, expiresAt: field.expiresAt });
+      playSprayVisual(game, engine, state, field, field.whirlpool ? "whirlpool_spray" : "water_spray", true);
       updateFields(game, state, engine);
       return true;
     }, ["dmg", "cd", "area"]);
