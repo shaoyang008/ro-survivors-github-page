@@ -101,7 +101,8 @@ class MapCrop:
                 [local(*p) for p in fires if inside(*p)])
 
 
-def build_map(client, target, name="moc_pryd06", map_id="pyramid", *, crop=None):
+def build_map(client, target, name="moc_pryd06", map_id="pyramid", *, crop=None, minimap_path=None, light_models=()):
+    """light_models: RSM file names whose instances become night lights (map.json "lights")."""
     target.mkdir(parents=True)
     r = Reader(client.read(f"data/{name}.gnd"))
     if r.take(4) != b"GRGN" or r.unpack("BB") != (1,7):
@@ -192,20 +193,29 @@ def build_map(client, target, name="moc_pryd06", map_id="pyramid", *, crop=None)
     mask,connected,discarded = connected_mask(walkable)
     mask.tofile(target/"walk.bin")
     raw["heights"][:,:,[2,3,0,1]].astype("<f4").tofile(target/"altitude.bin")
-    minimap_source = f"data/texture/유저인터페이스/map/{name}.bmp"
-    minimap = client.image(minimap_source,transparent=True)
     world = client.read(f"data/{name}.rsw")
     instances,fires,lighting = read_world(world)
     if crop:
-        minimap = crop.minimap(minimap, mask, gw, gh)
         instances, fires = crop.world(instances, fires, gw, gh, zoom)
-        gh, gw = mask.shape
         start = crop.start[0]-left*2, crop.start[1]-top*2
         if start not in connected:
             raise ValueError("Spawn outside playable crop")
     else:
         start = min(connected,key=lambda p:(p[0]-gw*.5)**2+(p[1]-gh*.8)**2)
-    save_png(minimap,target/"minimap.png",source_metadata(minimap_source))
+    minimap_info = {}
+    if minimap_path:
+        # The supplied screenshot covers the room, excluding the camera margin.
+        (x0, y0, x1, y1), = crop.rooms
+        minimap_info["minimapBounds"] = dict(x0=x0-left*2, y0=y0-top*2, x1=x1-left*2, y1=y1-top*2)
+        minimap_source = "user-supplied screenshot"
+        shutil.copyfile(minimap_path, target/"minimap.png")
+    else:
+        minimap_source = f"data/texture/유저인터페이스/map/{name}.bmp"
+        minimap = client.image(minimap_source,transparent=True)
+        if crop:
+            minimap = crop.minimap(minimap, mask, gw, gh)
+        save_png(minimap,target/"minimap.png",source_metadata(minimap_source))
+    gh, gw = mask.shape
     model_files = sorted({item["file"] for item in instances})
     model_data,models,texture_ids = [],[],{}
     (target/"models").mkdir()
@@ -225,16 +235,20 @@ def build_map(client, target, name="moc_pryd06", map_id="pyramid", *, crop=None)
          "collision":{"file":"walk.bin","w":gw,"h":gh},"altitude":{"file":"altitude.bin","w":gw,"h":gh},
          "width":width,"height":height,"zoom":zoom,"lightmapCell":6,"atlas":"atlas.png","cells":"cells.bin",
          "heights":"heights.bin","walls":"walls.bin","shadow":"shadow.png","light":"light.png","minimap":"minimap.png",
-         "minimapSource":minimap_source,
+         "minimapSource":minimap_source, **minimap_info,
          "warps":[],"start":[start[0],start[1]],"fires":[{"x":(width*zoom/2+p[0])*64/zoom,
-         "y":(height*zoom/2-p[2])*64/zoom,"h":-p[1]*64/zoom} for p in fires]})
+         "y":(height*zoom/2-p[2])*64/zoom,"h":-p[1]*64/zoom} for p in fires],
+         **({"lights":[{"x":round((width*zoom/2+item["pos"][0])*64/zoom),"y":round((height*zoom/2-item["pos"][2])*64/zoom)}
+                       for item in instances if item["file"].replace("\\","/").split("/")[-1] in light_models]} if light_models else {})})
     return {"source":name,"width":width,"height":height,"walkableCells":int(mask.sum()),
             **({"sourceBoundsGAT":crop.bounds,"playableRoomsGAT":crop.rooms} if crop else {}),
             "discardedDisconnectedCells":discarded,"models":len(models),"instances":len(instances)}
 
 
 def build_sprite(client,name,target,manifest,source=None,effect=False,sound_files=None,
-                 folder="pyramid",truecolor=False,states=None):
+                 folder="pyramid",truecolor=False,states=None,front_only=False):
+    """front_only keeps only the first (south-facing) direction: for NPCs that never turn.
+    The lobby picks dirs[dir % len(dirs)], so a one-direction sheet works for any facing."""
     source = source or f"data/sprite/몬스터/{name}"
     if truecolor:
         images,colour = read_sprite(client.read(source+'.spr'),truecolor=True)
@@ -247,7 +261,7 @@ def build_sprite(client,name,target,manifest,source=None,effect=False,sound_file
     rendered,lookup,exported = [],{},{}
     for group,state in enumerate(states):
         dirs,events = [],{}
-        for direction in range(directions):
+        for direction in range(1 if front_only else directions):
             action = actions[group*directions+direction]
             sequence = []
             for step,(layers,sound) in enumerate(action["frames"]):
@@ -309,7 +323,7 @@ def build_sprite(client,name,target,manifest,source=None,effect=False,sound_file
     manifest['sprites'][name] = f'sprites/{folder}/'+name+'.json'
     return {"id":name,"source":source,"sourceFrames":len(images),"compositedFrames":len(frames),
             "truecolorFrames":len(colour),"packedFrames":packed,"mirroredFrames":sum(len(frame)>7 for frame in frames),
-            "atlasSize":list(sheet.size),"directions":directions,"sourceActions":len(actions)}
+            "atlasSize":list(sheet.size),"directions":1 if front_only else directions,"sourceActions":len(actions)}
 
 
 def main():

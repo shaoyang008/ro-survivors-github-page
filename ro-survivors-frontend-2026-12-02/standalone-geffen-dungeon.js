@@ -1,3 +1,5 @@
+import { addGearDrops } from "./extensions/gear.js";
+
 export const GEFFEN_DUNGEON_ID = "geffen_dungeon";
 
 // The terrain is gef_dun01, but the entire combat roster comes from gef_dun02
@@ -79,18 +81,20 @@ export const GEFFEN_DUNGEON_STAGE = {
   climb: 2.059, hpClimb: 2.091, mobHp: .791, mobAtk: .857, mobDmg: .75, gemExp: 1.38,
 };
 
-export function registerGeffenDungeonGearDrops(table) {
-  for (const [id, source] of Object.entries({
-    [whisper]: "whisper", [fly]: "hunter_fly", geffen_ghoul: "skel_soldier", marionette: "sohee",
-    deviruchi: "baphomet_jr", nightmare: "nine_tail", nightmare_lord: "ghostring",
-  })) {
-    table[id] = table[source].map(drop => ({ ...drop }));
-  }
-  // Only the dungeon copy rolls a T4 Claw. Keep the original skeleton loot intact.
-  table.geffen_ghoul.push({ id: 1809, rate: 50 });
-  table.mighty_deviruchi = [{ id: 5038, rate: 150 }, { id: 2255, rate: 100 }];
-  table.doppelganger = [
+export const GEFFEN_DUNGEON_GEAR_SOURCES = Object.freeze({
+  [whisper]: "whisper", [fly]: "hunter_fly", geffen_ghoul: "skel_soldier", marionette: "sohee",
+  deviruchi: "baphomet_jr", nightmare: "nine_tail", nightmare_lord: "ghostring",
+});
+// Only the dungeon variant rolls a T4 Claw.
+export const GEFFEN_DUNGEON_GEAR_EXTRAS = Object.freeze({ geffen_ghoul: [{ id: 1809, rate: 50 }] });
+export const GEFFEN_DUNGEON_GEAR_DROPS = Object.freeze({
+  mighty_deviruchi: [{ id: 5038, rate: 150 }, { id: 2255, rate: 100 }],
+  doppelganger: [
     { id: 5017, rate: 250 }, { id: 1163, rate: 200 }, { id: 2511, rate: 150 }, { id: 1234, rate: 100 },
     { id: 1813, rate: 100 },
-  ];
+  ],
+});
+
+export function registerGeffenDungeonGearDrops(table) {
+  addGearDrops(table, GEFFEN_DUNGEON_GEAR_SOURCES, GEFFEN_DUNGEON_GEAR_DROPS, GEFFEN_DUNGEON_GEAR_EXTRAS);
 }

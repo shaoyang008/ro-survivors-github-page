@@ -27,8 +27,7 @@ export function createItemPages(grid, translate, size = 48) {
   next.onclick = () => move(page + 1);
   select.onchange = () => move(select.selectedIndex);
 
-  function show(items, scope, render) {
-    const count = Math.ceil(items.length / size);
+  function showPages(count, scope, render) {
     if (scope !== previousScope || page >= count) {
       page = scope !== previousScope ? 0 : Math.max(0, count - 1);
       grid.scrollTop = 0;
@@ -46,9 +45,12 @@ export function createItemPages(grid, translate, size = 48) {
       prev.disabled = page === 0;
       next.disabled = page + 1 >= count;
       select.selectedIndex = page;
-      render(items.slice(page * size, (page + 1) * size));
+      render(page);
     };
     paint();
   }
-  return {show, step: delta => move(page + delta), get multiple() { return pageCount > 1; }};
+  function show(items, scope, render) {
+    showPages(Math.ceil(items.length / size), scope, index => render(items.slice(index * size, (index + 1) * size)));
+  }
+  return {show, showPages, step: delta => move(page + delta), get multiple() { return pageCount > 1; }};
 }

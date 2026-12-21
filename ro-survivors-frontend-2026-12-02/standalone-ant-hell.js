@@ -2,7 +2,9 @@
 // remains available to the save loader for runs started before this change.
 // Design: docs/world-boss-design.md.
 
-import { WORLD_BOSS_RUN_SECS } from "./standalone-world-boss-protocol.js";
+import { WORLD_BOSS_RUN_SECS, MAYA_WORLD_LOOT, mayaWorldGear } from "./standalone-world-boss-protocol.js";
+
+export { MAYA_WORLD_LOOT, mayaWorldGear };
 
 export const ANT_NEST_STAGE = "ant_nest";
 
@@ -20,17 +22,14 @@ export const MAYA_PET = Object.freeze({
     return game.localStageLoot && game.stageId === ANT_NEST_STAGE && !game.coop
       && !queen.wbInit && game.difficulty?.world !== 1 && queen.def.boss === "mvp";
   },
-  worldHint(text) {
-    return text(
-      "La victoria global otorga el huevo de Maya al final de la partida. Si ya tienes a Maya, recibirás una pieza de equipo de nivel 4.",
-      "World hunt: when the shared HP reaches zero, Maya falls and you earn her pet egg at settlement. If you already own Maya, you get one piece of tier 4 gear.",
-      "世界王參與獎：全服血量歸零時，蟻后會自動倒下，結算時獲得蟻后寵物蛋。已持有蟻后者改得一件第 4 階裝備。",
-      "A vitória global concede o ovo de Maya ao final da partida. Se já tiver Maya, receberá um equipamento de nível 4.",
-      "ワールドボス参加報酬：全体HPがゼロになるとマヤーが倒れ、リザルトでペットの卵を獲得。すでに所持している場合は代わりにティア4の装備を1個獲得。"
-    );
-  },
   hint(text) {
-    return text("Nido de hormigas", "Ant Hell", "螞蟻地獄", "Formigueiro Infernal", "蟻地獄") + " · " + MAYA_PET.worldHint(text);
+    return text(
+      "Nido de hormigas · Premio de participación",
+      "Ant Hell · World boss participation reward",
+      "螞蟻地獄 · 世界王參與獎",
+      "Formigueiro Infernal · Prêmio de participação",
+      "蟻地獄 · ワールドボス参加報酬"
+    );
   },
   lines(text) {
     return {
@@ -109,32 +108,20 @@ export const ANT_NEST_WORLD_LAYOUT = Object.freeze({
 // Tiara and Safety Ring are the queen's original drops (no monster dropped either
 // before); Crown comes from other royal MVPs. Tiara keeps its fixed bonuses; Crown
 // (★ INT and Haste) and Safety Ring (★ Armor and damage taken) grow with the tier.
-// This table is also used for the participation prize. The card is last-hit only.
-export const MAYA_WORLD_LOOT = Object.freeze([
-  Object.freeze({ id: 2234, weight: 4 }), // Tiara
-  Object.freeze({ id: 2235, weight: 3 }), // Crown
-  Object.freeze({ id: 2615, weight: 3 }), // Safety Ring
-]);
+// Participation and rank prizes also use this table. The card is last-hit only.
 export const WORLD_BOSS_BURROW_LOOT_CHANCE = .1;
 // Her world loot is top-tier gear whatever stage tier the nest has (it is not on
 // the stage list, so it would count as tier 1, item level 10): tier 4 at the level
-// of the T4 stage (Geffen Dungeon, Lv 56–60). Only burrow and participation
-// gear use the usual tier 3+ MVP quality roll.
+// of the T4 stage (Geffen Dungeon, Lv 56–60). Burrow and participation gear use the
+// usual tier 3+ MVP roll. Contribution and last-hit gear are always Relic.
 export const MAYA_WORLD_LOOT_TIER = 4;
 export const MAYA_WORLD_LOOT_LEVEL = 60;
-export const MAYA_LAST_HIT_QUALITY = 5; // Relic
+export const MAYA_RELIC_QUALITY = 5;
 
 // The item one burrow drops, or null.
 export function mayaBurrowItem(chance = WORLD_BOSS_BURROW_LOOT_CHANCE, random = Math.random) {
   if (!(random() < chance)) return null;
   return mayaWorldGear(random);
-}
-
-export function mayaWorldGear(random = Math.random) {
-  const total = MAYA_WORLD_LOOT.reduce((sum, item) => sum + item.weight, 0);
-  let roll = random() * total;
-  for (const item of MAYA_WORLD_LOOT) if ((roll -= item.weight) < 0) return item.id;
-  return MAYA_WORLD_LOOT.at(-1).id;
 }
 
 // The queen's phases, by the share of HP she has left. In the world boss they

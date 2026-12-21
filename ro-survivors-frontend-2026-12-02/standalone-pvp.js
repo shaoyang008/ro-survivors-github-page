@@ -1,5 +1,5 @@
 import {createPvpTimedChests} from "./standalone-pvp-chests.js";
-import {pvpBattleScript,pvpNaturalGrowth,pvpGemGrowth} from "./standalone-pvp-balance.js";
+import {pvpBattleScript,pvpNaturalGrowth,pvpSpeedGrowth,pvpGemGrowth,pvpGemReward} from "./standalone-pvp-balance.js";
 import {PVP_SECONDS,pvpMonster,applyPvpMonster,PVP_STATS,pvpRoomLimit,pvpFormat,pvpTeamSize,pvpRulesName,pvpCharacterBattle,PVP_FAIR_UI_ENABLED,PVP_MAP_NAME,PVP_TIMED_CHEST_VALUE} from "./standalone-pvp-protocol.js";
 
 export function mountPvpBattle({game,coop,client,room,jobName,onFinish,onAbort,onStarted=()=>{},onConfigure=()=>{},openingCurve}) {
@@ -23,6 +23,8 @@ export function mountPvpBattle({game,coop,client,room,jobName,onFinish,onAbort,o
   game.pvp={team,remaining:()=>PVP_SECONDS-elapsed(),destroy};
   // Remove expedition endings and bosses; the match clock is the only ending.
   game.script=pvpBattleScript(game.script,openingCurve);game.mvpUntil=-1;
+  const originalDifficulty=game.difficulty;
+  game.difficulty={...originalDifficulty};
   const takeHost=game.takeHost.bind(game);
   game.takeHost=()=>{takeHost();game.bossArena=false;};
   game.nextBoss=0;game.rareId=null;game.rareAsk=null;game.nextHordeAt=1e9;
@@ -36,11 +38,17 @@ export function mountPvpBattle({game,coop,client,room,jobName,onFinish,onAbort,o
   coop.end=(_,message)=>{if(message&&!finished){finished=true;game.state="over";onAbort(message);}};
   game.events.onGameOver=()=>{if(!finished)game.state="playing";};
   const elapsed=()=>snapshot?.startAt===null||!snapshot?0:Math.max(0,Math.min(PVP_SECONDS,(snapshot.serverNow+performance.now()-receivedAt-snapshot.startAt)/1000));
+  function gemReward(enemy){
+    const seconds=elapsed(),index=originalScript.waves.findIndex(w=>seconds>=w.from&&seconds<w.to);
+    const reference=game.waveRef?.[index<0?game.waveRef.length-1:index];
+    const ratio=game.mixPool&&enemy.def.exp>0&&reference?reference.exp/enemy.def.exp:1;
+    return pvpGemReward(originalScript,seconds,!!enemy.pvpExtra,ratio);
+  }
   let injecting=false;
   game.spawnEnemy=(...args)=>{
     const enemy=spawnEnemy(...args);
     if(enemy){
-      enemy.gemMult*=pvpGemGrowth(originalScript,elapsed());
+      enemy.gemMult*=pvpGemGrowth(originalScript,elapsed())*(injecting?.5:1);
       if(!injecting){
         const stats=pvpMonster(enemy),growth=pvpNaturalGrowth(elapsed());
         stats.hp*=growth.hp;stats.damage*=growth.damage;
@@ -59,6 +67,7 @@ export function mountPvpBattle({game,coop,client,room,jobName,onFinish,onAbort,o
     const count=coop.isHost&&!enemy.killed&&!enemy.trap&&!finished&&elapsed()<PVP_SECONDS;
     const monster=count?pvpMonster(enemy):null;
     if(count&&!enemy.nid)enemy.nid=coop.nextNid++;
+    if(!enemy.killed&&!enemy.trap)enemy.gemMult=gemReward(enemy);
     const result=killEnemy(enemy,...args);
     if(count&&enemy.killed)outbox.set(enemy.nid,{nid:enemy.nid,monster});
     return result;
@@ -136,6 +145,7 @@ export function mountPvpBattle({game,coop,client,room,jobName,onFinish,onAbort,o
   const update=coop.update.bind(coop);
   coop.update=dt=>{
     if(finished||destroyed)return;
+    game.difficulty.speed=originalDifficulty.speed*pvpSpeedGrowth(elapsed());
     update(dt);
     if(finished||destroyed)return;
     game.closeAt=game.lootUntil=-1;
@@ -175,6 +185,6 @@ export function mountPvpBattle({game,coop,client,room,jobName,onFinish,onAbort,o
       }
     }
   };
-  function destroy(){destroyed=true;unsubscribe?.();panel.remove();game.events.onGameOver=onGameOver;}
+  function destroy(){destroyed=true;unsubscribe?.();panel.remove();game.events.onGameOver=onGameOver;game.difficulty=originalDifficulty;}
   return game.pvp;
 }

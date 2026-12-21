@@ -6,6 +6,8 @@ runs:
     - name: Install test dependencies
       shell: bash
       run: npm ci
+    - name: Verify Rust collision kernel and shipped WASM
+      uses: ./.github/actions/verify-collision
     - name: Install full-test solver dependencies
       shell: bash
       run: python3 -m pip install -r tests/requirements.txt
@@ -18,6 +20,12 @@ runs:
     - name: Install Chromium and its system dependencies
       shell: bash
       run: npx playwright install --with-deps chromium
+    - name: Verify startup budgets and the local extension API
+      shell: bash
+      run: npm run test:startup
+    - name: Compare WASM and fallback battle state in Chromium
+      shell: bash
+      run: node tests/collision-browser.mjs
     - name: Verify title-screen release preview
       shell: bash
       run: npm run test:splash
@@ -72,6 +80,9 @@ runs:
     - name: Run named PvP duel and skill chest browser tests
       shell: bash
       run: node tests/standalone-pvp-challenge-browser.mjs --duel
+    - name: Verify accepted 1v1 challenges survive a lost encrypted receipt
+      shell: bash
+      run: node tests/standalone-pvp-challenge-browser.mjs --duel --lost-receipt --invite-only
     - name: Verify direct duel entries stay hidden
       shell: bash
       run: node tests/standalone-duel-browser.mjs --entry-hidden

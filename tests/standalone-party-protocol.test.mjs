@@ -43,6 +43,13 @@ test("the party keeps the leader's battle speed on every stage, including tier 3
   }
 });
 
+test("player updates accept zero to four Stem Worm cards and older packets",()=>{
+  const me={k:"me",x:10,y:20,f:0,hp:1,mhp:1};
+  assert.ok(validateBattleData(me));
+  for(const sw of [0,10,20,30,40])assert.ok(validateBattleData({...me,sw}));
+  for(const sw of [-10,5,10.5,50,"40",null,NaN,Infinity])assert.equal(validateBattleData({...me,sw}),false);
+});
+
 test("battle envelopes reject nested malformed tuples and unsafe numeric values",()=>{
   const sample={k:"mobs",n:[],u:[],d:[],g:[],pn:[],pg:[],e:[1,0,5,0,0,0,0]};
   assert.equal(validateBattleData(sample),true);

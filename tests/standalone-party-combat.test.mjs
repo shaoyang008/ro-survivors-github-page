@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mayaReplicaHp,capturePendingPartyDamage,takePendingPartyDamage,createSharedPartyLoot,partySpawnExtras,partyBossTimers} from "../ro-survivors-frontend-2026-12-02/standalone-party-combat.js";
+import {mayaReplicaHp,capturePendingPartyDamage,takePendingPartyDamage,createSharedPartyLoot,partyExtraGemChance,partySpawnExtras,partyBossTimers} from "../ro-survivors-frontend-2026-12-02/standalone-party-combat.js";
 import {restoreBossFury,bossAttackRate} from "../ro-survivors-frontend-2026-12-02/standalone-boss-fury.js";
 import {validateBattleData} from "../ro-survivors-frontend-2026-12-02/standalone-party-protocol.js";
 
@@ -37,6 +37,82 @@ test("each participant receives one full copy and reconnect receipts cannot dupl
   assert.deepEqual(players.map(player=>player.awards.length),[4,4,4]);
 });
 
+test("settlement waits for every pending reward, even with reordered and replayed receipts",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const inventory=[],writes=[];
+  const loot=createSharedPartyLoot({netGot:(_kind,_value,ref)=>inventory.push(ref)});
+  const link={shareLoot:()=>true};
+  const card={id:"first",kind:"card",ref:4204};
+  const second={...card,id:"second"};
+  const gear={id:"gear",kind:"loot",ref:1101};
+  const egg={id:"egg",kind:"egg",ref:9148};
+  for(const drop of [card,second,gear,egg])assert.ok(loot.send(link,drop));
+  loot.receive(gear);
+  const save=()=>writes.push([...inventory]);
+  assert.equal(loot.deferSettlement(save),true);
+  assert.equal(loot.deferSettlement(()=>assert.fail("second settlement")),true);
+  loot.receive(second);
+  loot.receive({...second});
+  loot.receive(egg);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(writes,[]);
+  loot.receive(card);
+  loot.receive({...card});
+  t.mock.timers.tick(60000);
+  assert.deepEqual(writes,[[1101,4204,9148,4204]]);
+  assert.equal(loot.deferSettlement(save),false);
+});
+
+test("failed sends, healing and synchronous receipts never delay the results",()=>{
+  const awards=[],loot=createSharedPartyLoot({netGot:(_kind,_value,ref)=>awards.push(ref)});
+  const card={id:"local",kind:"card",ref:4204};
+  assert.equal(loot.send({shareLoot:()=>false},{...card,id:"offline"}),false);
+  loot.send({shareLoot:()=>true},{id:"heal",kind:"meat",value:20});
+  loot.send({shareLoot:d=>loot.receive(d)},card);
+  assert.equal(loot.deferSettlement(()=>assert.fail()),false);
+  assert.deepEqual(awards,[4204]);
+});
+
+test("a missing receipt cannot stall settlement forever or award an unconfirmed card",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const loot=createSharedPartyLoot({netGot:()=>assert.fail("unconfirmed reward")});
+  let writes=0;
+  loot.send({shareLoot:()=>true},{id:"lost",kind:"card",ref:4204});
+  assert.equal(loot.deferSettlement(()=>writes++),true);
+  t.mock.timers.tick(60000);
+  assert.equal(writes,1);
+  assert.equal(loot.deferSettlement(()=>assert.fail()),false);
+});
+
+test("a reconnect keeps the save pending until replay or a terminal disconnect",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  for(const replay of [true,false]){
+    const cards=[],writes=[];
+    const loot=createSharedPartyLoot({netGot:(_kind,_value,ref)=>cards.push(ref)});
+    const card={id:"last",kind:"card",ref:4204};
+    loot.send({shareLoot:()=>true},card);
+    loot.deferSettlement(()=>writes.push([...cards]));
+    loot.connection("offline");
+    t.mock.timers.tick(60000);
+    assert.deepEqual(writes,[]);
+    if(replay){
+      loot.connection("online");
+      loot.receive(card);
+    }else loot.connection("fatal");
+    t.mock.timers.tick(60000);
+    assert.deepEqual(writes,replay?[[4204]]:[[]]);
+  }
+});
+
+test("tearing down a battle cancels its pending save",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const loot=createSharedPartyLoot({netGot(){}});
+  loot.send({shareLoot:()=>true},{id:"old",kind:"card",ref:4204});
+  assert.equal(loot.deferSettlement(()=>assert.fail("stale settlement")),true);
+  loot.close();
+  t.mock.timers.tick(60000);
+});
+
 test("host echoes cannot erase local damage before the next outgoing hit report",()=>{
   const enemy={hp:90,netHp:100,dead:false};
   capturePendingPartyDamage(enemy);
@@ -68,4 +144,30 @@ test("a delayed Maya snapshot at double speed cannot imitate a burrow after a la
   assert.equal(mayaReplicaHp(enemy,500,false),500);
   assert.equal(mayaReplicaHp(enemy,1000,true),1000);
   assert.equal(mayaReplicaHp({hp:100,maxHp:1000,wbHostHp:200},1000,false),1000);
+});
+
+test("each player's Stem Worm cards count once regardless of battle host",()=>{
+  for(const [cards,expected] of [
+    [[0,0],0], [[4,0],.2], [[4,4],.4], [[1,2,4],7/30], [[4,4,4],.4],
+  ]){
+    for(const [host,count] of cards.entries()){
+      const mates=new Map();
+      for(const [id,n] of cards.entries())if(id!==host)mates.set(id,{avatar:{player:{}},stemWormPct:n*10});
+      const own=count*.1;
+      assert.equal(partyExtraGemChance({extraGemChance:own,ext:{stemWormChance:own}},mates),expected);
+    }
+  }
+});
+
+test("Stem Worm follows the shared EXP roster without averaging Steal",()=>{
+  const stats={extraGemChance:.4+.06,ext:{stemWormChance:.4}};
+  const mates=new Map([[1,{avatar:{player:{}},stemWormPct:20}],[2,{avatar:{player:null},stemWormPct:40}]]);
+  const check=bonus=>assert.ok(Math.abs(partyExtraGemChance(stats,mates)-(.06+bonus))<1e-12);
+  check(.3);
+  mates.delete(1);
+  check(.4);
+  mates.set(1,{avatar:{player:{}}}); // A client without the optional card field.
+  check(.2);
+  mates.get(1).stemWormPct=40;
+  check(.4);
 });

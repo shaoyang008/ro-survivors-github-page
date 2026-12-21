@@ -1,13 +1,74 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextBattleSpeed, resolveBattleAutoChoice, canSimplifyBattleDrop, battleControlKeys, pickSkillDeity, wantsAutoDeity } from "../ro-survivors-frontend-2026-12-02/standalone-battle-controls.js";
+import { nextBattleSpeed, resolveBattleAutoChoice, canSimplifyBattleDrop, battleControlKeys, pickSkillDeity, wantsAutoDeity, wantsAutoSell, readAutoSell } from "../ro-survivors-frontend-2026-12-02/standalone-battle-controls.js";
+import { createBattleEffects } from "../ro-survivors-frontend-2026-12-02/standalone-battle-effects.js";
+
+function battleEffects(options = {}) {
+  const settings = { fxQuality:"high", resolution:"high", fpsCap:false, fpsLimit:60, ...options };
+  const changes = [];
+  const effects = createBattleEffects(settings, () => changes.push(settings.fxQuality));
+  function run(ms, frames) {
+    for (let i = 0; i < frames; i++) effects.frame(ms);
+    return settings.fxQuality;
+  }
+  function update(patch) {
+    Object.assign(settings, patch);
+    effects.settingsChanged(patch);
+  }
+  return { effects, settings, changes, run, update };
+}
+
+test("consecutive slow seconds lower effects one level at a time and longer smooth periods restore them", () => {
+  const { effects, changes, settings, run } = battleEffects();
+  assert.equal(run(25, 119), "high");
+  assert.equal(run(25, 1), "mid");
+  assert.equal(run(50, 59), "mid");
+  assert.equal(run(50, 1), "low");
+  assert.equal(effects.preferred, "high");
+  assert.equal(run(20, 350), "low", "50 FPS falls between the thresholds");
+  assert.equal(run(16, 63 * 5), "low");
+  assert.equal(run(16, 63), "mid");
+  assert.equal(run(16, 63 * 6), "high");
+  assert.deepEqual(changes, ["mid", "low", "mid", "high"]);
+  assert.equal(settings.resolution, "high");
+});
+
+test("brief stalls, interruptions and changes to the FPS cap break a streak", () => {
+  const { effects, run, update, changes } = battleEffects();
+  for (const interrupt of [() => run(20, 50), () => effects.frame(3000), effects.suspend]) {
+    run(50, 40);
+    interrupt();
+  }
+  run(50, 40);
+  update({fpsCap:true, fpsLimit:30});
+  assert.equal(run(50, 20), "high");
+  assert.equal(run(1000 / 30, 300), "high");
+  assert.deepEqual(changes, []);
+  assert.equal(run(50, 60), "mid");
+  assert.equal(run(1000 / 30, 186), "high");
+});
+
+test("temporary effects stay within the latest manual choice and never overwrite resolution", () => {
+  const { effects, run, update, settings } = battleEffects({fxQuality:"mid", resolution:"low"});
+  assert.equal(run(50, 60), "low");
+  update({resolution:"mid"});
+  assert.equal(effects.preferred, "mid");
+  assert.equal(run(16, 63 * 12), "mid");
+  run(50, 60);
+  update({fxQuality:"low"});
+  assert.equal(run(16, 63 * 12), "low");
+  effects.reset();
+  assert.equal(settings.fxQuality, "low");
+  assert.equal(settings.resolution, "mid");
+});
 
 test("party speed and skip controls stay absent before coop initialization while auto choices remain available",()=>{
-  assert.deepEqual(battleControlKeys({standaloneParty:{}}),["autoPick","autoChest","autoDeity"]);
-  assert.deepEqual(battleControlKeys({}),["speed","compact","autoPick","autoChest","autoDeity"]);
+  assert.deepEqual(battleControlKeys({standaloneParty:{}}),["autoPick","autoChest","autoDeity","autoSell"]);
+  assert.deepEqual(battleControlKeys({}),["speed","compact","autoPick","autoChest","autoDeity","autoSell"]);
   // A world boss run keeps its fixed speed: no speed button (practice keeps it).
-  assert.deepEqual(battleControlKeys({script:{worldRun:true}}),["autoPick","autoChest","autoDeity"]);
-  assert.deepEqual(battleControlKeys({script:{}}),["speed","compact","autoPick","autoChest","autoDeity"]);
+  assert.deepEqual(battleControlKeys({script:{worldRun:true}}),["autoPick","autoChest","autoDeity","autoSell"]);
+  assert.deepEqual(battleControlKeys({script:{guildWar:true}}),["autoPick","autoChest","autoDeity","autoSell"]);
+  assert.deepEqual(battleControlKeys({script:{}}),["speed","compact","autoPick","autoChest","autoDeity","autoSell"]);
 });
 
 test("direct duel drafting cannot bypass its counted choices with expedition auto controls",()=>{
@@ -81,4 +142,28 @@ test("drop simplification preserves roll decisions and unlock presentations", ()
   }
   for(const kind of ["dye","cosmetic"])assert.equal(canSimplifyBattleDrop({kind}),false);
   assert.deepEqual([1,2,3].map(nextBattleSpeed),[2,3,1]);
+});
+
+test("auto sell covers the chosen quality and everything below it, and is off by default", () => {
+  assert.equal(wantsAutoSell({}, 0), false);
+  assert.equal(wantsAutoSell({autoSell:null}, 0), false);
+  const game = {autoSell:2};
+  assert.deepEqual([0,1,2,3,4,5].map(quality => wantsAutoSell(game, quality)), [true,true,true,false,false,false]);
+  assert.equal(wantsAutoSell({autoSell:0}, 0), true);
+  assert.equal(wantsAutoSell({autoSell:0}, 1), false);
+  assert.equal(wantsAutoSell({autoSell:2}, undefined), false);
+});
+
+test("the saved sell quality is read back only when it names a known quality", () => {
+  const storage = value => ({getItem:() => value});
+  assert.equal(readAutoSell(storage("3"), 6), 3);
+  assert.equal(readAutoSell(storage("0"), 6), 0);
+  for (const value of [null, "", "6", "-1", "1.5", "x"]) assert.equal(readAutoSell(storage(value), 6), null, String(value));
+  assert.equal(readAutoSell({getItem:() => { throw new Error("blocked"); }}, 6), null);
+  assert.equal(readAutoSell(undefined, 6), null);
+});
+
+test("an auto-sold drop is not a sell for rolls or unlock presentations", () => {
+  assert.equal(canSimplifyBattleDrop({kind:"gear",autoSold:true}), true);
+  assert.equal(canSimplifyBattleDrop({kind:"gear",autoSold:true,roll:{}}), false);
 });
