@@ -1,5 +1,6 @@
 import { CHUNIN_TALENT_BALANCE as balance } from "../chunin-balance.js";
 import { CHUNIN_JOB } from "../progression.js";
+import { ninjaDefinitions } from "../skills/index.js";
 import { customTalent } from "./shared.js";
 
 const text = (en, zh) => ({ en, "zh-TW": zh });
@@ -33,7 +34,18 @@ const extension = (field, perRank, maxRank = 3) => custom(maxRank, {
 const skillMod = (skill, per, maxRank = 3, hit) => custom(maxRank, {
   mod: { skill, per, ...(hit ? { hit } : {}) }
 });
-const unlock = skill => custom(1, { start: { skill, level: 1 } });
+const unlock = skill => custom(1, { learn: skill });
+const skillDescriptions = new Map(ninjaDefinitions.map(skill => [skill.id, skill.description]));
+const learnDescription = (id, en, zh) => {
+  const description = skillDescriptions.get(id);
+  if (typeof description?.en !== "function" || typeof description?.["zh-TW"] !== "function") {
+    throw new Error(`Missing Ninja skill description: ${id}`);
+  }
+  return text(
+    () => `Learn ${en}: ${description.en(1)} Adds the skill to the card pool.`,
+    () => `學習${zh}：${description["zh-TW"](1)}解鎖後加入技能卡池。`
+  );
+};
 const prereq = (branch, key, rank = 1) => ({
   prerequisites: [`${CHUNIN_JOB}.${branch}.${key}`],
   prerequisiteRanks: { [`${CHUNIN_JOB}.${branch}.${key}`]: rank }
@@ -94,7 +106,7 @@ const throwingPaths = {
 const ninjatoNodes = [
   node(0, "learn_mirror_image", 0, 0, "nj_bunsinjyutsu", 1,
     text("Learn Mirror Image", "學習幻影分身"),
-    text(() => "Start with Mirror Image.", () => "開場學會幻影分身。"),
+    learnDescription("illusionary_clone", "Mirror Image", "幻影分身"),
     unlock("illusionary_clone")),
   node(0, "vitality_training", 0, 2, "nj_tatamigaeshi", 5,
     text("Vitality Training", "生命訓練"),
@@ -130,7 +142,7 @@ const ninjatoNodes = [
     stat("damageReduction", passive.damageReductionPerRank)),
   node(0, "learn_final_strike", 3, 3, "nj_issen", 1,
     text("Learn Killing Stroke", "學習一閃"),
-    text(() => "Start with Killing Stroke.", () => "開場學會一閃。"),
+    learnDescription("final_strike", "Killing Stroke", "一閃"),
     unlock("final_strike")),
 
   node(0, "clone_attack_speed", 1, 0, "nj_bunsinjyutsu", 3,
@@ -239,7 +251,7 @@ const ninjatoNodes = [
 const throwingNodes = [
   node(2, "learn_huuma", 0, 0, "nj_huuma", 1,
     text("Learn Huuma Shuriken", "學習風魔手裏劍"),
-    text(() => "Start with Huuma Shuriken.", () => "開場學會風魔手裏劍。"),
+    learnDescription("huuma", "Huuma Shuriken", "風魔手裏劍"),
     unlock("huuma")),
   node(2, "ranged_training", 0, 2, "nj_tobidougu", 5,
     text("Ranged Training", "遠程訓練"),
@@ -278,7 +290,7 @@ const throwingNodes = [
     extension("ninja_chunin_boss_damage", passive.bossDamagePerRank, 5)),
   node(2, "learn_throw_coins", 3, 3, "nj_zenynage", 1,
     text("Learn Throw Coins", "學習金錢投擲"),
-    text(() => "Start with Throw Coins.", () => "開場學會金錢投擲。"),
+    learnDescription("throw_zeny", "Throw Coins", "金錢投擲"),
     unlock("throw_zeny")),
 
   node(2, "phantom_damage", 1, 0, "nj_huuma", 3,
@@ -394,27 +406,27 @@ const ninjutsuBranch = {
   description: text("Fire, water and lightning techniques and shared training.", "火、水、雷遁術及共通修練。"),
   nodes: [
     node(1, "learn_blaze_shield", 0, 0, "nj_kaensin", 1,
-      text("Learn Blaze Shield", "習得火炎陣"),
-      text(() => "Add Blaze Shield to the skill card pool.", () => "將火炎陣加入技能卡池。"),
-      custom(1, { learn: "blaze_field" })),
+      text("Learn Blaze Shield", "學習火炎陣"),
+      learnDescription("blaze_field", "Blaze Shield", "火炎陣"),
+      unlock("blaze_field")),
     node(1, "ninjutsu_mastery", 0, 1, "nj_ninpou", 5,
       text("Ninjutsu Mastery", "忍法精通"),
       text(rank => `Magic damage +${percent(ninjutsu.magicDamagePerRank * rank)}%.`,
         rank => `魔法傷害 +${percent(ninjutsu.magicDamagePerRank * rank)}%。`),
       stat("powerMagic", ninjutsu.magicDamagePerRank)),
     node(1, "learn_watery_evasion", 0, 2, "nj_suiton", 1,
-      text("Learn Watery Evasion", "習得水遁"),
-      text(() => "Add Watery Evasion to the skill card pool.", () => "將水遁加入技能卡池。"),
-      custom(1, { learn: "water_escape" })),
+      text("Learn Watery Evasion", "學習水遁"),
+      learnDescription("water_escape", "Watery Evasion", "水遁"),
+      unlock("water_escape")),
     node(1, "rapid_hand_seals", 0, 3, "nj_nen", 5,
       text("Rapid Hand Seals", "高速結印"),
       text(rank => `Global skill haste +${percent(ninjutsu.hastePerRank * rank)} points.`,
         rank => `全技能急速 +${percent(ninjutsu.hastePerRank * rank)} 點。`),
       stat("haste", ninjutsu.hastePerRank)),
     node(1, "learn_lightning_jolt", 0, 4, "nj_raigekisai", 1,
-      text("Learn Lightning Jolt", "習得雷擊碎"),
-      text(() => "Add Lightning Jolt to the skill card pool.", () => "將雷擊碎加入技能卡池。"),
-      custom(1, { learn: "lightning_strike" })),
+      text("Learn Lightning Jolt", "學習雷擊碎"),
+      learnDescription("lightning_strike", "Lightning Jolt", "雷擊碎"),
+      unlock("lightning_strike")),
 
     node(1, "fire_mastery", 2, 0, "nj_kouenka", 3,
       text("Fire Mastery", "火遁修練"),
