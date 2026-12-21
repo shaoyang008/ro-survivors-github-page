@@ -109,7 +109,9 @@ export function castMirrorImage(world, level, skill, deps = builders) {
 export function castConfiguredMirrorImage(world, {
   hp, secs, attractionRadius, count = 1, attackDamageRatio = 0,
   attackSpeedMultiplier = 1, bladeDanceDamageRatio = attackDamageRatio,
-  bladeDanceConeDegrees = 120, maxActive = 3, onUpdate, onEnd
+  bladeDanceConeDegrees = 120, maxActive = 3, onUpdate, onEnd,
+  onSpawn, onRemove, attackProfile, isAttackTarget, onAttack,
+  visualAlpha, visualTint, fadeInMs
 }, deps = builders) {
   const player = world.player;
   if (!player || player.dead || activeDecoys(player).length >= maxActive) return false;
@@ -122,7 +124,12 @@ export function castConfiguredMirrorImage(world, {
       !Number.isFinite(bladeDanceConeDegrees) || bladeDanceConeDegrees <= 0 ||
       bladeDanceConeDegrees > 360 || !Number.isInteger(maxActive) || maxActive < 1 || maxActive > 3 ||
       (onUpdate !== undefined && typeof onUpdate !== "function") ||
-      (onEnd !== undefined && typeof onEnd !== "function")) {
+      (onEnd !== undefined && typeof onEnd !== "function") ||
+      [onSpawn, onRemove, attackProfile, isAttackTarget, onAttack]
+        .some(callback => callback !== undefined && typeof callback !== "function") ||
+      (visualAlpha !== undefined && (!Number.isFinite(visualAlpha) || visualAlpha < 0 || visualAlpha > 1)) ||
+      (visualTint !== undefined && (!Number.isInteger(visualTint) || visualTint < 0 || visualTint > 0xffffff)) ||
+      (fadeInMs !== undefined && (!Number.isFinite(fadeInMs) || fadeInMs < 0))) {
     throw new RangeError("Invalid configured Mirror Image");
   }
   if (!deps) throw new Error("Mirror Image builders are not initialized");
@@ -132,7 +139,8 @@ export function castConfiguredMirrorImage(world, {
   if (!positions.length) return false;
   summonMirrorImage(world, {
     hp, secs, attractionRadius, attackDamageRatio, attackSpeedMultiplier,
-    bladeDanceDamageRatio, bladeDanceConeDegrees, positions, onUpdate, onEnd
+    bladeDanceDamageRatio, bladeDanceConeDegrees, positions, onUpdate, onEnd,
+    onSpawn, onRemove, attackProfile, isAttackTarget, onAttack, visualAlpha, visualTint, fadeInMs
   }, deps);
   return true;
 }
@@ -193,21 +201,22 @@ function facing(character) {
   return len ? [x / len, y / len] : [0, 1];
 }
 
-function placeClone(world, clone, from, x, y, deps) {
+function placeClone(world, clone, from, x, y, deps, options = {}) {
   [clone.facingX, clone.facingY] = facing(from);
   clone.x = x;
   clone.y = y;
-  clone.sprite.alpha = MIRROR_IMAGE.alpha;
-  clone.sprite.tint = MIRROR_IMAGE.tint;
+  clone.sprite.alpha = options.fadeInMs ? 0 : options.visualAlpha ?? MIRROR_IMAGE.alpha;
+  clone.sprite.tint = options.visualTint ?? MIRROR_IMAGE.tint;
   world.entityLayer.addChild(clone.view);
   clone.update(0, 0, 0);
-  deps.puff?.(world, x, y);
+  if (!options.onSpawn) deps.puff?.(world, x, y);
 }
 
 // Fade the clone out, then report done (true) so the battle drops the effect.
-function fadeStep(clone, fading, ms) {
-  clone.sprite.alpha = MIRROR_IMAGE.alpha * Math.max(0, 1 - fading / MIRROR_IMAGE.fadeMs);
+function fadeStep(clone, fading, ms, alpha = MIRROR_IMAGE.alpha, onRemove) {
+  clone.sprite.alpha = alpha * Math.max(0, 1 - fading / MIRROR_IMAGE.fadeMs);
   if (fading < MIRROR_IMAGE.fadeMs) { clone.update(ms / 1000, 0, 0); return false; }
+  onRemove?.();
   clone.view.destroy?.({ children: true });
   return true;
 }
@@ -219,9 +228,9 @@ export function createMirrorImage(world, clone, player, stats, deps = builders) 
   const [fx, fy] = facing(player);
   const offset = stats.offset ?? m.offset;
   const position = stats.position ?? { x: player.x - fx * offset, y: player.y - fy * offset };
-  placeClone(world, clone, player, position.x, position.y, deps);
+  placeClone(world, clone, player, position.x, position.y, deps, stats);
 
-  let flash = 0, fading = -1, age = 0;
+  let flash = 0, fading = -1, age = 0, removed = false;
   let nextAttackAt = world.time;
   const decoy = {
     x: clone.x,
@@ -236,18 +245,29 @@ export function createMirrorImage(world, clone, player, stats, deps = builders) 
       if (decoy.dead) return;
       decoy.hp -= Math.max(0, damage || 0);
       flash = m.flashMs;
-      if (decoy.hp <= 0) end();
+      if (decoy.hp <= 0) end("defeated");
     },
   };
-  const end = () => {
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    stats.onRemove?.(world, clone, decoy);
+  };
+  const end = reason => {
     if (decoy.dead) return;
     decoy.dead = true;
     unregisterDecoy(player, decoy);
-    stats.onEnd?.(world, clone, decoy);
+    const handled = stats.onEnd?.(world, clone, decoy, reason);
     fading = 0;
-    deps.puff?.(world, clone.x, clone.y);
+    if (!handled) deps.puff?.(world, clone.x, clone.y);
+  };
+  decoy.dispose = () => {
+    if (!decoy.dead) end("interrupted");
+    remove();
+    clone.view.destroy?.({ children: true });
   };
   setPrimaryDecoy(player, decoy);
+  if (stats.onSpawn && !stats.onSpawn(world, clone, decoy)) deps.puff?.(world, clone.x, clone.y);
 
   if (stats.attackDamageRatio > 0) {
     const basicAttack = (damageRatio = stats.attackDamageRatio) => {
@@ -264,7 +284,8 @@ export function createMirrorImage(world, clone, player, stats, deps = builders) 
       if (!Number.isFinite(damage) || damage < 0 || !Number.isFinite(interval) || interval <= 0) {
         throw new Error("Invalid native basic attack profile for Mirror Image");
       }
-      return { damage, interval, hit: { ...modifiers.hit } };
+      const profile = { damage, interval, hit: { ...modifiers.hit } };
+      return stats.attackProfile?.(world, weapon, profile, modifiers) ?? profile;
     };
     const strike = (enemy, profile, part) => {
       const hit = { ...profile.hit };
@@ -275,8 +296,9 @@ export function createMirrorImage(world, clone, player, stats, deps = builders) 
         fromX: decoy.x, fromY: decoy.y
       });
     };
-    const targets = () => world.enemiesInRadius(decoy.x, decoy.y, decoy.attractionRadius)
-      .filter(enemy => !enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > world.time));
+    const targets = (profile) => world.enemiesInRadius(decoy.x, decoy.y, profile?.reach ?? decoy.attractionRadius)
+      .filter(enemy => !enemy.dead && !enemy.removed && enemy.hp > 0 &&
+        !(enemy.hiddenUntil > world.time) && (!stats.isAttackTarget || stats.isAttackTarget(world, decoy, enemy)));
     decoy.bladeDance = () => {
       if (decoy.dead) return;
       const nearby = targets();
@@ -297,14 +319,28 @@ export function createMirrorImage(world, clone, player, stats, deps = builders) 
     };
     decoy.attack = () => {
       if (decoy.dead || world.time < nextAttackAt) return;
-      const target = targets().sort((a, b) =>
+      let profile = stats.attackProfile ? basicAttack() : null;
+      if (profile && (!Number.isFinite(profile.damage) || profile.damage < 0 ||
+          !Number.isFinite(profile.interval) || profile.interval <= 0 ||
+          (profile.reach !== undefined && (!Number.isFinite(profile.reach) || profile.reach <= 0)))) {
+        throw new Error("Invalid configured Mirror Image attack profile");
+      }
+      const nearby = targets(profile);
+      const target = nearby.sort((a, b) =>
         Math.hypot(a.x - decoy.x, a.y - decoy.y) - Math.hypot(b.x - decoy.x, b.y - decoy.y))[0];
       if (!target) return;
-      const profile = basicAttack();
+      if (!profile) profile = basicAttack();
       nextAttackAt = world.time + profile.interval;
-      clone.setState?.("attack");
-      clone.face?.(target.x - decoy.x, target.y - decoy.y);
-      strike(target, profile, "Clone Attack");
+      if (stats.onAttack) {
+        clone.facingX = target.x - decoy.x;
+        clone.facingY = target.y - decoy.y;
+        clone.attack();
+        stats.onAttack(world, clone, decoy, target, nearby, profile, strike);
+      } else {
+        clone.setState?.("attack");
+        clone.face?.(target.x - decoy.x, target.y - decoy.y);
+        strike(target, profile, "Clone Attack");
+      }
     };
   }
 
@@ -314,15 +350,17 @@ export function createMirrorImage(world, clone, player, stats, deps = builders) 
     view: deps.view(),
     decoy,
     update(ms) {
+      if (removed) return true;
       age += ms;
-      if (!decoy.dead && (age >= stats.secs * 1000 || player.dead ||
-          !activeDecoys(player).includes(decoy))) end();
-      if (fading >= 0) return fadeStep(clone, (fading += ms), ms);
+      if (!decoy.dead && (player.dead || !activeDecoys(player).includes(decoy))) end("interrupted");
+      else if (!decoy.dead && age >= stats.secs * 1000) end("expired");
+      if (fading >= 0) return fadeStep(clone, (fading += ms), ms, stats.visualAlpha, remove);
       flash = Math.max(0, flash - ms);
       const movement = stats.onUpdate?.(world, clone, decoy, ms);
       clone.update(ms / 1000, movement?.[0] ?? 0, movement?.[1] ?? 0);
       decoy.attack?.();
-      clone.sprite.tint = flash > 0 ? 0xffffff : m.tint;
+      if (stats.fadeInMs) clone.sprite.alpha = (stats.visualAlpha ?? m.alpha) * Math.min(1, age / stats.fadeInMs);
+      clone.sprite.tint = flash > 0 ? 0xffffff : stats.visualTint ?? m.tint;
       return false;
     },
   };

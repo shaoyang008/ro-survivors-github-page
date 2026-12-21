@@ -1,7 +1,130 @@
 import { curveMochiProjectileReturn } from "../../../engine/projectile.js";
 import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
+import { captureNinjaSkillScene, installNinjaSkillSceneCleanup, isNinjaSkillSceneCurrent } from "../../mechanics/skill-lifecycle.js";
 
 const huuma = CHUNIN_TALENT_BALANCE.huuma;
+const huumaVisuals = new WeakMap();
+const huumaSequences = ["spin_normal", "spin_phantom", "spin_formation", "rending_flight", "rending_formation"];
+const huumaManifest = name => new URL(
+  `../../../../assets/str/str_ninja_huuma/${name}/manifest.json`, import.meta.url
+).href;
+const visualError = error => console.warn("[huuma-visual]", error);
+
+export function preloadHuumaVisuals(game, engine) {
+  if ((game.classDef?.id !== "ninja" && game.classDef?.id !== "chunin" &&
+      !game.weapons?.some(weapon => weapon.id === "huuma")) ||
+      !engine.sharedFxAvailable?.()) return;
+  const fx = engine.sharedFx(game);
+  for (const name of huumaSequences) {
+    void fx.preloadFrameSequence({ manifestUrl: huumaManifest(name) }).catch(visualError);
+  }
+}
+
+function clearHuumaVisuals(game) {
+  const effects = huumaVisuals.get(game);
+  if (effects) for (const effect of [...effects]) effect.destroy();
+  huumaVisuals.delete(game);
+}
+
+function trackHuumaVisual(game, effect, scene) {
+  let effects = huumaVisuals.get(game);
+  if (!effects) huumaVisuals.set(game, effects = new Set());
+  effects.add(effect);
+  const destroy = effect.destroy;
+  effect.destroy = function() {
+    effects.delete(effect);
+    destroy.call(this);
+  };
+  const update = effect.update;
+  effect.update = function(delta) {
+    if (!isNinjaSkillSceneCurrent(game, scene)) return true;
+    return update.call(this, delta);
+  };
+}
+
+function addHuumaSequence(game, engine, name, { anchor, radius, referenceRadius, squash, zone, projectile, scene }) {
+  const scale = radius / referenceRadius;
+  const effect = engine.sharedFx(game).frameSequence({
+    manifestUrl: huumaManifest(name), anchor, scale, zone, onError: visualError
+  });
+  if (!effect) return;
+  const plane = effect.view;
+  const parent = plane.parent;
+  if (!parent) {
+    effect.destroy();
+    throw new Error("Missing Huuma effect layer");
+  }
+  const holder = new engine.constructors.Container();
+  parent.addChildAt(holder, parent.getChildIndex(plane));
+  holder.addChild(plane);
+  effect.view = holder;
+  const destroy = effect.destroy;
+  effect.destroy = function() {
+    destroy.call(this);
+    holder.destroy({ children: true });
+  };
+  const update = effect.update;
+  effect.update = function(delta) {
+    if (projectile) {
+      if (projectile.dead || projectile.view.destroyed) return true;
+      effect.anchor.x = projectile.x;
+      effect.anchor.y = projectile.y + 30;
+      const height = projectile.h0 + projectile.hSlope * projectile.travel -
+        game.heightAt(effect.anchor.x, effect.anchor.y);
+      effect.lift = 30 + (Number.isFinite(height) ? Math.max(0, height) / game.world3d.spriteLift(1) : 0);
+    }
+    plane.scale.set(1, game.world3d.groundSquashAt(effect.anchor.x, effect.anchor.y) / squash);
+    return update.call(this, delta);
+  };
+  trackHuumaVisual(game, effect, scene);
+}
+
+function showHuumaProjectile(game, engine, projectile, phantom = false) {
+  if (game.mochiVisualOnly || !engine.sharedFxAvailable?.()) return;
+  try {
+    const scene = captureNinjaSkillScene(game, "huuma-visuals", clearHuumaVisuals);
+    const options = {
+      anchor: { x: projectile.x, y: projectile.y + 30 },
+      radius: projectile.radius, referenceRadius: 28, squash: 0.86,
+      zone: { expiresAt: Infinity }, projectile, scene
+    };
+    if (projectile.mochiCollisionProfile) addHuumaSequence(game, engine, "rending_flight", options);
+    addHuumaSequence(game, engine, phantom ? "spin_phantom" : "spin_normal", options);
+  } catch (error) {
+    visualError(error);
+  }
+}
+
+function showHuumaFormation(game, engine, origin, radius, duration, rending, stats) {
+  if (game.mochiVisualOnly || !engine.sharedFxAvailable?.()) return;
+  try {
+    const scene = captureNinjaSkillScene(game, "huuma-visuals", clearHuumaVisuals);
+    const zone = { expiresAt: game.time + duration };
+    const options = { anchor: origin, radius, referenceRadius: 56, squash: 0.61, zone, scene };
+    if (rending) addHuumaSequence(game, engine, "rending_formation", options);
+    addHuumaSequence(game, engine, "spin_formation", options);
+    const view = engine.tintedSpriteModel(stats.sprite, stats.spriteScale, false, 0xa8e9f4);
+    view.alpha = 0.65;
+    let disposed = false;
+    const effect = {
+      __mochiNinjaFx: true, view, anchor: { ...origin }, upright: true,
+      destroy() {
+        if (disposed) return;
+        disposed = true;
+        view.destroy({ children: true });
+      },
+      update(delta) {
+        if (disposed || game.time >= zone.expiresAt) return true;
+        view.rotation += stats.spin * delta / 1000;
+        return false;
+      }
+    };
+    game.addFx(effect);
+    trackHuumaVisual(game, effect, scene);
+  } catch (error) {
+    visualError(error);
+  }
+}
 
 function resolveRendingCollision(_game, { enemy, from, to, nativeRadius }) {
   const dx = to.x - from.x, dy = to.y - from.y;
@@ -131,10 +254,11 @@ var huumaShurikenSkill = {
       view: () => engine.tintedSpriteModel(stats2.sprite, stats2.spriteScale),
       sound: "nj_throw",
       hit: () => ({ hitFx: engine.hitEffect }),
-      mochiProjectileCreate(_game, { projectile }) {
+      mochiProjectileCreate(game, { projectile }) {
         if (projectile.mochiCollisionProfile && projectile.view) {
           projectile.view.tint = 0xffdca8;
         }
+        showHuumaProjectile(game, engine, projectile);
       },
       mochiProjectileCollisionProfile(game) {
         return game.runItems.deityLevel(id) > 0 ? rendingCollisionProfile : null;
@@ -153,7 +277,6 @@ var huumaShurikenSkill = {
         const direction = hasReturn ? { x: dx / distance, y: dy / distance } : null;
         const hit = copyProjectileHit(projectile.hitOpts);
         const speed = Math.hypot(projectile.vx, projectile.vy) || stats2.speed;
-        const tint = Number.isInteger(projectile.view.tint) ? projectile.view.tint : 0xffffff;
         const outboundDamage = projectile.damage;
         const returnDamage = outboundDamage *
           (1 + Math.max(0, ext.ninja_chunin_huuma_return_damage ?? 0));
@@ -168,11 +291,11 @@ var huumaShurikenSkill = {
               Math.max(0, ext.ninja_chunin_huuma_phantom_damage ?? 0));
           const ticks = Math.floor(duration / huuma.phantomInterval);
           const phantomRadius = deityActive ? radius * deity.windRadiusRatio : radius;
+          showHuumaFormation(game, engine, origin, radius, duration,
+            !!projectile.mochiCollisionProfile, stats2);
           for (let tick = 1; tick <= ticks; tick++) {
             game.schedule(tick * huuma.phantomInterval, () => {
               if (game.state === "over") return;
-              const effect = engine.ringBurstEffect(origin.x, origin.y, phantomRadius, tint, 0);
-              if (effect) game.addFx(effect);
               for (const enemy of game.enemiesInRadius(origin.x, origin.y, phantomRadius)) {
                 if (enemy.dead || enemy.removed || enemy.hp <= 0 ||
                     enemy.hiddenUntil > game.time) continue;
@@ -200,9 +323,10 @@ var huumaShurikenSkill = {
             position: origin, direction, speed,
             damageCoefficient: returnDamage * huuma.returnPhantomDamageRatio,
             sprite: stats2.sprite, source: id, pierce: stats2.pierce,
-            lifetime: stats2.life, radius: projectile.radius, tint,
+            lifetime: stats2.life, radius: projectile.radius, tint: 0xa8e9f4, alpha: 0.65,
             scale: stats2.spriteScale, spin: stats2.spin,
             orient: stats2.orient ?? 0, hit, returns: true, returning: true,
+            onVisualCreate: phantom => showHuumaProjectile(game, engine, phantom, true),
             ...(projectile.mochiCollisionProfile
               ? { collisionProfile: projectile.mochiCollisionProfile }
               : {}),
@@ -216,6 +340,7 @@ var huumaShurikenSkill = {
       }
     });
     applyNinjaCardModifiers(weapon, { area: true });
+    installNinjaSkillSceneCleanup(weapon, clearHuumaVisuals);
     return weapon;
   }
 };

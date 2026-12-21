@@ -1,4 +1,3 @@
-import { triggerMirrorBladeDance } from "../../../../standalone-mirror-image.js";
 import { CHUNIN_JOB } from "../../progression.js";
 import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
 
@@ -167,7 +166,6 @@ export function installNinjaBladeRuntimeHooks(hooks, skillTags, engine, construc
     state.protectionUntil = game.time + 1;
     state.empowered = true;
     playMikiriVisual(game, engine, constructors);
-    triggerMirrorBladeDance(game);
     const cooldownRanks = game.stats.ext?.ninja_chunin_flash_strike_mikiri ?? 0;
     if (cooldownRanks > 0) {
       const finalStrike = game.weapons?.find(weapon => weapon.id === "final_strike");

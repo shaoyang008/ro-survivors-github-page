@@ -5,7 +5,8 @@ export const CHUNIN_TALENT_BALANCE = Object.freeze({
     durationPerRank: 0.5,
     inheritancePerRank: 0.05,
     mimicDamagePerRank: 0.05,
-    mikiriDamageRatio: 0.75,
+    basicAttackDamageRatio: 0.5,
+    basicAttackConeDegrees: 120,
     mimicBaseDamageRatio: 0.3,
     autonomous: Object.freeze({
       speed: 210,

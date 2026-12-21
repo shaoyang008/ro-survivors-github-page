@@ -60,9 +60,11 @@ Intermediate talents should improve:
 
 Final specialization:
 
-- When the player's Mikiri activates, active clones perform one enhanced basic sword attack.
+- Unlock autonomous 120-degree clone basic attacks at 50% of the player's basic attack damage; Mikiri is not required.
 
-- Deduplicate activation using the original basic attack event.
+- Use the player's effective basic attack interval and melee reach. For ranged weapons, use native dagger reach.
+
+- Without this specialization, clones do not perform basic attacks.
 
 - Clone attacks must not trigger additional Mikiri rolls or recursively create clones.
 
@@ -96,7 +98,7 @@ Clones become mobile combat companions.
 
 - Follow the player when no appropriate enemy is available.
 
-- Automatically approach and attack nearby enemies.
+- Automatically approach nearby enemies; attacking requires the Shadow Clone specialization.
 
 - Return to the player when the target dies, becomes unreachable, or moves too far away.
 

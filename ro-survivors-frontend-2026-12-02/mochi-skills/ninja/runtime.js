@@ -12,7 +12,9 @@ import {installKunaiRuntimeHooks} from "./skills/first-job/kunai.js";
 import {installBlazeShieldHooks,ninjaBlazeBurnAcceleration} from "./skills/second-job/blaze_shield.js";
 import {installWateryEvasionHooks} from "./skills/second-job/watery_evasion.js";
 import {installLightningArmorHooks} from "./skills/second-job/lightning_jolt.js";
-import {installFinalStrikeBloodAegis} from "./skills/second-job/killing_stroke.js";
+import {installFinalStrikeBloodAegis,preloadFinalStrikeVisuals} from "./skills/second-job/killing_stroke.js";
+import {preloadMirrorImageVisuals} from "./skills/second-job/mirror_image.js";
+import {preloadHuumaVisuals} from "./skills/second-job/huuma_shuriken.js";
 import {installThrowCoinsHooks} from "./skills/second-job/throw_coins.js";
 import {preloadNinjaProjectileFx} from "./projectile-fx.js";
 import {ninjaBranches} from "./talents/index.js";
@@ -58,7 +60,7 @@ export function registerMochiNinjaSkills(r){
   if(installed)throw Error("Ninja registry installed twice");
   installed=true;
   let basicAttackConeVisual;
-  const engine={...r.engine,basicAttackConeVisual(...args){
+  const engine={...r.engine,constructors:r.constructors,basicAttackConeVisual(...args){
     if(!basicAttackConeVisual){
       const create=r.skills.brandish_spear?.create;
       if(typeof create!=="function")throw Error("Missing native cone visual skill: brandish_spear");
@@ -113,7 +115,7 @@ export function registerMochiNinjaSkills(r){
   installNinjaMarkRuntimeHooks(ninjaHooks,{talentValue:engine.talentValue,skillTags:r.tags,burnAcceleration:ninjaBlazeBurnAcceleration});
   installChuninCombatHooks(ninjaHooks,r.tags);
   installThrowCoinsHooks(ninjaHooks,engine);
-  installFinalStrikeBloodAegis(r.hooks);
+  installFinalStrikeBloodAegis(r.hooks,engine);
   installBlazeShieldHooks(ninjaHooks);
   installWateryEvasionHooks(ninjaHooks,engine);
   installLightningArmorHooks(ninjaHooks,engine);
@@ -123,6 +125,9 @@ export function registerMochiNinjaSkills(r){
   installNinjaHazeMistRuntimeHooks(ninjaHooks,hazeSlasherDeityConfig,r.tags);
   installKunaiRuntimeHooks({hit:r.hooks.hit,enemyMovementModifiers:ninjaHooks.enemyMovementModifiers},engine);
   r.hooks.start.push(game=>preloadNinjaProjectileFx(game,engine));
+  r.hooks.start.push(game=>preloadFinalStrikeVisuals(game,engine));
+  r.hooks.start.push(game=>preloadMirrorImageVisuals(game,engine));
+  r.hooks.start.push(game=>preloadHuumaVisuals(game,engine));
   installShadowSlashVisual(engine);
   installTatamiWardVisual(engine);
 }
