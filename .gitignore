@@ -8,3 +8,7 @@ server/.secrets/
 test-results/
 __pycache__/
 /.impeccable/review/
+
+/rust/collision/target/
+/server/game-guard/*.env
+/server/game-guard/.env*

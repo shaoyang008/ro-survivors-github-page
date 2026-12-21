@@ -3,6 +3,10 @@ import {
     installPrivateTranslations
 } from "./private-i18n.js?v=6";
 
+import {accountSlot, guestPrefix, selectSaveSlot, setSaveSlotObserver} from "./save-slots.js";
+import {readProgress, makeSave, readSaveEnvelope, replaceProgress, isProgressKey, registerPrivateSaveIntegration} from "./save-transfer.js";
+import {sameProgress} from "./cloud-save-sync.js";
+
 installPrivateTranslations();
 
 
@@ -33,99 +37,70 @@ const BASE = "/api/private";
 const ACTIVE = "ro-private.session-id";
 const PREFIX = "ro-private.player.";
 
-const progressKeys = new Set([
-    "ro-survivors.characters.v1",
-    "ro-survivors.account.v1",
-    "ro-survivors.pets.v1",
-    "ro-survivors.achievements.v1",
-    "ro-survivors.cosmetics.v1",
-    "ro-survivors.presets.v1"
-]);
-
-const isProgress = key =>
-    progressKeys.has(key) ||
-    /^ro-survivors\.(run|stages-seen)\.v1\.[\w-]{1,40}$/.test(key);
-
+const STORAGE_KEY = "mochi-private.v1";
 let id = null;
 let revision = 0;
-let baseline = "";
+let baseline = null;
 let timer = null;
 let pending = null;
 let blocked = false;
-let values = new Map();
+let activated = false;
+let nativeReady = false;
+let validateNative = null;
+let setPlayBlocked = null;
+let checkpointRun = null;
+let pauseProgressSync = () => false;
+let loadedSave = null;
 
-const charKey = "ro-survivors.characters.v1";
-
-const journalKey = () => PREFIX + id + ".pending";
+const journalKey = () => PREFIX + id + ".pending"; // legacy migration only
 const leaseKey = () => PREFIX + id + ".tab";
-
-const tab = Array.from(
-    crypto.getRandomValues(new Uint32Array(4))
-).join("-");
+const metaKey = () => PREFIX + id + ".native";
+const tab = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 
 function snapshot() {
-    const data = Object.fromEntries(
-        [...values.entries()]
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([key, value]) => [key, JSON.parse(value)])
-    );
-
-    data[charKey] ??= [];
-
-    return {
-        format: "ro-survivors-save",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        data
-    };
+    return makeSave(readProgress(raw));
 }
 
-function signature(save) {
-    return JSON.stringify(
-        Object.entries(save.data)
-            .sort(([a], [b]) => a.localeCompare(b))
-    );
+function progressMap(save) {
+    return new Map(Object.entries(save.data).map(([key,value]) => [key, JSON.stringify(value)]));
+}
+
+function equalSave(a, b) {
+    return !!a && !!b && sameProgress(progressMap(a), progressMap(b));
 }
 
 function emptySave() {
-    return {
-        format: "ro-survivors-save",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        data: { [charKey]: [] }
-    };
+    return makeSave(new Map());
 }
 
 function checkSave(save) {
-    if (
-        !save ||
-        save.format !== "ro-survivors-save" ||
-        save.version !== 1 ||
-        !save.data ||
-        !Array.isArray(save.data[charKey])
-    ) {
-        throw new Error(pt("invalidSave"));
-    }
-
-    for (const key of Object.keys(save.data)) {
-        if (!isProgress(key)) {
-            throw new Error("未知存檔欄位：" + key);
-        }
-    }
-
-    return save;
+    return readSaveEnvelope(JSON.stringify(save));
 }
 
 function guestSave() {
-    const save = emptySave();
+    // Use the same guest namespace as upstream. Never search other accounts.
+    return checkSave(makeSave(readProgress(raw, guestPrefix)));
+}
 
-    for (const key of Object.keys(raw)) {
-        if (isProgress(key)) {
-            save.data[key] = JSON.parse(raw.getItem(key));
-        }
-    }
+function readMeta() {
+    const value = raw.getItem(metaKey());
+    if (value === null) return null;
+    const metadata = JSON.parse(value);
+    if (!Number.isSafeInteger(metadata?.revision) || metadata.revision < 0 ||
+        typeof metadata.dirty !== "boolean") throw new Error("本機同步記錄損毀，未覆寫存檔");
+    return metadata;
+}
 
-    return checkSave(save);
+function mark(dirty) {
+    raw.setItem(metaKey(), JSON.stringify({revision, dirty}));
+}
+
+function block(message) {
+    blocked = true;
+    clearTimeout(timer);
+    setPlayBlocked?.(true);
+    status(message, true);
+    showRecoveryButton();
 }
 
 async function request(endpoint, method = "GET", body) {
@@ -252,26 +227,9 @@ function chooseRemoteSave(recovery, remoteRevision) {
     });
 }
 
-function preserveConflictSave() {
-    if (!id || !ownsTab()) return;
-
-    try {
-        raw.setItem(journalKey(), JSON.stringify({
-            revision,
-            save: snapshot()
-        }));
-    } catch (error) {
-        console.error("Recovery journal failed", error);
-    }
-}
-
 function reloadForRecovery() {
     clearTimeout(timer);
-
-    if (blocked && ownsTab())
-        preserveConflictSave();
-
-    session.setItem(ACTIVE, id);
+    if (id) session.setItem(ACTIVE, id);
     location.reload();
 }
 
@@ -298,281 +256,164 @@ function showRecoveryButton() {
 }
 
 
-function persistPending() {
-    if (!ownsTab() || blocked) return;
-
-    const save = snapshot();
-
-    if (signature(save) === baseline && !pending) {
-        raw.removeItem(journalKey());
-        return;
+// The native account namespace is the durable local recovery copy. Store the
+// dirty flag before the native write; no extra full-size JSON journal.
+function beforeProgressWrite(key) {
+    if (!activated || blocked || !ownsTab()) {
+        if (!blocked) block(pt("otherTab"));
+        throw new Error("Mochi save slot is not writable");
     }
-
-    raw.setItem(journalKey(), JSON.stringify({
-        revision,
-        save
-    }));
+    if (isProgressKey(key)) {
+        try { mark(true); }
+        catch (error) {
+            block("本機儲存空間不足，已停止寫入");
+            throw error;
+        }
+    }
 }
 
-function changed() {
-    if (!id || !ownsTab()) return;
-
-    if (blocked) {
-        preserveConflictSave();
-        return;
-    }
-
-    try {
-        persistPending();
-        status(pt("waiting"));
-    } catch (error) {
-        console.error(error);
-        status("本機暫存失敗，嘗試同步", true);
-    }
-
+function afterProgressWrite(key) {
+    if (!isProgressKey(key) || !nativeReady) return;
+    status(pt("waiting"));
     clearTimeout(timer);
     timer = setTimeout(() => void flush(), 5000);
 }
 
 async function flush() {
-    if (!id || blocked || !ownsTab()) return false;
+    if (!activated || !nativeReady || blocked || !ownsTab() || pauseProgressSync()) return false;
     if (pending) return pending;
+    let save;
+    try {
+        save = validateNative(snapshot());
+        if (equalSave(save, baseline)) {
+            mark(false);
+            return true;
+        }
+        mark(true);
+    } catch (error) {
+        console.error("Native save validation", error);
+        block("存檔驗證失敗，未上傳：" + error.message);
+        return false;
+    }
 
-    const save = snapshot();
-    const sig = signature(save);
-
-    if (sig === baseline) return true;
-
+    const sentRevision = revision;
+    const owner = id;
     const task = (async () => {
         status(pt("saving"));
-
         try {
-            const result = await request(
-                "/save/" + encodeURIComponent(id),
-                "PUT",
-                { revision, save }
-            );
-
-            if (result.revision !== revision + 1) {
-                throw new Error("存檔版本回應錯誤");
-            }
-
+            const result = await request("/save/" + encodeURIComponent(owner), "PUT", {revision: sentRevision, save});
+            if (result.revision !== sentRevision + 1) throw new Error("存檔版本回應錯誤");
+            if (id !== owner || !ownsTab()) return false;
             revision = result.revision;
-            baseline = sig;
-
-            status(pt("saved"));
+            baseline = save;
+            const dirty = !equalSave(snapshot(), baseline);
+            mark(dirty);
+            status(pt(dirty ? "waiting" : "saved"));
+            if (dirty) {
+                clearTimeout(timer);
+                timer = setTimeout(() => void flush(), 5000);
+            }
             return true;
-
         } catch (error) {
             console.error("Save failed", error);
-
-            if (error.status === 409) {
-                blocked = true;
-                clearTimeout(timer);
-                preserveConflictSave();
-                status("存檔版本衝突，請停止遊玩並重新同步", true);
-                showRecoveryButton();
-            } else {
-                status(pt("saveFailed"), true);
-            }
-
+            if (error.status === 409) block("存檔版本衝突，請重新同步");
+            else if (ownsTab()) status(pt("saveFailed"), true);
             return false;
         }
     })();
-
     pending = task;
-
-    try {
-        return await task;
-    } finally {
-        pending = null;
-
-        if (!blocked && ownsTab()) {
-            try {
-                persistPending();
-            } catch (error) {
-                console.error(error);
-                status("本機暫存失敗", true);
-            }
-        }
-    }
-}
-
-// Keep the original game's storage interface, but isolate
-// player progress from the browser's original guest data.
-function installStorage() {
-    function keys() {
-        return [
-            ...Object.keys(raw).filter(key =>
-                !isProgress(key) &&
-                !key.startsWith(PREFIX)
-            ),
-            ...values.keys()
-        ];
-    }
-
-    function getItem(key) {
-        key = String(key);
-
-        return isProgress(key)
-            ? values.get(key) ?? null
-            : raw.getItem(key);
-    }
-
-    function setItem(key, value) {
-        key = String(key);
-        value = String(value);
-
-        if (!isProgress(key)) {
-            raw.setItem(key, value);
-            return;
-        }
-
-        if (values.get(key) === value) return;
-
-        values.set(key, value);
-        changed();
-    }
-
-    function removeItem(key) {
-        key = String(key);
-
-        if (!isProgress(key)) {
-            raw.removeItem(key);
-            return;
-        }
-
-        if (values.delete(key)) changed();
-    }
-
-    const methods = {
-        getItem,
-        setItem,
-        removeItem,
-        key: index => keys()[index] ?? null,
-        clear: () => {
-            values.clear();
-            changed();
-        }
-    };
-
-    const storage = new Proxy({}, {
-        get(target, key) {
-            if (key === "length") return keys().length;
-            if (typeof key !== "string") return undefined;
-
-            if (Object.hasOwn(methods, key)) {
-                return methods[key];
-            }
-
-            return getItem(key) ?? undefined;
-        },
-
-        set(target, key, value) {
-            setItem(key, value);
-            return true;
-        },
-
-        deleteProperty(target, key) {
-            removeItem(key);
-            return true;
-        },
-
-        ownKeys() {
-            return [...new Set(keys())];
-        },
-
-        getOwnPropertyDescriptor(target, key) {
-            const value = getItem(key);
-
-            if (value === null) return undefined;
-
-            return {
-                configurable: true,
-                enumerable: true,
-                writable: true,
-                value
-            };
-        }
-    });
-
-    Object.defineProperty(window, "localStorage", {
-        configurable: true,
-        value: storage
-    });
+    try { return await task; }
+    finally { pending = null; }
 }
 
 async function login(playerId, migrateGuest) {
-    const record = await request("/login", "POST", {
-        id: playerId
-    });
-
-    if (
-        record.id !== playerId ||
-        !Number.isSafeInteger(record.revision)
-    ) {
+    const record = await request("/login", "POST", {id: playerId});
+    if (record.id !== playerId || !Number.isSafeInteger(record.revision) || record.revision < 0)
         throw new Error("伺服器回應不正確");
-    }
 
     id = playerId;
     revision = record.revision;
-
-    const remote = record.save === null
-        ? emptySave()
-        : checkSave(record.save);
-
+    const remote = record.save === null ? emptySave() : checkSave(record.save);
     let selected = remote;
+    const metadata = readMeta();
+    const prefix = accountSlot(STORAGE_KEY, id);
+    const cache = readProgress(raw, prefix);
+    const legacyPending = raw.getItem(journalKey());
+    let recovery = null;
 
-    // Recover progress that had not reached the server.
-    const localPending = raw.getItem(journalKey());
+    const missingRemote = !!metadata && metadata.revision > 0 && record.save === null;
+    if (metadata?.dirty || (missingRemote && cache.size) || (metadata && cache.size && metadata.revision === revision &&
+        !equalSave(makeSave(cache), remote))) {
+        if (!cache.size) throw new Error("本機進度遺失或損毀，未覆寫存檔");
+        recovery = {revision: metadata.revision, save: checkSave(makeSave(cache))};
+    } else if (!metadata && legacyPending !== null) {
+        const old = JSON.parse(legacyPending);
+        if (!Number.isSafeInteger(old.revision) || old.revision < 0)
+            throw new Error("舊版本機暫存損毀");
+        recovery = {revision: old.revision, save: checkSave(old.save)};
+    } else if (!metadata && cache.size) {
+        // Unknown provenance: never silently upload or overwrite a native slot.
+        recovery = {revision: -1, save: checkSave(makeSave(cache))};
+    }
 
-    if (localPending) {
-        const recovery = JSON.parse(localPending);
-        checkSave(recovery.save);
-
-        if (signature(recovery.save) === signature(remote)) {
-            selected = remote;
-        } else if (recovery.revision === revision) {
-            selected = recovery.save;
-        } else {
-            const accepted = await chooseRemoteSave(
-                recovery, revision
-            );
-
-            if (!accepted)
-                throw new Error("已取消登入，本機存檔仍保留");
-
-            if (raw.getItem(journalKey()) !== localPending)
+    if (recovery && !equalSave(recovery.save, remote)) {
+        if (recovery.revision === revision && !missingRemote) selected = recovery.save;
+        else {
+            const accepted = await chooseRemoteSave(recovery, revision);
+            if (!accepted) throw new Error("已取消登入，本機存檔仍保留");
+            // Detect writes from an already-open tab while the dialog was visible.
+            if (raw.getItem(journalKey()) !== legacyPending ||
+                !sameProgress(readProgress(raw, prefix), cache) ||
+                JSON.stringify(readMeta()) !== JSON.stringify(metadata))
                 throw new Error("本機存檔已變動，請重新登入");
-
-            raw.removeItem(journalKey());
-            selected = remote;
         }
-    } else if (record.save === null && migrateGuest) {
+    } else if (!recovery && !metadata && record.save === null && migrateGuest) {
         selected = guestSave();
     }
 
-    values = new Map(
-        Object.entries(selected.data).map(
-            ([key, value]) => [key, JSON.stringify(value)]
-        )
-    );
-
-    baseline = record.save === null
-        ? ""
-        : signature(remote);
-
+    // Claim the existing same-browser tab lease before changing its account slot.
     raw.setItem(leaseKey(), tab);
+    selectSaveSlot(STORAGE_KEY, id);
+    if (!ownsTab()) throw new Error("其他分頁已取得帳號使用權");
+    replaceProgress(raw, readProgress(raw), selected.data);
+    baseline = remote;
+    loadedSave = selected;
     blocked = false;
-    persistPending();
-    await flush();
-
-    if (blocked)
-        throw new Error("存檔版本已變動，請再次登入");
-
+    mark(!equalSave(selected, remote));
     session.setItem(ACTIVE, id);
-    installStorage();
+    activated = true;
+    setSaveSlotObserver({before: beforeProgressWrite, after: afterProgressWrite});
 }
+
+// Called by upstream installSaveTransfer after it has the game's job/stage
+// validators and native checkpoint callbacks. Never initialize Supabase.
+registerPrivateSaveIntegration(({validate, setPlayBlocked: setBlocked, checkpointRun: checkpoint, pauseProgressSync: pause}) => {
+    validateNative = validate;
+    setPlayBlocked = setBlocked;
+    checkpointRun = checkpoint;
+    pauseProgressSync = pause ?? (() => false);
+    if (blocked || !ownsTab()) { if (!blocked) block(pt("otherTab")); return; }
+    try {
+        validateNative(loadedSave);
+        validateNative(snapshot());
+    } catch (error) {
+        console.error("Mochi native save compatibility", error);
+        block("舊存檔不符合新版驗證，未上傳：" + error.message);
+        const message = document.getElementById("private-login-message");
+        if (message) message.textContent = "存檔不相容，已保留原資料：" + error.message;
+        const recovery = document.createElement("button");
+        recovery.type = "button";
+        recovery.textContent = "匯出原始存檔";
+        recovery.onclick = () => exportRecoverySave(loadedSave);
+        document.getElementById("private-login-form")?.appendChild(recovery);
+        return;
+    }
+    // Validation succeeded; the native slot now owns the legacy recovery data.
+    raw.removeItem(journalKey());
+    nativeReady = true;
+    window.dispatchEvent(new Event("mochi-native-save-ready"));
+    void flush();
+});
 
 function installStatus() {
     const el = document.createElement("div");
@@ -604,7 +445,7 @@ async function logout() {
 
     const success = await flush();
 
-    if (!success || signature(snapshot()) !== baseline) {
+    if (!success || !equalSave(snapshot(), baseline)) {
         alert(pt("pendingLogout"));
         return;
     }
@@ -647,7 +488,7 @@ async function startGame() {
     document.documentElement.classList.add("private-logged-in");
 
     globalThis.mochiMailSync = {
-        canWrite: () => !!id && !blocked && ownsTab(),
+        canWrite: () => activated && nativeReady && !blocked && ownsTab(),
         flush: async () => {
             if (pending) await pending;
             return await flush();
@@ -668,9 +509,12 @@ async function startGame() {
     // Use the existing character-selection startup.
     const play = document.getElementById("sp-play");
 
+    let entered = false;
     const startWhenReady = () => {
-        if (play.disabled || !play.classList.contains("ready")) return false;
+        if (entered) return true;
+        if (!nativeReady || blocked || !ownsTab() || play.disabled || !play.classList.contains("ready")) return false;
 
+        entered = true;
         document.getElementById("private-login-form").hidden = true;
         play.click();
         return true;
@@ -686,6 +530,7 @@ async function startGame() {
             attributeFilter: ["disabled", "class"]
         });
 
+        window.addEventListener("mochi-native-save-ready", () => { if (startWhenReady()) observer.disconnect(); }, {once:true});
         setTimeout(() => observer.disconnect(), 60000);
     }
 
@@ -693,16 +538,26 @@ async function startGame() {
     setInterval(() => void flush(), 15000);
 
     document.addEventListener("visibilitychange", () => {
-        if (document.hidden) void flush();
+        if (document.hidden && nativeReady && !blocked && ownsTab()) {
+            checkpointRun?.();
+            void flush();
+        }
     });
 
     window.addEventListener("online", () => void flush());
+    window.addEventListener("ro-save-important", () => {
+        if (!nativeReady || blocked || !ownsTab()) return;
+        // The native checkpoint already wrote the account/run; debounce uploads.
+        clearTimeout(timer);
+        timer = setTimeout(() => void flush(), 1000);
+    });
+    window.addEventListener("pagehide", () => {
+        if (nativeReady && !blocked && ownsTab()) { checkpointRun?.(); void flush(); }
+    });
 
     window.addEventListener("storage", event => {
         if (event.key === leaseKey() && !ownsTab()) {
-            blocked = true;
-            status(pt("otherTab"), true);
-            showRecoveryButton();
+            block(pt("otherTab"));
         }
     });
 }
@@ -738,13 +593,16 @@ async function enter(migrateGuest = false) {
         console.error(error);
         message.textContent = error.message;
 
-        // If storage was already installed, restart cleanly.
-        if (window.localStorage !== raw) {
+        // Once the game has selected a native save slot, restart cleanly.
+        if (activated) {
             session.removeItem(ACTIVE);
             message.textContent += "，請重新整理網頁";
             return;
         }
 
+        if (id && ownsTab()) raw.removeItem(leaseKey());
+        selectSaveSlot(STORAGE_KEY, null);
+        id = null;
         starting = false;
         input.disabled = false;
         form.querySelector("button").disabled = false;

@@ -1,9 +1,16 @@
 .standalone-party { display: grid; gap: 10px; color: #263b56; text-align: left; }
 .standalone-party p { margin: 0; }
 .party-invite-hint { padding: 10px 12px; margin: 8px; border: 1px solid #6b80a5; border-radius: 4px; background: #eaf1fc; color: #263b56; }
-#town-party-invitation { position: fixed; z-index: 50; right: max(12px, env(safe-area-inset-right)); top: 270px; width: min(320px, calc(100vw - 24px)); color: #263b56; pointer-events: auto; }
-#lobby-ui > #town-party-invitation { zoom: 1; }
-#town-party-invitation[hidden] { display: none; }
+:is(#town-party-invitation, #town-friend-invitation) { position: fixed; z-index: 50; right: max(12px, env(safe-area-inset-right)); top: 270px; width: min(320px, calc(100vw - 24px)); color: #263b56; pointer-events: auto; }
+#lobby-ui > :is(#town-party-invitation, #town-friend-invitation) { zoom: 1; z-index: 65; }
+:is(#town-party-invitation, #town-friend-invitation)[hidden] { display: none; }
+#town-friend-invitation {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 282px);
+  overflow-y: auto;
+}
+#town-friend-invitation .town-invite-actions > button { flex: 1; min-height: 44px; margin: 0; }
+#lobby-ui:has(#town-party-invitation:not([hidden]), #town-pvp-challenge:not([hidden]), #player-menu) > #town-friend-invitation { display: none; }
 .town-invite-body { padding: 12px; background: #eef3fc; }
 .town-invite-body p { margin: 0 0 12px; overflow-wrap: anywhere; }
 .town-invite-body .party-note { color: #445878; font-size: 13px; }
@@ -12,7 +19,7 @@
 .town-invite-actions .ro-btn:focus-visible, .town-player-menu .ro-btn:focus-visible { outline: 2px solid #385da5; outline-offset: 2px; }
 .town-invite-actions .ro-btn:disabled { color: #617087; background: #e3e9f4; opacity: 1; }
 @media (max-height: 500px) {
-  #town-party-invitation { top: 80px; max-height: calc(100vh - 92px); overflow-y: auto; }
+  :is(#town-party-invitation, #town-friend-invitation) { top: 80px; max-height: calc(100vh - 92px); overflow-y: auto; }
 }
 .standalone-party label { font-weight: 700; }
 .standalone-party input { box-sizing: border-box; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #6b80a5; border-radius: 4px; background: #f8faff; color: #263b56; font: inherit; }
@@ -347,10 +354,11 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
   #party-loot-feed,
   #hud.has-battle-controls #party-loot-feed {
     --loot-right: var(--col-r, 10px);
-    top: calc(var(--col-t, 8px) + var(--col-w, 112px) + 120px);
+    top: calc(var(--col-t, 8px) + var(--mm-height, var(--col-w, 112px)) + 110px);
     /* Match the minimap column width exactly. */
     width: var(--col-w, 112px);
   }
+  .phone-ui #hud:has(#minimap-body[hidden]) #party-loot-feed { top: calc(var(--ph-top) + 106px); }
   .party-loot-text b { font-size: 11px; }
   .party-loot-text small { font-size: 10px; }
 }
@@ -508,7 +516,12 @@ html.touch #hud > #run-party { left: max(12px, env(safe-area-inset-left)); top: 
 .town-pvp-roster p + p { margin-top: 6px; }
 .town-player-menu { max-height: calc(100dvh - 16px); overflow-y: auto; }
 #lobby-ui > .town-player-menu { zoom: 1; z-index: 60; max-width: calc(100vw - 16px); }
-.town-player-menu .pvp-menu-note { max-width: 180px; color: #445878; font-size: 13px; text-align: left; }
+.town-pvp-modes { display: grid; gap: 12px; color: #263b56; overflow-wrap: anywhere; }
+.town-pvp-modes p { margin: 0; }
+.town-pvp-modes .ro-btn { margin: 0; min-height: 46px; color: #fff; background: linear-gradient(#3a5bb4, #24418e); border-color: #2a4479; box-shadow: 0 2px #2a4479, inset 0 1px #ffffff66; }
+.town-pvp-modes .ro-btn:disabled { color: #617087; background: #e6ebf4; border-color: #c3cfe2; opacity: 1; filter: none; box-shadow: none; }
+.town-pvp-modes .ro-btn:focus-visible { outline: 2px solid #385da5; outline-offset: 2px; }
+.town-pvp-modes small { margin-top: -6px; color: #445878; font-size: 13px; line-height: 1.45; }
 /* Keep the active card row clear while retaining the match summary on phones. */
 @media (max-width: 720px) and (min-height: 501px) {
   body:has(#picker:not(.hidden)) #pvp-scoreboard { top: 60vh; }
@@ -516,7 +529,7 @@ html.touch #hud > #run-party { left: max(12px, env(safe-area-inset-left)); top: 
   body:has(#picker:not(.hidden)) #pvp-scoreboard > .pvp-status,
   body:has(#picker:not(.hidden)) #pvp-scoreboard > [data-pvp-configure] { display: none; }
 }
-#town-pvp-challenge .town-invite-actions .ro-btn.primary:not(:disabled) {
+:is(#town-party-invitation, #town-pvp-challenge, #town-friend-invitation) .town-invite-actions .ro-btn.primary:not(:disabled) {
   color: #fff;
   background: linear-gradient(#3a5bb4, #24418e);
 }

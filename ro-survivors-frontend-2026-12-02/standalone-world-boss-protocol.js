@@ -7,23 +7,17 @@
 export const WORLD_BOSS_POINTS_PER_BAR = 1000;
 // When her bar empties she burrows, comes back at full HP, and this is added.
 export const WORLD_BOSS_BURROW_BONUS = 200;
-// Points one player may add per second of real time, across all their tabs and
-// runs, plus a small reserve (five seconds and two burrows). Above that a report is
-// cut, not refused: no anti-cheat beyond plausibility.
-export const WORLD_BOSS_MAX_POINTS_PER_SEC = 120;
-export const WORLD_BOSS_RESERVE = 5 * 120 + 2 * 200;
-// Soft ceiling per player and event: up to this share of the pool counts in full;
-// beyond it a player's points still rank but take only this rate off the pool. One
-// very strong player cannot finish the queen alone; a small group still can.
-export const WORLD_BOSS_PLAYER_SHARE = .1;
-export const WORLD_BOSS_OVERFLOW_RATE = .25;
+// Real seconds from the shared event opening. Joining or restarting a run
+// does not reset the rate.
+export const WORLD_BOSS_INITIAL_POINTS_PER_SEC = 220;
+export const WORLD_BOSS_MAX_POINTS_PER_SEC = 300;
+export const WORLD_BOSS_RAMP_SECS = 300;
 // Who reports: an anonymous id per browser profile now; accounts later. The
 // service turns {kind, id} into its player key ("anon:…", "account:…").
 export const WORLD_BOSS_KINDS = Object.freeze(["anon", "account"]);
 export const WORLD_BOSS_REPORT_SECS = 2;
-// One world run lasts this long from the queen's arrival; then she burrows away
-// and the run is settled. Another run can start straight away.
-export const WORLD_BOSS_RUN_SECS = 10 * 60;
+// Personal countdown in game seconds. The shared hunt uses a separate real-time clock.
+export const WORLD_BOSS_RUN_SECS = 15 * 60;
 // Solo and party hunts use the same fixed battle speed. Reports use real time.
 export const WORLD_BOSS_PACE = 2;
 // The service keeps the latest happenings of an event (who made the queen burrow,
@@ -46,6 +40,21 @@ export function worldBossLastHitItem(random = Math.random) {
   if (roll < .10) return MAYA_CARD;
   return MAYA_LAST_HIT_GEAR[roll < .40 ? 0 : roll < .70 ? 1 : 2];
 }
+// Burrows and participation use this table locally. The battle service
+// uses it for the top-five contribution award, independently of the last hit.
+export const WORLD_BOSS_RANK_LIMIT = 5;
+export const MAYA_WORLD_LOOT = Object.freeze([
+  Object.freeze({ id: 2234, weight: 4 }), // Tiara
+  Object.freeze({ id: 2235, weight: 3 }), // Crown
+  Object.freeze({ id: 2615, weight: 3 }), // Safety Ring
+]);
+export function mayaWorldGear(random = Math.random) {
+  const total = MAYA_WORLD_LOOT.reduce((sum, item) => sum + item.weight, 0);
+  let roll = random() * total;
+  for (const item of MAYA_WORLD_LOOT) if ((roll -= item.weight) < 0) return item.id;
+  return MAYA_WORLD_LOOT.at(-1).id;
+}
+
 // The stream's state is sent at most this often, and only when it changed.
 export const WORLD_BOSS_STREAM_SECS = 5;
 // The shared pool is announced once when it drops to this share.
@@ -67,6 +76,18 @@ export const WORLD_BOSS_DEFAULT_MINUTES = 30;
 
 const ID = /^[A-Za-z0-9_-]{16,64}$/, RUN = /^[A-Za-z0-9_-]{8,40}$/;
 
+// A fresh claim ID belongs to one settlement attempt, including its retries.
+// The service supplies the player key, final rank and prize.
+export function validWorldBossRankClaim(value) {
+  if (!value || !WORLD_BOSS_KINDS.includes(value.kind) ||
+      typeof value.id !== "string" || !ID.test(value.id) ||
+      typeof value.run !== "string" || !RUN.test(value.run) ||
+      typeof value.eventId !== "string" || !/^T?\d{12}$/.test(value.eventId) ||
+      typeof value.claimId !== "string" || !/^[a-f0-9]{24}$/.test(value.claimId)) return null;
+  const { kind, id, run, eventId, claimId } = value;
+  return { kind, id, run, eventId, claimId };
+}
+
 export function worldBossShare(left, max) {
   return max > 0 ? Math.max(0, Math.min(1, left / max)) : 0;
 }
@@ -80,15 +101,31 @@ export function worldBossPoints(damage, maxHp) {
   return maxHp > 0 && damage > 0 ? damage / maxHp * WORLD_BOSS_POINTS_PER_BAR : 0;
 }
 
-export function cleanName(value, length = 16) {
-  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, length) : "";
+export function worldBossPointsPerSecond(elapsedSecs) {
+  const progress = Math.max(0, Math.min(1, elapsedSecs / WORLD_BOSS_RAMP_SECS));
+  return WORLD_BOSS_INITIAL_POINTS_PER_SEC + (WORLD_BOSS_MAX_POINTS_PER_SEC - WORLD_BOSS_INITIAL_POINTS_PER_SEC) * progress;
 }
 
-// Points of one report taken off the pool: in full up to the player's ceiling,
-// at the overflow rate beyond it, and never more than is left.
-export function worldBossPoolTake(points, pooled, max, left) {
-  const full = Math.max(0, Math.min(points, max * WORLD_BOSS_PLAYER_SHARE - pooled));
-  return Math.max(0, Math.min(left, full + (points - full) * WORLD_BOSS_OVERFLOW_RATE));
+// Integrate over one reporting interval in milliseconds since event start.
+// The midpoint is the exact average for the linear part. Split off any time
+// beyond the ramp so crossing the 300-second boundary is counted correctly.
+export function worldBossPointLimit(fromMs, toMs) {
+  const start = Math.max(0, fromMs);
+  if (toMs <= start) return 0;
+  const rampMs = Math.max(0, Math.min(toMs, WORLD_BOSS_RAMP_SECS * 1000) - start);
+  const flatMs = toMs - start - rampMs;
+  const average = worldBossPointsPerSecond((start + rampMs / 2) / 1000);
+  return (rampMs * average + flatMs * WORLD_BOSS_MAX_POINTS_PER_SEC) / 1000;
+}
+
+// Summing fractional reports can leave a whole point just below an integer.
+// Keep full precision for damage and ranking, correct only the displayed total.
+export function worldBossWholePoints(points) {
+  return Math.floor(points + 1e-8);
+}
+
+export function cleanName(value, length = 16) {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, length) : "";
 }
 
 // A status request says who asks ({kind, id}); a report adds a run, a sequence
@@ -99,6 +136,9 @@ export function validWorldBossRequest(value) {
   if (value.run === undefined) return request;
   if (!RUN.test(value.run) || !Number.isSafeInteger(value.seq) || value.seq < 1 || value.seq > 1e6) return null;
   if (typeof value.points !== "number" || !Number.isFinite(value.points) || value.points < 0 || value.points > 1e6) return null;
+  // Optional diagnostics from newer clients must never affect scoring.
+  if (Number.isFinite(value.rawDamage) && value.rawDamage >= 0 && value.rawDamage <= Number.MAX_SAFE_INTEGER)
+    request.rawDamage = value.rawDamage;
   if (!request.name) return null;
   if (value.eventId !== undefined) {
     if (typeof value.eventId !== "string" || !/^T?\d{12}$/.test(value.eventId)) return null;
@@ -109,14 +149,19 @@ export function validWorldBossRequest(value) {
   return { ...request, run: value.run, seq: value.seq, points: value.points, burrows };
 }
 
-// The next event's pool follows how the last one went: a quick kill makes the
-// queen tougher, a miss makes her weaker (at most 20% at a time).
-// players: how many took part; an event nobody joined leaves the pool as it was,
-// so quiet hours do not wear it down to the floor.
-export function nextWorldBossPool(pool, { result, minutes, share, players = 1 }, length = WORLD_BOSS_DEFAULT_MINUTES) {
+// Measure real minutes from the event opening, independent of the hunt window.
+export function nextWorldBossPool(pool, { result, minutes, share, players = 1 }) {
   let next = pool;
-  if (result === "defeated" && minutes <= length / 2) next = pool * 1.25;
-  else if (result === "escaped" && players > 0) next = pool * Math.max(.8, 1 - share);
+  if (result === "defeated") {
+    if (minutes < 4.5) next = pool * 1.25;
+    else if (minutes <= 5) {
+      // Keep the exact pool from 4:30 through 5:00, even for non-round starting HP.
+      return Math.max(WORLD_BOSS_MIN_POOL, pool);
+    } else {
+      // Round up to a hundred so the reduction never exceeds 20%.
+      next = Math.ceil(pool * .8 / 100) * 100;
+    }
+  } else if (result === "escaped" && players > 0) next = pool * Math.max(.8, 1 - share);
   return Math.max(WORLD_BOSS_MIN_POOL, Math.round(next / 100) * 100);
 }
 

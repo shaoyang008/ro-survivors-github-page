@@ -45,13 +45,13 @@ try{
   for(const [label,size]of [['desktop',{width:1280,height:900}],['mobile',{width:390,height:844}],['landscape',{width:844,height:390}]]){
    await a.page.setViewportSize(size);await a.page.evaluate(id=>window.__duelTest.lobby().openMenu({id}),b.id);
    assert.equal(await a.page.locator('[data-town-party="pvp-duel"]').count(),0);
-   for(const action of ['invite','pvp-1v1','pvp-2v2'])assert.equal(await a.page.locator(`[data-town-party="${action}"]`).count(),1);
+   for(const action of ['invite','pvp'])assert.equal(await a.page.locator(`[data-town-party="${action}"]`).count(),1);
    await shot(a.page,'hidden-menu-'+label);await a.page.evaluate(()=>window.__duelTest.lobby().closeMenu());
    await a.page.locator('#town-party').click();assert.equal(await a.page.locator('[data-party-action="create-duel"]').count(),0);
    for(const action of ['create','create-pvp-1v1','create-pvp'])assert.equal(await a.page.locator(`[data-party-action="${action}"]`).count(),1);
    await shot(a.page,'hidden-selector-'+label);await a.page.locator('[data-party-action="close"]').click();
   }
-  assert.equal(app.rooms.size,0);report.checks.push('production menus omit direct-duel creation and player invitation on desktop, portrait and landscape; co-op and both monster-transfer entries remain');
+  assert.equal(app.rooms.size,0);report.checks.push('production menus omit direct-duel creation and player invitation on desktop, portrait and landscape; co-op and the combined challenge remain');
  }else if(invite){
   for(const p of people)await p.page.locator('.town-player-name').filter({hasText:'決鬥測試'}).first().waitFor();
   for(const [label,size]of [['desktop',{width:1280,height:900}],['mobile',{width:390,height:844}],['landscape',{width:844,height:390}]]){await a.page.setViewportSize(size);await a.page.evaluate(id=>window.__duelTest.lobby().openMenu({id}),b.id);await a.page.locator('[data-town-party="pvp-duel"]:not(:disabled)').waitFor();await shot(a.page,'menu-'+label);}

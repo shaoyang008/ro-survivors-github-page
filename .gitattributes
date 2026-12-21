@@ -1,2 +1,6 @@
 # Preserve whitespace inside generated JavaScript template literals.
 ro-survivors-frontend-2026-12-02/vendor/** linguist-vendored=true -whitespace
+
+# These generated assets are verified against byte-exact provenance hashes.
+ro-survivors-frontend-2026-12-02/assets/maps/c_tower2/*.json text eol=lf
+ro-survivors-frontend-2026-12-02/assets/sprites/clock_tower/*.json text eol=lf

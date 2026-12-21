@@ -67,6 +67,7 @@ async function pickLouyang(page){
   await page.locator("#stages:not(.hidden)").waitFor();
   const index=await page.evaluate(()=>window.__qpTest.stageIndex("louyang"));
   const card=page.locator(`#stg-list .stg-card[data-i="${index}"]`);
+  await page.locator("#stg-pages button").nth(1).click();
   await card.click();
   assert.match(await card.locator(".stg-lv").textContent(),/30\+$/);
   assert.match(await page.locator("#stg-detail .stg-banner-lv").textContent(),/30\+$/);

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {WebSocket} from "ws";
 import {createPartyServer,partyOriginMatcher,PARTY_CLOSE} from "../server/party-server.mjs";
+import {dockerGateway,partyClientAddress} from "../server/party-address.mjs";
 import {createWorldBoss} from "../server/world-boss.mjs";
 import {PARTY_VERSION} from "../ro-survivors-frontend-2026-12-02/standalone-party-protocol.js";
 
@@ -377,4 +378,44 @@ test("a running battle holds a dropped member's slot long enough to reload and c
   await advance(170_000);assert.equal(app.rooms.get(owner.code).members.size,2);
   const gone=a.next(m=>m.t==="room"&&m.room.members.length===1);await advance(11_000);
   assert.deepEqual((await gone).room.members.map(m=>m.mid),[1]);
+});
+
+test("one trusted Caddy hop supplies a canonical client IP, otherwise use the peer", () => {
+  const request = (ip, forwarded) => ({ socket: { remoteAddress: ip }, headers: { "x-forwarded-for": forwarded } });
+  const gateway = dockerGateway("Iface Destination Gateway Flags\neth0 000012AC 00000000 0001\neth0 00000000 010012AC 0003");
+  assert.equal(gateway, "172.18.0.1");
+  assert.equal(dockerGateway("eth0 00000000 00000000"), null);
+  const fromCaddy = partyClientAddress([gateway, "::1"]);
+  assert.throws(() => partyClientAddress(["*"]), /PARTY_TRUSTED_PROXIES/);
+  assert.equal(partyClientAddress()(request(gateway, "192.0.2.1")), gateway);
+  assert.equal(fromCaddy(request("172.18.0.3", "192.0.2.1")), "172.18.0.3");
+  assert.equal(fromCaddy(request("::ffff:172.18.0.1", "192.0.2.1, ::ffff:192.0.2.2 ")), "192.0.2.2");
+  assert.equal(fromCaddy(request("::1", "2001:0db8:0:0:0:0:0:1")), "2001:db8::1");
+  for (const invalid of [undefined, "", "192.0.2.1, invalid", "192.0.2.1,", "127.0.0.1:80", "fe80::1%eth0"])
+    assert.equal(fromCaddy(request(gateway, invalid)), gateway);
+});
+
+test("Caddy clients have separate room request and world boss stream limits", async t => {
+  const app = createPartyServer({ trustedProxies: ["127.0.0.1"], worldBoss: createWorldBoss() });
+  const base = await app.listen();
+  t.after(() => app.close());
+  const headers = i => ({ "x-forwarded-for": "192.0.2." + i });
+  const post = async i => {
+    const response = await fetch(base + "/rooms", { method: "POST", headers: headers(i), body: "{}" });
+    await response.text();
+    return response.status;
+  };
+  for (let i = 0; i < 60; i++) assert.equal(await post(1), 400);
+  assert.equal(await post(1), 429);
+  assert.equal(await post(2), 400);
+  const streams = [];
+  try {
+    for (let i = 0; i < 14; i++) {
+      const response = await fetch(base + "/world-boss/stream", { headers: headers(i === 13 ? 2 : 1) });
+      streams.push(response);
+      assert.equal(response.status, i === 12 ? 503 : 200);
+    }
+  } finally {
+    await Promise.all(streams.map(response => response.body.cancel()));
+  }
 });
