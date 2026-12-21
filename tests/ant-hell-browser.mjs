@@ -100,6 +100,39 @@ try {
   assert.ok(panel.blocked && panel.back && panel.mobs.includes("maya"), JSON.stringify(panel));
   console.log("Panel:", JSON.stringify(panel));
 
+  // The full prize row (icon and name) shares the expedition tooltip.
+  await page.evaluate(() => window.__antTest.openSpecialDungeons("ant-test"));
+  const detailTip = page.locator(".tooltip.item-tip");
+  const prize = id => page.locator(`#sd-detail [data-prize="${id}"]`);
+  await page.locator("#sd-detail .sd-prize [data-card]").hover();
+  await detailTip.waitFor({state:"visible"});
+  assert.match(await detailTip.innerText(), /巴風特卡片.*獎品/);
+  await page.locator('#sd-list [data-stage="ant_nest"]').click();
+  await detailTip.waitFor({state:"hidden"});
+  for (const [id, name, effect] of [
+    [9149, "蟻后寵物蛋", /孵化時.*\+1\.5 護甲.*忠誠時.*最大 HP \+8%.*\+8 HP\/秒/s],
+    [2234, "后冠", /聖物.*Tier 4.*冷卻縮減.*爆擊/s],
+    [2235, "王冠", /聖物.*Tier 4.*\+4 INT/s],
+    [2615, "防禦戒指", /聖物.*Tier 4.*護甲.*受到傷害/s],
+    [4146, "蟻后卡片", /盾牌.*10%.*魔法反擊/s],
+  ]) {
+    await prize(id).locator("img").hover();
+    await detailTip.waitFor({state:"visible"});
+    assert.equal(await detailTip.locator("b").first().textContent(), name);
+    assert.match(await detailTip.innerText(), effect);
+  }
+  const egg = await prize(9149).boundingBox();
+  await prize(9149).hover({position:{x:egg.width / 2, y:egg.height - 4}});
+  assert.equal(await detailTip.locator("b").first().textContent(), "蟻后寵物蛋");
+  await page.locator("#sd-detail [data-mob=maya]").hover();
+  await detailTip.waitFor({state:"hidden"});
+  await page.locator("#skill-tip").waitFor({state:"visible"});
+  await prize(4146).focus();
+  await page.locator("#skill-tip").waitFor({state:"hidden"});
+  await detailTip.waitFor({state:"visible"});
+  await page.locator("#sd-close").click();
+  await detailTip.waitFor({state:"hidden"});
+
   // Exercise the local battle used by existing saves, including its original egg roll.
   const fight = await page.evaluate(async () => {
     const t = window.__antTest, c = t.make("knight");
@@ -180,7 +213,7 @@ try {
     await page.locator('#charpanel [data-tab="pets"]').click();
     await page.locator('#cp-pets [data-pet="maya"]').click();
     const detail = page.locator("#cp-pet-detail");
-    assert.match(await detail.innerText(), /螞蟻地獄.*世界王參與獎/s);
+    assert.equal(await detail.locator(".eq-info > span.muted").innerText(), "螞蟻地獄 · 世界王參與獎");
     assert.match(await detail.innerText(), /忠誠時.*\+3 護甲.*最大 HP \+8%.*\+8 HP\/秒/s);
     await detail.locator("[data-pet-use]").click();
     await page.waitForFunction(() => document.querySelector("#cp-pet-detail .pet-portrait img")?.naturalWidth > 1);

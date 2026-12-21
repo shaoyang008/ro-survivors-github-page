@@ -13,6 +13,7 @@ const messages = {
   quick_upgrade_required:"隊友版本尚未支援快速對戰，請全員更新後重試。",
   quick_not_ready:"請等所有隊員連線後再加入快速對戰。",
   quick_wait:"正在快速對戰配對中，請先取消配對再更改隊伍。",
+  war_wait:"隊友正在等候公會戰，請至「公會 → 情報 → 公會戰」組隊進場。",
   pvp_upgrade_required:"戰鬥服務尚未更新至目前的 PVP 規則，請稍後再試。",
   pvp_unsupported:"戰鬥服務尚未支援這種 PVP 規則，請更新戰鬥服務後再建立房間。",
   bad_request:"房間資料無效，請重新建立隊伍。", chat_wait:"訊息送得太快，請稍後再試。",
@@ -29,8 +30,8 @@ export function partyServerURL(address) {
   return url;
 }
 
-// Count only. Gate visitors do not need a room or any player credentials.
-export function subscribeBattleCount(serverUrl, onCount, EventSourceImpl=globalThis.EventSource) {
+// Public town events share one connection. Visitors need no room or credentials.
+export function subscribeBattleCount(serverUrl, onCount, EventSourceImpl=globalThis.EventSource, onWarNotice) {
   if (!onCount || !EventSourceImpl) return;
   const url = new URL("town/stream", partyServerURL(serverUrl));
   let source, expiry, closed = false;
@@ -48,6 +49,12 @@ export function subscribeBattleCount(serverUrl, onCount, EventSourceImpl=globalT
     // Even an unchanged number is refreshed every 25 seconds.
     expiry = setTimeout(clearCount, 55000);
     onCount(count);
+  });
+  if (onWarNotice) source.addEventListener("guild-war", event => {
+    if (closed) return;
+    let notice;
+    try { notice = JSON.parse(event.data); } catch { return; }
+    onWarNotice(notice);
   });
   source.addEventListener("error", clearCount);
   return () => { closed = true; clearTimeout(expiry); source.close(); };
@@ -119,7 +126,7 @@ export async function openParty({serverUrl,profile,code=null,trip=PARTY_DEFAULT_
   let pvpHandler=null,pvpState=null;
   const pvpQueue=[],preparations=new Map();let preparationId=0,desiredPreparation=null;
   // again: the room service can return a finished match to the lobby; afterRun: we asked it to.
-  let again=false,afterRun=false,quickSupport=false,migrating=false,connection="connecting";
+  let again=false,afterRun=false,quickSupport=false,migrating=false,connection="connecting",warKey;
   let room=credentials.room, reconnectDeadline=0,lastPacketAt=Date.now(),pingSentAt=0,reportsAway=false;
   // How long the service holds this slot in a running battle (older services: their one window).
   let hold=30000;
@@ -160,6 +167,7 @@ export async function openParty({serverUrl,profile,code=null,trip=PARTY_DEFAULT_
     lastPacketAt=Date.now();
     switch(message.t){
       case "welcome":
+        warKey=message.warKey;
         if(!currentPvpRoom(message.room)){raw({t:"leave"});fatal("pvp_upgrade_required");break;}
         quickSupport=message.quickPvp===true&&message.pvpRulesVersion===PVP_RULES_VERSION;welcomed=true;retry=500;reconnectDeadline=0;clearTimeout(timeout);again=message.again===true;
         hold=[message.runReconnectMs,message.reconnectMs].find(value=>Number.isInteger(value)&&value>0)??hold;
@@ -251,6 +259,11 @@ export async function openParty({serverUrl,profile,code=null,trip=PARTY_DEFAULT_
   return Object.freeze({
     get room(){return room;},get me(){return credentials.mid;},get online(){return online();},get closed(){return closed;},
     get supportsQuick(){return quickSupport;},
+    warParty(){
+      if(!online()||!warKey||room.phase!=="lobby"||room.mode==="pvp"||room.quickQueue||
+         room.members.some(m=>!m.online))return null;
+      return {code:room.code,mid:credentials.mid,key:warKey,mids:room.members.map(m=>m.mid)};
+    },
     persistSession(){storage=sessionStore();remember();},
     queuePvp(teamSize){if(!quickSupport){onError("quick_unsupported");return false;}return online()&&raw({t:"pvpQueue",teamSize});},
     cancelQuick:()=>raw({t:"pvpQueueCancel"}),

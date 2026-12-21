@@ -42,7 +42,7 @@ export async function auditAdvancedSkills(api, expected) {
     };
     const reset=(id,mastery=0,bossPrimary=false)=>{
       for(const w of game.weapons)w.destroy(game);game.weapons=[];game.slots=[];
-      game.buffs.clear();game.scheduled.length=0;game.dueNow.length=0;game.hiddenUntil=0;
+      game.buffs.clear();game.scheduled.length=0;game.dueNow.length=0;game.hiddenUntil=0;game.pendingReveal=undefined;
       for(const enemy of game.enemies){enemy.setState('dead');enemy.removed=true;}
       game.updateEnemies(0,0);game.time=100;game.state='playing';game.closeAt=-1;game.lootUntil=-1;
       game.keys.clear();game.touchMove={x:0,y:0};game.movePath=null;game.deterministic=false;
@@ -339,6 +339,130 @@ export async function auditAdvancedSkills(api, expected) {
           game.updateEnemies(.01,10);close(game.hp,10000,'Hidden player was attacked');
           game.time+=spec.duration+.01;mobs.primary.attackCd=0;game.updateEnemies(.01,10);
           require(game.hp<10000,'Enemy did not resume attacking after hiding ended');
+        });
+      }
+      if(id==='advanced_overthrust_max') {
+        const prepareForge=()=>{
+          reset(id);
+          game.loadout=api.loadout({...hero,spec:1,secondarySpec:2,talents:{
+            'blacksmith.1.s1':1,'blacksmith.1.s1b1':3,'blacksmith.1.s1b2':3,
+            'blacksmith.1.s1b3':2,'blacksmith.1.s1bf':1,
+            'advanced_shatter.mastery':1,'advanced_overthrust_max.mastery':5,
+          }});
+          game.recomputeStats();
+          game.stats.critMult=1; // The right path also grants crit. Isolate its damage bonus.
+          game.addWeapon('weapon_perfection');game.addWeapon('advanced_shatter');
+          return game.weapons.find(w=>w.id==='weapon_perfection');
+        };
+        const cast=w=>{
+          // fire() alone skips the on-cast talents, including War Forge.
+          w.timer=0;w.update(.001,game);
+          require(w.casts===1,'Could not auto-cast '+w.id);
+        };
+        const active=skill=>game.activeBuffs().find(buff=>buff.skill===skill);
+        const left=skill=>active(skill)?.left??0;
+        check('無視體型攻擊的主效果持續 14 秒，右側天賦在第 8 秒獨立結束',()=>{
+          const wp=prepareForge(),before=probe();
+          cast(wp);
+          close(left(wp.id),14,'Right path shortened Weapon Perfection');
+          const tooltip=active(wp.id).text;
+          require(tooltip.includes('12%')&&tooltip.includes('15%'),'Missing main or talent damage in tooltip');
+          close(game.buffValue('crit'),.06,'Missing right path crit');
+          close(game.buffValue('speed'),.08,'Missing right path speed');
+          close(probe(),before*1.15,'Wrong War Forge damage',2);
+          game.time+=8;
+          close(game.buffValue('crit'),0,'Crit persisted');
+          close(game.buffValue('speed'),0,'Speed persisted');
+          close(left(wp.id),6,'Base timer disappeared with War Forge');
+          require(!active(wp.id).text.includes('15%'),'Expired War Forge still shown in tooltip');
+          close(probe(),before*1.12,'War Forge removed base damage',2);
+          game.time+=6;
+          close(left(wp.id),0,'Base timer persisted');
+          close(probe(),before,'Base damage persisted');
+        });
+        check('無視體型攻擊與凶砍最大值的延長各自生效，不受施放順序或野蠻凶砍影響',()=>{
+          for(const maxFirst of [true,false]){
+            const wp=prepareForge(),before=probe();
+            wp.applyUpgrade({aspect:'duration',amount:.25,rarity:0});
+            for(const w of maxFirst?[weapon,wp]:[wp,weapon])cast(w);
+            cast(game.weapons.find(w=>w.id==='advanced_shatter'));
+            close(left(wp.id),17.5,'Wrong upgraded Weapon Perfection timer');
+            close(left(id),10.5,'Wrong mastered Maximum Overthrust timer');
+            close(probe(),before*1.3,'Wrong overlapping damage',2);
+            game.time+=8;
+            close(left(wp.id),9.5,'Upgrade lost after War Forge');
+            close(left(id),2.5,'Mastery lost after War Forge');
+            close(probe(),before*1.3,'Maximum Overthrust ended early',2);
+            game.time+=2.5;
+            close(left(id),0,'Mastery persisted');
+            close(probe(),before*1.12,'Weapon Perfection lost after Maximum Overthrust',2);
+            game.time+=7;
+            close(left(wp.id),0,'Upgrade persisted');
+            close(probe(),before,'Damage persisted after all effects expired');
+          }
+        });
+      }
+      if(id==='advanced_katar_mastery') {
+        const deadly='advanced_deadly_poison',enchant='enchant_poison',cloak='cloaking';
+        // One mastery point extends both advanced timers by 10%. Use only two
+        // specializations at once and include the on-cast talents of each branch.
+        const duration={[id]:8.8,[deadly]:6.6,[enchant]:12,[cloak]:6};
+        for(const [a,b] of [[id,deadly],[id,cloak],[id,enchant],[deadly,cloak],[enchant,cloak]]) {
+          check(`${api.weapons[a].name}與${api.weapons[b].name}依各自時間結束，施放順序不影響傷害`,()=>{
+            const pair=[a,b],spec=pair.includes(id)?0:1,secondarySpec=pair.includes(cloak)?2:1;
+            const talents={};
+            for(const branch of [spec,secondarySpec]){
+              const prefix='assassin.'+branch+'.';
+              for(let i=0;i<4;i++)talents[prefix+'p'+i]=5;
+              if(branch!==0)Object.assign(talents,{[prefix+'s1']:1,[prefix+'s1b1']:3,
+                [prefix+'s1b2']:3,[prefix+'s1b3']:2,[prefix+'s1bf']:1});
+            }
+            for(const skill of pair)if(skill.startsWith('advanced_'))talents[skill+'.mastery']=1;
+            for(const order of [pair,[b,a]]){
+              reset(id);
+              game.loadout=api.loadout({...hero,spec,secondarySpec,talents});
+              game.recomputeStats();
+              game.stats.critMult=1;
+              const before=probe(),start=game.time;
+              for(const skill of order)require(api.weapons[skill].create().release(game),'Cast failed '+skill);
+              for(const time of [0,4,6,6.6,8,8.8,12]){
+                game.time=start+time;
+                const active=skill=>pair.includes(skill)&&time<duration[skill];
+                const poisonTalent=active(enchant)&&time<8,hidden=active(cloak)&&time<4;
+                const damage=Math.max(hidden ? .35 : 0, active(deadly) ? .30 : 0,
+                  active(cloak) ? .20 : 0, active(id) ? .12 : 0, poisonTalent ? .06 : 0);
+                const crit=Math.max(active(id) ? .08 : 0, poisonTalent ? .06 : 0, active(cloak) ? .04 : 0);
+                const speed=hidden ? .20 : (active(cloak)||poisonTalent) ? .12 : 0;
+                const where=order.join(' -> ')+' at '+time+'s';
+                close(probe(),before*(1+damage),'Damage '+where,2);
+                close(game.buffValue('crit'),crit,'Crit '+where);
+                close(game.buffValue('speed'),speed,'Speed '+where);
+                close(game.buffValue(enchant),active(enchant)?1:0,'Poison on hit '+where);
+                const hud=game.activeBuffs();
+                for(const skill of pair){
+                  const icons=hud.filter(buff=>buff.skill===skill);
+                  require(icons.length===(active(skill)?1:0),'Wrong icons for '+skill+' '+where);
+                  if(icons.length)close(icons[0].left,duration[skill]-time,'Timer '+skill+' '+where);
+                }
+                if(active(deadly)&&hidden)require(hud.find(buff=>buff.skill===deadly).text.includes('35%'),
+                  'Tooltip must show the stronger Cloaking bonus');
+              }
+            }
+          });
+        }
+        check('偽裝續接期間保留拳刃爆擊，現身加成結束後恢復拳刃爆擊',()=>{
+          reset(id,5);
+          game.stats.ext.cloakCrit=.30;
+          const cloakSkill=api.weapons[cloak].create();
+          require(weapon.release(game)&&cloakSkill.release(game),'Katar or Cloaking failed');
+          advance(2,true);
+          require(cloakSkill.release(game),'Cloaking refresh failed');
+          advance(2.1,true);
+          close(game.buffValue('crit'),.08,'Crit triggered before reveal');
+          advance(2,true);
+          close(game.buffValue('crit'),.30,'Missing reveal crit');
+          advance(2,true);
+          close(game.buffValue('crit'),.08,'Katar crit lost after reveal bonus');
         });
       }
       if(spec.lowHp||spec.minHp)check('HP 觸發門檻',()=>{

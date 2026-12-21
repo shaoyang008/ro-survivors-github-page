@@ -38,7 +38,8 @@ try {
   });
   const main = await readFile(new URL("ro-survivors-frontend-2026-12-02/build/main-B5fPZH1M.js", repo), "utf8");
   const rolls = [
-    ["ge()<ry(gear.id,gear.rate,f)*i", "(window.glastGearRoll??ge())<ry(gear.id,gear.rate,f)*i"],
+    ["ge() < bossChance", "(window.glastGearRoll ?? ge()) < bossChance"],
+    ["ge() < ry(id, rate, false)", "(window.glastGearRoll ?? ge()) < ry(id, rate, false)"],
     ["o&&ge()<u&&", "o&&(window.glastCardDropRoll??ge())<u&&"],
     ["chance <= 0 || ge() >= chance", "chance <= 0 || (window.glastMeteorRoll??ge()) >= chance"],
     ["t.stun&&ge()<(t.stunChance??1)", "t.stun&&(window.glastStunRoll??ge())<(t.stunChance??1)"],
@@ -188,6 +189,10 @@ try {
     };
   `;
   await page.route("**/build/main-B5fPZH1M.js", route => route.fulfill({ contentType: "text/javascript", body: instrumented + hook }));
+  await page.route("**/extensions/local.js", route => route.fulfill({ contentType: "text/javascript", body: `
+    import { fieldStudy } from "./examples/field-study.js";
+    export const localExtensions = [{ ...fieldStudy, soloWaves: [{ stage: "glast_heim", wave: 0, monster: "study_blob" }] }];
+  ` }));
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.glastTest && !document.querySelector("#sp-play").disabled, null, { timeout: 90000 });
   const storyButton = page.locator("#stg-story");
@@ -196,6 +201,7 @@ try {
   const requirements = page.locator("#stg-detail .stg-reqs");
   const openGlast = async id => {
     const index = await page.evaluate(id => window.glastTest.open(id), id);
+    await page.locator("#stg-pages button").nth(1).click();
     await page.locator(`#stg-list .stg-card[data-i="${index}"]`).click();
   };
   await page.evaluate(() => window.glastTest.make("glast-browser", "knight", false));
@@ -239,6 +245,8 @@ try {
     await page.waitForFunction(() => window.glastTest.world()?.glastStory?.sayDone, null, { timeout: 120000 });
   };
   await waitForSpeech();
+  assert.equal(await page.evaluate(() => window.glastTest.world().script.waves[0].pool.includes("study_blob")),
+    false, "story escort waves must ignore solo mods");
   await page.evaluate(() => {
     const game = window.glastTest.world();
     game.god = game.autoPick = game.autoChest = true;
@@ -414,11 +422,16 @@ try {
       return previousEvacuation();
     };
   }, ringRadius);
+  // SwiftShader on CI can fall behind the simulation during this long walk.
+  // Render fewer pixels between checkpoints, keeping the same route and clock.
+  const screenshotSize = page.viewportSize();
+  await page.setViewportSize({ width: 832, height: 585 });
   await walkSouth();
   await page.waitForFunction(radius => {
     const { escortGoal, princess } = window.glastTest.world().glastStory;
     return Math.hypot(princess.x - escortGoal.x, princess.y - escortGoal.y) <= radius + 160;
   }, ringRadius, { timeout: 165000 });
+  await page.setViewportSize(screenshotSize);
   await page.screenshot({ path: fileURLToPath(new URL("escort-destination.png", results)) });
   await page.waitForFunction(line =>
     document.getElementById("story-text").textContent === line, darkLordLine, { timeout: 20000 });
@@ -548,7 +561,9 @@ try {
   };
   const victory = await page.evaluate(() => window.glastTest.world().snapshot());
   assertRewards(victory);
-  await page.waitForFunction(() => window.glastTest.world()?.glastStory?.sayDone, null, { timeout: 5000 });
+  // Loading the throne room is asynchronous. The immediate transition to
+  // the ending was checked above using the game's own clock.
+  await waitForSpeech();
 
   // A save from the old 15-second loot window should start the ending as soon
   // as it is resumed, with the original pickups still credited once.
@@ -674,6 +689,8 @@ try {
   await page.locator("#npc-text .diff").waitFor();
   await page.locator("#npc-options button.primary").click();
   await page.waitForFunction(() => window.glastTest.world()?.stageId === "glast_heim");
+  assert.equal(await page.evaluate(() => window.glastTest.world().script.waves[0].pool.includes("study_blob")),
+    true, "regular expeditions should still include solo mods after the story");
   assert.deepEqual(await page.evaluate(() => {
     const game = window.glastTest.world();
     return { story: !!game.glastStory, cap: game.charExp.jobCap, outfit: game.look.look.advancedOutfit };
