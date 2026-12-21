@@ -195,6 +195,15 @@ var shurikenSkill = {
         }
       }
     });
+    weapon.aim = function(game) {
+      const enemies = game.nearestEnemies(this.targets(game), stats2.range ?? 600);
+      return enemies.length ? { kind: "enemy", e: enemies[0], all: enemies, only: true } : null;
+    };
+    const nativeFire = weapon.fire;
+    weapon.fire = function(game, aim) {
+      const target = aim ?? this.aim(game);
+      return target ? nativeFire.call(this, game, target) : false;
+    };
     const nativeMod = weapon.mod;
     weapon.mod = function(game) {
       const mod = nativeMod.call(this, game);

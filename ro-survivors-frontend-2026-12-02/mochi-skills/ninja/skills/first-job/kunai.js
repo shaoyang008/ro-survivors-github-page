@@ -56,8 +56,8 @@ var kunaiSkill = {
   icon: "nj_kunai",
   maxLevel: 8,
   description: {
-    en: (rank) => rank === 1 ? "Throws three fast Kunai that track their target." : rank % 2 === 0 ? "+1 Kunai per target." : "+20% damage.",
-    "zh-TW": (rank) => rank === 1 ? "投擲三枚追蹤目標的高速苦無。" : rank % 2 === 0 ? "每個目標 +1 苦無。" : "傷害 +20%。"
+    en: (rank) => rank === 1 ? "Throws three fast Kunai that track their target. Up to 8 Kunai per target." : rank % 2 === 0 ? "+1 Kunai per target." : "+20% damage.",
+    "zh-TW": (rank) => rank === 1 ? "投擲三枚追蹤目標的高速苦無，每個目標最多 8 枚。" : rank % 2 === 0 ? "每個目標 +1 苦無。" : "傷害 +20%。"
   },
   requirements: { weapons: [] },
   classification: { registryType: "projectile", tags: ["projectile", "single", "physical", "neutral"] },
@@ -70,7 +70,8 @@ var kunaiSkill = {
     speed: 860,
     aim: "each",
     stagger: 0.06,
-    aspects: ["dmg", "cd", "count", "targets", "speed"],
+    aspects: ["dmg", "cd", "count", "targets"],
+    maxProjectiles: 8,
     radius: 10,
     life: 0.9,
     spin: 0,
@@ -171,6 +172,31 @@ var kunaiSkill = {
         });
       }
     });
+    const nativeCount = weapon.count;
+    const nativeCountLeft = weapon.countLeft;
+    const nativeRollPart = weapon.rollPart;
+    let upgradeGame;
+    weapon.count = function(game) {
+      return Math.min(stats2.maxProjectiles, nativeCount.call(this, game));
+    };
+    weapon.countCardCap = function() {
+      return Math.max(0, stats2.maxProjectiles - this.cfg.count(this.level));
+    };
+    weapon.countLeft = function() {
+      const remaining = nativeCountLeft.call(this);
+      return upgradeGame
+        ? Math.min(remaining, Math.max(0, stats2.maxProjectiles - nativeCount.call(this, upgradeGame)))
+        : remaining;
+    };
+    weapon.rollPart = function(rarity, previous, combined, pierceRoom, damageOnly, banned, game) {
+      const previousGame = upgradeGame;
+      upgradeGame = game;
+      try {
+        return nativeRollPart.call(this, rarity, previous, combined, pierceRoom, damageOnly, banned, game);
+      } finally {
+        upgradeGame = previousGame;
+      }
+    };
     const nativeMod = weapon.mod;
     weapon.mod = function(game) {
       const mod = nativeMod.call(this, game);

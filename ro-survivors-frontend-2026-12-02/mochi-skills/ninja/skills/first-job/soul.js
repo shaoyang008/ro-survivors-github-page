@@ -233,7 +233,14 @@ var soulSkill = {
     castSpriteScale: 1,
     castSpriteRotation: 0
   },
-  upgrades: [],
+  upgrades: [{
+    key: "strInt",
+    name: { en: "STR and INT bonus", "zh-TW": "STR 與 INT 加成" },
+    base: soulBalance.attributeBonusBase,
+    step: soulBalance.attributeBonusStep,
+    byRarity: soulBalance.attributeBonusRarity,
+    fmt: "pct"
+  }],
   deity: {
     name: { en: "Zen", "zh-TW": "禪" },
     texts: [{
@@ -270,7 +277,7 @@ var soulSkill = {
           game.player
         ));
       }
-      const bonus = soulBalance.attributeBonusBase + soulBalance.attributeBonusStep * (level - 1);
+      const bonus = self2.eff("strInt") + soulBalance.attributeBonusStep * (level - 1);
       const duration = (stats2.duration + soulBalance.durationBonusStep * (level - 1)) * self2.dur(game) +
         (game.stats.ext?.ninja_soul_duration ?? 0);
       mikiriActive(game);
@@ -291,7 +298,7 @@ var soulSkill = {
         duration
       );
       return true;
-    });
+    }, ["duration"]);
   }
 };
 function installSoulMasteryRuntimeHook(hooks) {
