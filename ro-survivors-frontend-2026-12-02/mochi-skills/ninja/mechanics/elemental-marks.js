@@ -267,6 +267,17 @@ function queryNinjaCrimsonPetalScatterBurn(game, enemy) {
     spreadOnDeath: burn.spreadOnDeath === true
   };
 }
+function remainingNinjaBurnDamage(game, enemy) {
+  const burn = enemy?.ninjaCrimsonPetalScatterBurn;
+  if (!burn || burn.until <= game.time || !(burn.dpsPerSecond > 0)) return 0;
+  const remaining = burn.remainingTime ?? Math.max(0, burn.until - game.time);
+  const lastTickAt = Number.isFinite(burn.lastTickAt) ? burn.lastTickAt : game.time;
+  const available = Math.max(0, burn.until - lastTickAt) * (burn.acceleration ?? 1);
+  const time = Math.min(remaining, available) + (burn.tickAcc ?? 0);
+  const interval = ninjaMarkConfig.crimsonPetalScatter.tickInterval;
+  const payableTime = Math.floor((time + 1e-9) / interval) * interval;
+  return burn.dpsPerSecond * payableTime * ninjaBurnDamageMultiplier(game, enemy);
+}
 function consumeNinjaCrimsonPetalScatterBurn(enemy) {
   const burn = enemy?.ninjaCrimsonPetalScatterBurn ?? null;
   if (enemy) delete enemy.ninjaCrimsonPetalScatterBurn;
@@ -366,7 +377,7 @@ function installNinjaMarkRuntimeHooks(hooks, helpers) {
 }
 
 export {
-  ninjaMarkConfig, applyNinjaBurnMark, queryNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn,
+  ninjaMarkConfig, applyNinjaBurnMark, queryNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn, remainingNinjaBurnDamage,
   applyNinjaFrostMark, queryNinjaFrostMark, applyNinjaConductionMark, ninjaMarkVisualTint,
   installNinjaMarkRuntimeHooks
 };

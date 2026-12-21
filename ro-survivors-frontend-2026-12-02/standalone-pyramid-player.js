@@ -1,3 +1,5 @@
+import { ordinaryStealth } from "./standalone-stealth.js";
+
 // Run-scoped player state that ordinary weapon upgrade records do not include.
 const finite = value => Number.isFinite(value);
 const positive = value => finite(value) && value >= 0 ? value : 0;
@@ -26,8 +28,9 @@ export function capturePyramidPlayer(game) {
       casts: Number.isSafeInteger(weapon.casts) && weapon.casts >= 0 ? weapon.casts : undefined,
       waiting: typeof weapon.waiting === "boolean" ? weapon.waiting : undefined }];
   });
+  const stealth = ordinaryStealth(game);
   return { v: 1, buffs, weapons,
-    hidden: left(game.hiddenUntil, game.time), hideTotal: positive(game.hideTotal),
+    hidden: left(stealth.until, game.time), hideTotal: positive(stealth.total),
     pendingReveal: game.hiddenUntil > game.time && game.pendingReveal
       ? { ...game.pendingReveal } : undefined,
     charge: left(game.chargeUntil, game.time), chargeLevel: positive(game.chargeLevel),
@@ -63,12 +66,12 @@ export function restorePyramidPlayer(game, saved) {
   if (hidden) {
     game.hidePlayer(hidden);
     game.hideTotal = positive(saved.hideTotal) || hidden;
-    if (saved.pendingReveal) {
-      game.pendingReveal = {
-        cloaking: saved.pendingReveal.cloaking === true,
-        hiding: saved.pendingReveal.hiding === true,
-      };
-    }
+  }
+  if (saved.pendingReveal) {
+    game.pendingReveal = {
+      cloaking: saved.pendingReveal.cloaking === true,
+      hiding: saved.pendingReveal.hiding === true,
+    };
   }
   if (charge) game.chargeWeapon(positive(saved.chargeLevel), charge);
   if (fire) game.igniteWeapon(fire);

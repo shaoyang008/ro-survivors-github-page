@@ -6,6 +6,27 @@ var FREEZING_SPEAR_VISUAL_CONFIG = Object.freeze({
   scale: 1,
   playbackSpeed: 1
 });
+const freezingSplashMultipliers = new WeakMap();
+function eligibleFreezingTargets(game, x, y, radius) {
+  return game.enemiesInRadius(x, y, radius).filter(enemy =>
+    !enemy.dead && !enemy.removed && !(enemy.hiddenUntil > game.time) && !(enemy.hp <= 0));
+}
+function freezingAreaMultiplier(count) {
+  return 1 + 0.1 * Math.min(5, Math.max(0, count - 1));
+}
+export function installFreezingSpearHooks(hooks) {
+  hooks.damageMult.push((game, _enemy, hit) => {
+    if (hit.src !== "freezing_spear" || !hit.ninjaFreezingSplashRadius) return 1;
+    let multiplier = freezingSplashMultipliers.get(hit);
+    if (multiplier === undefined) {
+      multiplier = freezingAreaMultiplier(eligibleFreezingTargets(
+        game, hit.fromX, hit.fromY, hit.ninjaFreezingSplashRadius
+      ).length);
+      freezingSplashMultipliers.set(hit, multiplier);
+    }
+    return multiplier;
+  });
+}
 var freezingSpearSkill = {
   schemaVersion: 1,
   id: "freezing_spear",
@@ -117,9 +138,11 @@ var freezingSpearSkill = {
               onError: (error) => console.warn("[ice-shatter-visual]", error)
             });
           }
-          for (const enemy of game.enemiesInRadius(x, y, radius)) {
-            if (enemy.dead || enemy.removed || enemy.hiddenUntil > game.time) continue;
-            const damage8 = primaryCoefficient * damageRatio;
+          const targets = eligibleFreezingTargets(game, x, y, radius);
+          const multiplier = game.stats.ext?.ninja_learn_freezing_spear
+            ? freezingAreaMultiplier(targets.length) : 1;
+          for (const enemy of targets) {
+            const damage8 = primaryCoefficient * damageRatio * multiplier;
             game.damageEnemy(enemy, damage8, {
               src: id,
               part: "Ice Shatter",
@@ -148,6 +171,15 @@ var freezingSpearSkill = {
         return null;
       }
     });
+    const nativeMod = weapon.mod;
+    weapon.mod = function(game) {
+      const mod = nativeMod.call(this, game);
+      if (!game.stats.ext?.ninja_learn_freezing_spear) return mod;
+      return {
+        ...mod,
+        hit: { ...mod.hit, ninjaFreezingSplashRadius: stats2.splashRadius * game.stats.areaMult * (1 + mod.area) }
+      };
+    };
     return weapon;
   }
 };

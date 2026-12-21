@@ -34,9 +34,65 @@ function phantomDirections(game, impact, direction, trigger) {
 }
 
 var razorEdgeText = {
-  en: (rank) => `Razor Edge: +${15 * rank} percentage points of piercing chance, subject to the native cap. Hits cause bleeding for ${25 + 5 * Math.min(rank, 5)}% of resolved damage over 3 seconds.`,
-  "zh-TW": (rank) => `裂刃：貫穿機率提高 ${15 * rank} 個百分點，受原有上限限制。命中使敵人在 3 秒內流血，造成實際命中傷害的 ${25 + 5 * Math.min(rank, 5)}%。`
+  en: (rank) => `Razor Edge: +${15 * rank} percentage points of piercing chance, subject to the native cap. Shuriken talent bleeding can stack up to five times.`,
+  "zh-TW": (rank) => `裂刃：貫穿機率提高 ${15 * rank} 個百分點，受原有上限限制。手裏劍天賦的流血最多可疊加 5 層。`
 };
+export function installShurikenBleedHooks(hooks) {
+  hooks.hit.push((game, enemy, damage, hit) => {
+    if (game.mochiVisualOnly || hit.src !== "shuriken" || !hit.ninjaShurikenStackedBleed ||
+        !(damage > 0) || enemy.dead || enemy.removed || enemy.hp <= 0) return;
+    const stacks = enemy.ninjaShurikenBleeds ??= [];
+    for (let index = stacks.length - 1; index >= 0; index--) {
+      if (stacks[index].remaining <= 0) stacks.splice(index, 1);
+    }
+    if (stacks.length >= 5) {
+      let oldest = 0;
+      for (let index = 1; index < stacks.length; index++) {
+        if (stacks[index].remaining < stacks[oldest].remaining) oldest = index;
+      }
+      stacks.splice(oldest, 1);
+    }
+    stacks.push({
+      dps: damage * 0.3 * (1 + game.stats.dotDmg) / 3,
+      remaining: 3, tickAcc: 0
+    });
+    game.dotSeen = true;
+  });
+  hooks.tick.push((game, delta) => {
+    for (const enemy of game.enemies) {
+      const stacks = enemy.ninjaShurikenBleeds;
+      if (!stacks) continue;
+      if (enemy.dead || enemy.removed) {
+        delete enemy.ninjaShurikenBleeds;
+        continue;
+      }
+      if (enemy.hiddenUntil > game.time) continue;
+      let damage = 0;
+      for (let index = stacks.length - 1; index >= 0; index--) {
+        const stack = stacks[index];
+        const elapsed = Math.min(delta, stack.remaining);
+        stack.remaining -= elapsed;
+        stack.tickAcc += elapsed;
+        const ticks = Math.floor((stack.tickAcc + 1e-9) / 0.5);
+        stack.tickAcc = Math.max(0, stack.tickAcc - ticks * 0.5);
+        damage += stack.dps * 0.5 * ticks;
+        if (stack.remaining <= 1e-9) stacks.splice(index, 1);
+      }
+      if (!stacks.length) delete enemy.ninjaShurikenBleeds;
+      if (damage > 0) {
+        game.damageEnemy(enemy, damage * game.petrifiedMult(enemy), {
+          src: "shuriken", part: "Shuriken Bleed", final: true, mochiFinalExact: true,
+          numColor: 16738906,
+          afterHit: (run, _target, resolved) => {
+            if (resolved > 0 && run.stats.bleedLifesteal > 0) {
+              run.bleedHeal(resolved * run.stats.bleedLifesteal);
+            }
+          }
+        });
+      }
+    }
+  });
+}
 var shurikenSkill = {
   schemaVersion: 1,
   id: "shuriken",
@@ -72,22 +128,20 @@ var shurikenSkill = {
   deity: {
     name: { en: "Razor Edge", "zh-TW": "裂刃" },
     description: {
-      en: "Shuriken gains piercing chance and causes bleeding.",
-      "zh-TW": "手裏劍提升貫穿機率，並使敵人流血。"
+      en: "Shuriken gains piercing chance and its talent bleeding can stack up to five times.",
+      "zh-TW": "手裏劍提升貫穿機率，天賦的流血最多可疊加五層。"
     },
     texts: [razorEdgeText],
     effects: () => [{
       text: razorEdgeText.en,
       mod: (modifier, rank) => {
         modifier.pierce += 0.15 * rank;
-        modifier.hit.bleed = (modifier.hit.bleed ?? 0) + 0.25 + 0.05 * Math.min(rank, 5);
-        modifier.hit.ninjaShurikenRazorBleed = 0.25 + 0.05 * Math.min(rank, 5);
       }
     }]
   },
   registryMetadata: {},
   behavior(id, engine, { stats: stats2 }) {
-    return new engine.ProjectileSkill(id, {
+    const weapon = new engine.ProjectileSkill(id, {
       cd: engine.constant(stats2.cooldown),
       dmg: (rank) => stats2.damage * (1 + stats2.damageStep * Math.floor(rank / 2)),
       count: engine.steppedCount(stats2.count, stats2.countEveryLevels),
@@ -104,7 +158,10 @@ var shurikenSkill = {
         metadata.phantomEligible = !game.mochiVisualOnly &&
           game.buffs.get("strInt")?.skill === "ninja_soul" &&
           game.buffValue("strInt") > 0 && engine.talentValue(game, throwingSpecializationKey) > 0;
-        if (metadata.phantomEligible) metadata.phantomBleed = hit.ninjaShurikenRazorBleed ?? 0;
+        if (metadata.phantomEligible) {
+          metadata.phantomBleed = hit.ninjaShurikenTalentBleed ?? 0;
+          metadata.phantomStackedBleed = !!hit.ninjaShurikenStackedBleed;
+        }
       },
       mochiProjectileHit(game, context) {
         if (game.mochiVisualOnly || !context.metadata.phantomEligible) return;
@@ -113,6 +170,7 @@ var shurikenSkill = {
         for (const direction of phantomDirections(game, context.impact, context.direction, context.enemy)) {
           const hit = { hitFx: engine.hitEffect };
           if (context.metadata.phantomBleed > 0) hit.bleed = context.metadata.phantomBleed;
+          if (context.metadata.phantomStackedBleed) hit.ninjaShurikenStackedBleed = true;
           engine.spawnProjectile(game, {
             position: context.impact,
             direction,
@@ -137,6 +195,19 @@ var shurikenSkill = {
         }
       }
     });
+    const nativeMod = weapon.mod;
+    weapon.mod = function(game) {
+      const mod = nativeMod.call(this, game);
+      if (!game.stats.ext?.ninja_learn_shuriken_bleed) return mod;
+      const hit = { ...mod.hit };
+      if (game.runItems.deityLevel(id) > 0) hit.ninjaShurikenStackedBleed = true;
+      else {
+        hit.bleed = (hit.bleed ?? 0) + 0.3;
+        hit.ninjaShurikenTalentBleed = 0.3;
+      }
+      return { ...mod, hit };
+    };
+    return weapon;
   }
 };
 

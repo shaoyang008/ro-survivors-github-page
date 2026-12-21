@@ -6,7 +6,7 @@ const cloneList = player => Array.isArray(player?.mirrorDecoys)
   : [player?.mirrorDecoy];
 
 export function triggerCloneSkillEcho(game, {
-  weapon, skillId, shape, radius, range, part, visual
+  weapon, skillId, shape, radius, range, part, visual, acceptsTarget
 }) {
   const ext = game.stats.ext ?? {};
   if (game.classDef?.id !== CHUNIN_JOB ||
@@ -29,7 +29,7 @@ export function triggerCloneSkillEcho(game, {
   for (const decoy of decoys) {
     const candidates = game.enemiesInRadius(decoy.x, decoy.y, shape === "area" ? radius : range)
       .filter(enemy => !enemy.dead && !enemy.removed && enemy.hp > 0 &&
-        !(enemy.hiddenUntil > game.time));
+        !(enemy.hiddenUntil > game.time) && (!acceptsTarget || acceptsTarget(decoy, enemy)));
     const targets = shape === "area"
       ? candidates
       : candidates.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, 1);

@@ -1,4 +1,4 @@
-import { ninjaMarkConfig, applyNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn } from "../../mechanics/elemental-marks.js";
+import { ninjaMarkConfig, applyNinjaBurnMark, applyNinjaCrimsonPetalScatterBurn, remainingNinjaBurnDamage } from "../../mechanics/elemental-marks.js";
 
 var flamingPetalsOverkillConfig = Object.freeze({
   damageRatio: 0.5,
@@ -77,6 +77,17 @@ var flamingPetalsSkill = {
         afterHit: (game, target, resolvedDamage) => {
           if (!target || target.dead || target.removed || !Number.isFinite(resolvedDamage) || resolvedDamage <= 0) return;
           const overkillDamage = Math.max(0, -target.hp);
+          const bonus = game.stats.ext?.ninja_learn_flaming_petals
+            ? remainingNinjaBurnDamage(game, target) * 0.5 : 0;
+          if (bonus > 0 && target.hp > 0) {
+            game.schedule(0, () => {
+              if (target.dead || target.removed || target.hp <= 0) return;
+              game.damageEnemy(target, bonus, {
+                src: id, part: "Flaming Petals Burn Burst",
+                fromX: target.x, fromY: target.y, final: true, mochiFinalExact: true
+              });
+            });
+          }
           applyNinjaBurnMark(
             game,
             target,

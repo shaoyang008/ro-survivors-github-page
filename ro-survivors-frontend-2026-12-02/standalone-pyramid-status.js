@@ -37,6 +37,12 @@ export function capturePyramidEffects(game, enemy) {
   if (bleedLeft || wound || tick(enemy.bleedTick)) saved.bleed = { remaining: bleedLeft, dps: bleedLeft ? positive(enemy.bleedDps) : 0,
     tick: tick(enemy.bleedTick), src: source(enemy.bleedSrc?.src), part: source(enemy.bleedSrc?.part),
     wound, woundN: count(enemy.woundN) };
+  const shurikenBleeds = (enemy.ninjaShurikenBleeds ?? []).flatMap(stack => {
+    const left = positive(stack.remaining);
+    return left && Number.isFinite(stack.dps) && stack.dps > 0
+      ? [{ remaining: left, dps: stack.dps, tick: tick(stack.tickAcc) }] : [];
+  });
+  if (shurikenBleeds.length) saved.ninjaShurikenBleeds = shurikenBleeds.slice(0, 5);
   const burnLeft = remaining(enemy.burnUntil, game.time);
   if (burnLeft || tick(enemy.burnTick) || positive(enemy.burnAcc)) saved.burn = { remaining: burnLeft, dps: burnLeft ? positive(enemy.burnDps) : 0, tick: tick(enemy.burnTick),
     acc: Math.min(1, positive(enemy.burnAcc)), src: source(enemy.burnSrc), noChain: enemy.burnNoChain === true };
@@ -94,6 +100,17 @@ export function restorePyramidEffects(game, enemy, saved) {
     enemy.wound = positive(saved.bleed.wound);
     enemy.woundN = count(saved.bleed.woundN);
     if (left || enemy.wound || enemy.bleedTick) game.dotSeen = true;
+  }
+  if (Array.isArray(saved.ninjaShurikenBleeds)) {
+    const stacks = saved.ninjaShurikenBleeds.slice(0, 5).flatMap(stack => {
+      const left = positive(stack?.remaining);
+      if (!left || !Number.isFinite(stack.dps) || stack.dps <= 0) return [];
+      return [{ dps: stack.dps, remaining: left, tickAcc: tick(stack.tick) }];
+    });
+    if (stacks.length) {
+      enemy.ninjaShurikenBleeds = stacks;
+      game.dotSeen = true;
+    }
   }
   if (saved.burn && typeof saved.burn === "object") {
     const left = positive(saved.burn.remaining);

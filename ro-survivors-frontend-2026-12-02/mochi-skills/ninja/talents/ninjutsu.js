@@ -227,22 +227,31 @@ var ninjutsuBranch = {
     authored(
       "learn_flaming_petals", 5, 0, "nj_kouenka", 1,
       { en: "Learn Flaming Petals", "zh-TW": "學習火炎花" },
-      { en: () => "Start with Flaming Petals.", "zh-TW": () => "開場直接學會火炎花。" },
-      spec4({ start: { skill: "flaming_petals", level: 1 } }, 1),
+      { en: () => "Start with Flaming Petals. Hitting a burning enemy deals 50% of its remaining burn damage without consuming the burn.",
+        "zh-TW": () => "開場直接學會火炎花；命中燃燒中的敵人時，額外造成其剩餘燃燒傷害的 50%，不消耗燃燒。" },
+      spec4({ start: { skill: "flaming_petals", level: 1 }, stat: (stats, rank) => {
+        stats.ext.ninja_learn_flaming_petals = rank;
+      } }, 1),
       { requires: ["flaming_petals_mastery", 4] }
     ),
     authored(
       "learn_wind_blade", 5, 1, "nj_huujin", 1,
       { en: "Learn Wind Blade", "zh-TW": "學習風刃" },
-      { en: () => "Start with Wind Blade.", "zh-TW": () => "開場直接學會風刃。" },
-      spec4({ start: { skill: "wind_blade", level: 1 } }, 1),
+      { en: () => "Start with Wind Blade. Each additional distinct enemy hit reduces its remaining cooldown by 0.1 seconds, up to 0.5 seconds per cast.",
+        "zh-TW": () => "開場直接學會風刃；每次施放每多命中一個不同敵人，自身剩餘冷卻減少 0.1 秒，最多 0.5 秒。" },
+      spec4({ start: { skill: "wind_blade", level: 1 }, stat: (stats, rank) => {
+        stats.ext.ninja_learn_wind_blade = rank;
+      } }, 1),
       { requires: ["wind_blade_mastery", 3] }
     ),
     authored(
       "learn_freezing_spear", 5, 2, "nj_hyousensou", 1,
       { en: "Learn Freezing Spear", "zh-TW": "學習冰閃槍" },
-      { en: () => "Start with Freezing Spear.", "zh-TW": () => "開場直接學會冰閃槍。" },
-      spec4({ start: { skill: "freezing_spear", level: 1 } }, 1),
+      { en: () => "Start with Freezing Spear. Each additional enemy in its splash or Ice Shatter increases that area's damage by 10%, up to 50%.",
+        "zh-TW": () => "開場直接學會冰閃槍；每次濺射或冰晶爆裂每多命中一個敵人，該次範圍傷害增加 10%，最多 50%。" },
+      spec4({ start: { skill: "freezing_spear", level: 1 }, stat: (stats, rank) => {
+        stats.ext.ninja_learn_freezing_spear = rank;
+      } }, 1),
       { requires: ["freezing_spear_mastery", 2] }
     ),
     authored(

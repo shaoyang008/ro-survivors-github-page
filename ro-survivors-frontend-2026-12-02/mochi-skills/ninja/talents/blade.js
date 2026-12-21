@@ -65,12 +65,20 @@ const bladeBranch = {
     authored("body_training", 3, 2, "nj_bakuenryu", 3, text("Body Training", "體術修練"),
       description(r => `Maximum HP +${4*r}%.`, r => `最大生命 +${4*r}%。`), stat("maxHpPct", 0.04, 3)),
     authored("learn_haze_slasher", 4, 0, "nj_kasumikiri", 1, text("Learn Haze Slasher", "學習霧割"),
-      text(() => "Start with Haze Slasher.", () => "開場直接學會霧割。"),
-      spec({ start: { skill: "haze_slasher", level: 1 } }, 1),
+      text(() => "Start with Haze Slasher, and change its damage area into a circle.",
+        () => "開場直接學會霧割，並將霧割傷害範圍轉為圓形。"),
+      spec({
+        start: { skill: "haze_slasher", level: 1 },
+        stat: (stats, rank) => { stats.ext.ninja_haze_slasher_circle = rank; }
+      }, 1),
       { requires: ["mist_walker", 3] }),
     authored("learn_shadow_slash", 4, 1, "nj_kirikage", 1, text("Learn Shadow Slash", "學習影子切"),
-      text(() => "Start with Shadow Slash.", () => "開場直接學會影子切。"),
-      spec({ start: { skill: "shadow_slash", level: 1 } }, 1),
+      text(() => "Start with Shadow Slash. Half of effective Flee is added to its critical chance; chance above 100% becomes critical damage.",
+        () => "開場直接學會影子切。有效迴避率的一半增加至影子切爆擊率，超過100%的爆擊率轉為爆擊傷害。"),
+      spec({
+        start: { skill: "shadow_slash", level: 1 },
+        stat: (stats, rank) => { stats.ext.ninja_shadow_slash_flee_critical = rank; }
+      }, 1),
       { requires: ["shadow_chase", 3] }),
     authored("empty_mind", 5, 0, "nj_nen", 2, text("Empty Mind", "無心"),
       description(r => `Global skill haste +${3*r} points.`, r => `全技能急速 +${3*r} 點。`), stat("haste", 0.03, 2)),

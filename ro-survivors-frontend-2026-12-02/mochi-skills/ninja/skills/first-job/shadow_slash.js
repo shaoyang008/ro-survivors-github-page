@@ -11,15 +11,16 @@ var shadowSlashStats = Object.freeze({
 const shadowExecution = Object.freeze({
   width: 60,
   originalReachExtension: 30,
-  balanceExtension: 60,
+  lengthMultiplier: 3,
+  widthMultiplier: 1.5,
   secondaryDamage: Object.freeze([0.70, 0.75, 0.80, 0.85, 0.90]),
   visualDuration: 0.3,
   fallbackLength: 180
 });
 const shadowExecutionRatio = rank => shadowExecution.secondaryDamage[Math.min(5, Math.max(1, rank)) - 1];
 const shadowExecutionTexts = {
-  en: rank => `Shadow Execution: slash in a ${shadowExecution.width}-unit-wide rectangle toward each lowest-HP target. Other enemies take ${Math.round(shadowExecutionRatio(rank)*100)}% damage at most once per cast.`,
-  "zh-TW": rank => `影殺之術：朝每個剩餘生命百分比最低的主要目標各發動一道寬 ${shadowExecution.width} 的矩形斬擊，其他敵人受到 ${Math.round(shadowExecutionRatio(rank)*100)}% 傷害，每次施放最多一次。`
+  en: rank => `Shadow Execution: slash toward each lowest-HP target in a rectangle three times Shadow Slash's reach and ${shadowExecution.width * shadowExecution.widthMultiplier} units wide. Other enemies take ${Math.round(shadowExecutionRatio(rank)*100)}% damage at most once per cast.`,
+  "zh-TW": rank => `影殺之術：朝每個剩餘生命百分比最低的主要目標發動矩形斬擊，長度為影子切有效攻擊距離的三倍，基礎寬度 ${shadowExecution.width * shadowExecution.widthMultiplier}。其他敵人受到 ${Math.round(shadowExecutionRatio(rank)*100)}% 傷害，每次施放最多一次。`
 };
 const shadowDeity = {
   name: {en:"Shadow Execution","zh-TW":"影殺之術"},
@@ -59,8 +60,8 @@ function installShadowLine(weapon, engine) {
     });
     const mod = this.mod(game);
     const originalReach = this.cfg.range*game.stats.reachMult*(1+mod.reach)+shadowExecution.originalReachExtension;
-    const length = originalReach+shadowExecution.balanceExtension;
-    const width = shadowExecution.width * game.stats.areaMult;
+    const length = originalReach * shadowExecution.lengthMultiplier;
+    const width = shadowExecution.width * shadowExecution.widthMultiplier * game.stats.areaMult;
     const halfWidth = width/2;
     const primaries = new Set(targets), others = new Set();
     for (const e of game.enemiesInRadius(x,y,Math.hypot(length,halfWidth)+1e-6)) {
@@ -210,6 +211,17 @@ var shadowSlashSkill = {
         .filter((enemy) => !enemy.removed && Number.isFinite(enemy.hp) && Number.isFinite(enemy.maxHp) && enemy.maxHp > 0)
         .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)
         .slice(0, count);
+    };
+    const nativeMod = weapon.mod;
+    weapon.mod = function(game) {
+      const mod = nativeMod.call(this, game);
+      if (!game.stats.ext?.ninja_shadow_slash_flee_critical) return mod;
+      const fleeBuff = game.buffValue("flee");
+      const flee = fleeBuff > 0 ? 1 - (1 - game.stats.flee) * (1 - fleeBuff) : game.stats.flee;
+      const bonus = Math.max(0, flee) * 0.5;
+      const critBonus = (mod.hit.critBonus ?? 0) + bonus;
+      const overflow = Math.max(0, game.stats.critChance + game.buffValue("crit") + critBonus - 1);
+      return { ...mod, hit: { ...mod.hit, critBonus, critDmg: (mod.hit.critDmg ?? 0) + overflow } };
     };
     installShadowLine(weapon, engine);
     installMikiriEmpowerment(weapon);

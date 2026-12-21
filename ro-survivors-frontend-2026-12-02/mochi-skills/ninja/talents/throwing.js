@@ -71,12 +71,18 @@ const throwingBranch = {
       stat("haste", 0.04, 3)),
     authored("learn_shuriken", 4, 0, "nj_syuriken", 1,
       text("Learn Shuriken", "學習手裏劍"),
-      text(() => "Start with Shuriken, occupying a normal skill slot.", () => "開場學會手裏劍，佔用一般技能欄位。"),
-      spec({ start: { skill: "shuriken", level: 1 } }, 1), { requires: ["pierce", 3] }),
+      text(() => "Start with Shuriken. Hits cause bleeding for 30% of resolved damage over 3 seconds.",
+        () => "開場學會手裏劍；命中造成持續 3 秒的流血，總傷害為實際命中傷害的 30%。"),
+      spec({ start: { skill: "shuriken", level: 1 }, stat: (stats, rank) => {
+        stats.ext.ninja_learn_shuriken_bleed = rank;
+      } }, 1), { requires: ["pierce", 3] }),
     authored("learn_kunai", 4, 1.5, "nj_kunai", 1,
       text("Learn Kunai", "學習苦無"),
-      text(() => "Start with Kunai, occupying a normal skill slot.", () => "開場學會苦無，佔用一般技能欄位。"),
-      spec({ start: { skill: "kunai", level: 1 } }, 1), { requires: ["weak_point_targeting", 3] }),
+      text(() => "Start with Kunai. Each successive Kunai in a cast deals 5% more base damage, without a cap.",
+        () => "開場學會苦無；每次施放中，每枚後續苦無的基礎傷害遞增 5%，無上限。"),
+      spec({ start: { skill: "kunai", level: 1 }, stat: (stats, rank) => {
+        stats.ext.ninja_learn_kunai_ramp = rank;
+      } }, 1), { requires: ["weak_point_targeting", 3] }),
     authored("multi_target_throwing", 5, 0, "ko_happokunai", 1,
       text("Multi-Target Throwing", "多重目標投擲"),
       text(() => "Shuriken targets +1.", () => "手裏劍目標數 +1。"),

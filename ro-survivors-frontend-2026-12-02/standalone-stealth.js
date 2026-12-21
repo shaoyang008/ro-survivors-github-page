@@ -1,8 +1,44 @@
 // Hiding and Cloaking share visibility. Neither attacks nor refreshes reveal
 // the player. The longest outstanding duration controls ordinary enemy attacks.
+const areaStealth = new WeakMap();
+
+export function ordinaryStealth(game) {
+  const state = areaStealth.get(game);
+  return state ? { until: state.until, total: state.total } :
+    { until: game.hiddenUntil, total: game.hideTotal };
+}
+
+export function setAreaStealth(game, until) {
+  let state = areaStealth.get(game);
+  if (!(until > game.time)) {
+    if (state) {
+      game.hiddenUntil = state.until;
+      game.hideTotal = state.total;
+      areaStealth.delete(game);
+    }
+    return;
+  }
+  if (!state) {
+    state = { until: game.hiddenUntil, total: game.hideTotal };
+    areaStealth.set(game, state);
+  }
+  game.hiddenUntil = Math.max(state.until, until);
+  game.hideTotal = state.until >= until ? state.total : until - game.time;
+}
+
 export function extendStealth(game, seconds, skill) {
   const until = game.time + seconds;
-  if (until > game.hiddenUntil) {
+  const state = areaStealth.get(game);
+  if (state) {
+    if (until > state.until) {
+      state.until = until;
+      state.total = seconds;
+    }
+    if (until > game.hiddenUntil) {
+      game.hiddenUntil = until;
+      game.hideTotal = seconds;
+    }
+  } else if (until > game.hiddenUntil) {
     game.hiddenUntil = until;
     game.hideTotal = seconds;
   }
@@ -52,6 +88,7 @@ for (const [skill, stats] of separateStats) {
 }
 const statFor = new Map();
 for (const [stat, keys] of sources) for (const key of keys) statFor.set(key, stat);
+statFor.set("ninjaHazeFlee", "flee");
 
 export function effectiveBuff(game, stat) {
   let best = game.buffs.get(stat);

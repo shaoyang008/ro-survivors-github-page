@@ -13,12 +13,12 @@ function textureFor(image, Sprite) {
 
 export function playGroundAtlas(game, {
   manifestUrl, anchor, worldUnitsPerPixel, loadFrameSequence, constructors,
-  loop = false, expiresAt = Infinity, alpha = 1, isValid = () => true,
+  loop = false, expiresAt = Infinity, alpha = 1, rotation = 0, isValid = () => true,
   onError = error => console.error("[ground-atlas]", error)
 }) {
   if (!manifestUrl || !Number.isFinite(anchor?.x) || !Number.isFinite(anchor?.y) ||
       !(worldUnitsPerPixel > 0) || !Number.isFinite(worldUnitsPerPixel) ||
-      !Number.isFinite(alpha) || alpha < 0 || alpha > 1 ||
+      !Number.isFinite(alpha) || alpha < 0 || alpha > 1 || !Number.isFinite(rotation) ||
       !(Number.isFinite(expiresAt) || expiresAt === Infinity) ||
       typeof loadFrameSequence !== "function" || typeof isValid !== "function" ||
       typeof onError !== "function" || !constructors?.Container || !constructors?.Sprite) {
@@ -26,6 +26,7 @@ export function playGroundAtlas(game, {
   }
   const view = new constructors.Container();
   const surfaces = new Map();
+  const cos = Math.cos(rotation), sin = Math.sin(rotation);
   let assets, disposed = false, failed = false, elapsed = 0, currentFrame = -1;
   const effect = {
     // The native effect lifecycle uses this legacy marker for disposal.
@@ -68,10 +69,13 @@ export function playGroundAtlas(game, {
           const width = source.image.naturalWidth || source.image.width;
           const height = source.image.naturalHeight || source.image.height;
           surface.setAtlasRegion(region.x, region.y, region.width, region.height, width, height);
-          surface.x = effect.anchor.x + (layer.x - assets.manifest.anchor.x + region.width / 2) * worldUnitsPerPixel;
-          surface.y = effect.anchor.y + (layer.y - assets.manifest.anchor.y + region.height / 2) * worldUnitsPerPixel;
+          const x = (layer.x - assets.manifest.anchor.x + region.width / 2) * worldUnitsPerPixel;
+          const y = (layer.y - assets.manifest.anchor.y + region.height / 2) * worldUnitsPerPixel;
+          surface.x = effect.anchor.x + x * cos - y * sin;
+          surface.y = effect.anchor.y + x * sin + y * cos;
           surface.size = region.width * worldUnitsPerPixel;
           surface.sizeY = region.height * worldUnitsPerPixel;
+          surface.rotation = rotation;
           surface.alpha = alpha * (layer.alpha ?? 1);
           surface.visible = true;
         }

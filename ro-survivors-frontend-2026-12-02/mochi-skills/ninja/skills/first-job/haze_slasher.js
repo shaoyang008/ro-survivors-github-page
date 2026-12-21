@@ -1,5 +1,8 @@
 import { installMikiriEmpowerment } from "./soul.js";
 import { triggerCloneSkillEcho } from "../../mechanics/clone-skill-echo.js";
+import { captureNinjaSkillScene, isNinjaSkillSceneCurrent, installNinjaSkillSceneCleanup } from "../../mechanics/skill-lifecycle.js";
+import { setAreaStealth } from "../../../../standalone-stealth.js";
+import { playGroundAtlas } from "../../../effects/ground-atlas.js";
 
 var hazeSlasherStats = Object.freeze({
   cooldown: 7,
@@ -7,18 +10,25 @@ var hazeSlasherStats = Object.freeze({
   damagePerRank: 0.2,
   radius: 120,
   radiusPerRank: 0.05,
-  hideDuration: 3,
-  hideDurationPerRank: 0.3,
-  maxHideDuration: 5,
-  hideSound: "ef_hiding",
-  hideSoundVolume: 0.5,
+  coneAngle: 120,
+  fleeBonus: 0.2,
+  fleeDuration: 2,
   sound: "attack_dagger"
 });
-var HAZE_SLASHER_VISUAL_CONFIG = Object.freeze({
-  manifestUrl: "assets/str/str_haze_slasher/manifest.json",
-  scale: 1,
-  playbackSpeed: 1
-});
+const hazeVisualManifest = name => new URL(
+  `../../../../assets/str/str_ninja_haze_slasher/${name}/manifest.json`, import.meta.url
+).href;
+const hazeVisualError = error => console.warn("[haze-slasher-visual]", error);
+
+export function preloadHazeSlasherVisuals(game, engine) {
+  if ((game.classDef?.id !== "ninja" && game.classDef?.id !== "chunin" &&
+      !game.weapons?.some(weapon => weapon.id === "haze_slasher")) ||
+      !engine.sharedFxAvailable?.()) return;
+  const fx = engine.sharedFx(game);
+  for (const name of ["cone_wake", "cone_slash", "circle_wake", "circle_slash"]) {
+    void fx.preloadFrameSequence({ manifestUrl: hazeVisualManifest(name) }).catch(hazeVisualError);
+  }
+}
 var hazeSlasherDeityConfig = Object.freeze({
   baseRadius: 210,
   radiusPerRank: 15,
@@ -36,10 +46,54 @@ const hazeMistByGame = new WeakMap();
 const wrappedBasicAttackWeapons = new WeakSet();
 const activeBasicAttackEvents = new WeakMap();
 
+function hazeSlasherTargetInCone(player, origin, enemy) {
+  const facingX = player.facingX ?? 0, facingY = player.facingY ?? 1;
+  const facingLength = Math.hypot(facingX, facingY);
+  const dx = enemy.x - origin.x, dy = enemy.y - origin.y;
+  const distance = Math.hypot(dx, dy);
+  if (!distance) return true;
+  const x = facingLength ? facingX / facingLength : 0;
+  const y = facingLength ? facingY / facingLength : 1;
+  return dx * x + dy * y >= distance * Math.cos(hazeSlasherStats.coneAngle * Math.PI / 360) - 1e-9;
+}
+
+function showHazeSlasherVisual(game, engine, x, y, radius, cast) {
+  if (!engine.sharedFxAvailable?.()) return;
+  const fx = engine.sharedFx(game);
+  const facingX = cast?.facingX ?? 0, facingY = cast?.facingY ?? 1;
+  const rotation = facingX || facingY ? Math.atan2(facingY, facingX) : Math.PI / 2;
+  const shape = cast?.circle ? "circle" : "cone";
+  for (const layer of ["wake", "slash"]) {
+    playGroundAtlas(game, {
+      manifestUrl: hazeVisualManifest(`${shape}_${layer}`),
+      anchor: { x, y }, worldUnitsPerPixel: radius / hazeSlasherStats.radius,
+      rotation: shape === "cone" ? rotation : 0,
+      loadFrameSequence: params => fx.preloadFrameSequence(params),
+      constructors: engine.constructors, onError: hazeVisualError
+    });
+  }
+}
+
+function clearHazeMistState(game) {
+  const state = hazeMistByGame.get(game);
+  if (!state) return;
+  setAreaStealth(game, 0);
+  game.clearBuff("ninjaHazeFlee");
+  hazeMistByGame.delete(game);
+  if (!game.player.dead && (state.playerFleeActive || state.castFleeActive)) game.recomputeStats();
+}
+
 function getHazeMistState(game, create = false) {
   let state = hazeMistByGame.get(game);
+  if (state && !isNinjaSkillSceneCurrent(game, state.scene)) {
+    clearHazeMistState(game);
+    state = null;
+  }
   if (!state && create) {
-    state = { zones: [], enemyUntil: new Map(), playerFleeActive: false };
+    state = {
+      scene: captureNinjaSkillScene(game, "haze_slasher", clearHazeMistState),
+      zones: [], enemyUntil: new Map(), playerFleeActive: false, castFleeActive: false
+    };
     hazeMistByGame.set(game, state);
   }
   return state;
@@ -57,11 +111,18 @@ function playerMistZone(game) {
 
 function synchronizePlayerFlee(game, state) {
   const active = isNinjaPlayerInHazeMist(game);
-  if (state.playerFleeActive === active) return;
+  const castActive = game.buffValue("ninjaHazeFlee") > 0;
+  const stealthUntil = active ? Math.max(...state.zones
+    .filter(zone => zone.expiresAt > game.time &&
+      (game.player.x - zone.x) ** 2 + (game.player.y - zone.y) ** 2 <= zone.radius ** 2)
+    .map(zone => zone.expiresAt)) : 0;
+  setAreaStealth(game, stealthUntil);
+  if (state.playerFleeActive === active && state.castFleeActive === castActive) return;
   if (typeof game.recomputeStats !== "function") {
     throw new Error("Missing native runtime capability: recomputeStats");
   }
   state.playerFleeActive = active;
+  state.castFleeActive = castActive;
   game.recomputeStats();
 }
 
@@ -180,14 +241,19 @@ export function installNinjaHazeMistRuntimeHooks(hooks, config, skillTags) {
   hooks.statModifiers.push((game, stats) => {
     const active = isNinjaPlayerInHazeMist(game);
     const state = getHazeMistState(game);
-    if (state) state.playerFleeActive = active;
+    const castActive = game.buffValue("ninjaHazeFlee") > 0;
+    if (state) {
+      state.playerFleeActive = active;
+      state.castFleeActive = castActive;
+    }
     if (active) stats.flee += config.fleeBonus;
+    if (castActive) stats.flee += hazeSlasherStats.fleeBonus;
   });
   hooks.damageMult.push((game, enemy, hit) =>
     ninjaHazeMistDamageMultiplier(game, enemy, hit, config, skillTags)
   );
   hooks.tick.push((game) => {
-    const state = getHazeMistState(game);
+    const state = getHazeMistState(game, game.buffValue("ninjaHazeFlee") > 0);
     if (!state) return;
 
     state.zones = state.zones.filter((zone) => zone.expiresAt > game.time);
@@ -204,7 +270,7 @@ export function installNinjaHazeMistRuntimeHooks(hooks, config, skillTags) {
     synchronizePlayerFlee(game, state);
 
     if (state.zones.length) wrapBasicAttack(game);
-    if (!state.zones.length && !state.enemyUntil.size) hazeMistByGame.delete(game);
+    if (!state.zones.length && !state.enemyUntil.size && !state.castFleeActive) hazeMistByGame.delete(game);
   });
 }
 var hazeSlasherSkill = {
@@ -218,11 +284,11 @@ var hazeSlasherSkill = {
   maxLevel: 8,
   description: {
     en: (rank) => rank === 1
-      ? `Slash nearby enemies in a short-range physical area and hide for ${hazeSlasherStats.hideDuration} seconds.`
-      : `+${Math.round(hazeSlasherStats.damagePerRank * 100)}% damage and +${Math.round(hazeSlasherStats.radiusPerRank * 100)}% area. Hiding lasts up to ${hazeSlasherStats.maxHideDuration} seconds.`,
+      ? `Slash enemies in a ${hazeSlasherStats.coneAngle}° forward cone and gain ${hazeSlasherStats.fleeBonus * 100} percentage points of Flee for ${hazeSlasherStats.fleeDuration} seconds, subject to the normal Flee cap.`
+      : `+${Math.round(hazeSlasherStats.damagePerRank * 100)}% damage and +${Math.round(hazeSlasherStats.radiusPerRank * 100)}% area.`,
     "zh-TW": (rank) => rank === 1
-      ? `以短距離物理斬擊攻擊周圍敵人，並隱身 ${hazeSlasherStats.hideDuration} 秒。`
-      : `傷害 +${Math.round(hazeSlasherStats.damagePerRank * 100)}%，範圍 +${Math.round(hazeSlasherStats.radiusPerRank * 100)}%；隱身時間最高 ${hazeSlasherStats.maxHideDuration} 秒。`,
+      ? `以短距離物理斬擊攻擊前方 ${hazeSlasherStats.coneAngle} 度扇形範圍內的敵人，迴避率增加 ${hazeSlasherStats.fleeBonus * 100} 個百分點，持續 ${hazeSlasherStats.fleeDuration} 秒；受一般迴避率上限限制。`
+      : `傷害 +${Math.round(hazeSlasherStats.damagePerRank * 100)}%，範圍 +${Math.round(hazeSlasherStats.radiusPerRank * 100)}%。`,
     legacy: () => "Slash nearby enemies."
   },
   requirements: { weapons: [] },
@@ -239,25 +305,25 @@ var hazeSlasherSkill = {
         const { radius, duration } = hazeMistParameters(rank, hazeSlasherDeityConfig);
         const fleeBonus = Math.round(hazeSlasherDeityConfig.fleeBonus * 100);
         const damageVulnerability = Math.round(hazeSlasherDeityConfig.damageVulnerability * 100);
-        return `Hidden Mist Technique: casting Haze Slasher creates stationary mist (radius ${radius}, duration ${duration} seconds). While inside, the Ninja gains ${fleeBonus} percentage points of Flee and melee basic attacks become ${hazeSlasherDeityConfig.coneAngle}° cones dealing normal damage. Enemies in the mist take ${damageVulnerability}% increased physical damage; the effect lingers for ${hazeSlasherDeityConfig.enemyLingerDuration} second after they leave. Mist effects do not stack.`;
+        return `Hidden Mist Technique: casting Haze Slasher creates stationary mist (radius ${radius}, duration ${duration} seconds). While inside, the Ninja is hidden, gains ${fleeBonus} percentage points of Flee and turns melee basic attacks into ${hazeSlasherDeityConfig.coneAngle}° cones dealing normal damage. Enemies in the mist take ${damageVulnerability}% increased physical damage; the effect lingers for ${hazeSlasherDeityConfig.enemyLingerDuration} second after they leave. Mist effects do not stack.`;
       },
       "zh-TW": (rank) => {
         const { radius, duration } = hazeMistParameters(rank, hazeSlasherDeityConfig);
         const fleeBonus = Math.round(hazeSlasherDeityConfig.fleeBonus * 100);
         const damageVulnerability = Math.round(hazeSlasherDeityConfig.damageVulnerability * 100);
-        return `施放霧割時，在原地形成濃霧（半徑 ${radius}，持續 ${duration} 秒）。忍者在濃霧中迴避率增加${fleeBonus}個百分點，近戰普通攻擊轉變為${hazeSlasherDeityConfig.coneAngle}度扇形攻擊（主、副目標均造成正常傷害）。霧中的敵人受到物理傷害增加${damageVulnerability}%，離開濃霧後效果持續${hazeSlasherDeityConfig.enemyLingerDuration}秒。濃霧效果不可疊加。`;
+        return `施放霧割時，在原地形成濃霧（半徑 ${radius}，持續 ${duration} 秒）。忍者在濃霧中進入隱匿、迴避率增加${fleeBonus}個百分點，近戰普通攻擊轉變為${hazeSlasherDeityConfig.coneAngle}度扇形攻擊（主、副目標均造成正常傷害）。霧中的敵人受到物理傷害增加${damageVulnerability}%，離開濃霧後效果持續${hazeSlasherDeityConfig.enemyLingerDuration}秒。濃霧效果不可疊加。`;
       }
     }],
     description: {
-      en: `Casting Haze Slasher creates stationary mist. The Ninja gains ${Math.round(hazeSlasherDeityConfig.fleeBonus * 100)} percentage points of Flee and full-damage ${hazeSlasherDeityConfig.coneAngle}° melee basic attack cones while inside. Enemies take ${Math.round(hazeSlasherDeityConfig.damageVulnerability * 100)}% increased physical damage, lingering for ${hazeSlasherDeityConfig.enemyLingerDuration} second after leaving; mist effects do not stack.`,
-      "zh-TW": `施放霧割時，在原地形成濃霧。忍者在濃霧中迴避率增加${Math.round(hazeSlasherDeityConfig.fleeBonus * 100)}個百分點，近戰普通攻擊轉變為${hazeSlasherDeityConfig.coneAngle}度扇形攻擊。霧中的敵人受到物理傷害增加${Math.round(hazeSlasherDeityConfig.damageVulnerability * 100)}%，離開濃霧後效果持續${hazeSlasherDeityConfig.enemyLingerDuration}秒。濃霧效果不可疊加。`
+      en: `Casting Haze Slasher creates stationary mist. Inside, the Ninja is hidden, gains ${Math.round(hazeSlasherDeityConfig.fleeBonus * 100)} percentage points of Flee and full-damage ${hazeSlasherDeityConfig.coneAngle}° melee basic attack cones. Enemies take ${Math.round(hazeSlasherDeityConfig.damageVulnerability * 100)}% increased physical damage, lingering for ${hazeSlasherDeityConfig.enemyLingerDuration} second after leaving; mist effects do not stack.`,
+      "zh-TW": `施放霧割時，在原地形成濃霧。忍者在濃霧中進入隱匿、迴避率增加${Math.round(hazeSlasherDeityConfig.fleeBonus * 100)}個百分點，近戰普通攻擊轉變為${hazeSlasherDeityConfig.coneAngle}度扇形攻擊。霧中的敵人受到物理傷害增加${Math.round(hazeSlasherDeityConfig.damageVulnerability * 100)}%，離開濃霧後效果持續${hazeSlasherDeityConfig.enemyLingerDuration}秒。濃霧效果不可疊加。`
     },
     effects: () => [{
       text: (rank) => {
         const { radius, duration } = hazeMistParameters(rank, hazeSlasherDeityConfig);
         const fleeBonus = Math.round(hazeSlasherDeityConfig.fleeBonus * 100);
         const damageVulnerability = Math.round(hazeSlasherDeityConfig.damageVulnerability * 100);
-        return `Hidden Mist Technique: stationary mist, radius ${radius}, duration ${duration} seconds. The Ninja gains ${fleeBonus} percentage points of Flee and full-damage ${hazeSlasherDeityConfig.coneAngle}° melee basic attack cones while inside. Enemies take ${damageVulnerability}% increased physical damage for ${hazeSlasherDeityConfig.enemyLingerDuration} second after leaving; mist effects do not stack.`;
+        return `Hidden Mist Technique: stationary mist, radius ${radius}, duration ${duration} seconds. Inside, the Ninja is hidden, gains ${fleeBonus} percentage points of Flee and full-damage ${hazeSlasherDeityConfig.coneAngle}° melee basic attack cones. Enemies take ${damageVulnerability}% increased physical damage for ${hazeSlasherDeityConfig.enemyLingerDuration} second after leaving; mist effects do not stack.`;
       },
       mod: () => {
       }
@@ -265,6 +331,8 @@ var hazeSlasherSkill = {
   },
   registryMetadata: {},
   behavior(id, engine, { stats: stats2 }) {
+    const pendingCasts = [];
+    let impactCast = null;
     let weapon;
     weapon = new engine.AuraSkill(id, {
       cd: engine.constant(stats2.cooldown),
@@ -272,6 +340,8 @@ var hazeSlasherSkill = {
       radius: engine.relativeScale(stats2.radius, stats2.radiusPerRank),
       sound: stats2.sound,
       cast: (game) => {
+        const state = getHazeMistState(game, true);
+        game.addBuff("ninjaHazeFlee", stats2.fleeBonus, stats2.fleeDuration, id);
         const deityRank = game.runItems.deityLevel(id);
         if (deityRank > 0) {
           const zone = createNinjaHazeMist(game, deityRank, hazeSlasherDeityConfig, engine.basicAttackConeVisual);
@@ -280,34 +350,49 @@ var hazeSlasherSkill = {
             anchor: zone, scale: zone.radius / 146, ground: true, zone
           });
         }
-        const duration = Math.min(
-          stats2.maxHideDuration,
-          stats2.hideDuration + stats2.hideDurationPerRank * (weapon.level - 1)
-        );
-        engine.playSound(stats2.hideSound, stats2.hideSoundVolume);
-        game.hidePlayer(duration);
+        synchronizePlayerFlee(game, state);
       },
-      fx: (game, x, y) => {
-        if (engine.sharedFxAvailable?.()) {
-          engine.sharedFx(game).frameSequence({
-            ...HAZE_SLASHER_VISUAL_CONFIG,
-            anchor: { x, y },
-            onError: (error) => console.warn("[haze-slasher-visual]", error)
-          });
-        }
+      fx: (game, x, y, radius) => {
+        impactCast = pendingCasts.shift() ?? null;
+        showHazeSlasherVisual(game, engine, x, y, radius, impactCast ?? {
+          facingX: game.player.facingX, facingY: game.player.facingY,
+          circle: !!game.stats.ext?.ninja_haze_slasher_circle
+        });
         return null;
       }
     });
+    const nativeInRing = weapon.inRing;
+    weapon.inRing = function(game, radius) {
+      const cast = impactCast;
+      impactCast = null;
+      const targets = nativeInRing.call(this, game, radius);
+      return (cast ? cast.circle : game.stats.ext?.ninja_haze_slasher_circle)
+        ? targets
+        : targets.filter(enemy => hazeSlasherTargetInCone(cast ?? game.player, game.player, enemy));
+    };
     installMikiriEmpowerment(weapon);
+    installNinjaSkillSceneCleanup(weapon, game => {
+      pendingCasts.length = 0;
+      impactCast = null;
+      clearHazeMistState(game);
+    });
     const nativeFire = weapon.fire;
     weapon.fire = function(game, ...args) {
+      const cast = {
+        facingX: game.player.facingX, facingY: game.player.facingY,
+        circle: !!game.stats.ext?.ninja_haze_slasher_circle
+      };
       const success = nativeFire.call(this, game, ...args);
       if (success) {
+        pendingCasts.push(cast);
         const mod = this.mod(game);
         const radius = this.cfg.radius(this.level) * game.stats.areaMult * (1 + mod.area);
         triggerCloneSkillEcho(game, {
           weapon: this, skillId: id, shape: "area", radius, part: "Haze Slasher",
-          visual: decoy => this.cfg.fx(game, decoy.x, decoy.y, radius)
+          acceptsTarget: cast.circle
+            ? undefined
+            : (decoy, enemy) => hazeSlasherTargetInCone(cast, decoy, enemy),
+          visual: decoy => showHazeSlasherVisual(game, engine, decoy.x, decoy.y, radius, cast)
         });
       }
       return success;

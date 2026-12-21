@@ -92,7 +92,7 @@ var kunaiSkill = {
   registryMetadata: {},
   behavior(id, engine, { stats: stats2 }) {
     let phantomSide = 1;
-    return new engine.ProjectileSkill(id, {
+    const weapon = new engine.ProjectileSkill(id, {
       cd: engine.constant(stats2.cooldown),
       dmg: (rank) => stats2.damage * (1 + stats2.damageStep * Math.floor((rank - 1) / stats2.countEveryLevels)),
       count: (rank) => stats2.count + Math.floor(rank / stats2.countEveryLevels),
@@ -110,6 +110,7 @@ var kunaiSkill = {
       mochiProjectileCreate(game, { projectile, metadata, hit, target }) {
         showKunaiSprite(game, engine, projectile);
         if (game.mochiVisualOnly) return;
+        if (hit.ninjaKunaiVolley) projectile.damage *= 1 + 0.05 * hit.ninjaKunaiVolley.next++;
         if (game.runItems.deityLevel(id) > 0) {
           const element = kunaiElements[Math.floor(engine.combatRandom(game) * kunaiElements.length)];
           metadata.element = element.id;
@@ -170,6 +171,13 @@ var kunaiSkill = {
         });
       }
     });
+    const nativeMod = weapon.mod;
+    weapon.mod = function(game) {
+      const mod = nativeMod.call(this, game);
+      if (!game.stats.ext?.ninja_learn_kunai_ramp) return mod;
+      return { ...mod, hit: { ...mod.hit, ninjaKunaiVolley: { next: 0 } } };
+    };
+    return weapon;
   }
 };
 

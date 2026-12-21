@@ -84,6 +84,13 @@ function findGaleRicochetTarget(game, position, hitSet, hitCounts, radius, allow
   pool.sort((a, b) => Math.hypot(a.x - position.x, a.y - position.y) - Math.hypot(b.x - position.x, b.y - position.y));
   return { enemy: pool[0], single: false };
 }
+function recordWindBladeCooldownHit(game, weapon, session, enemy) {
+  if (!session.cooldownTargets || session.cooldownTargets.has(enemy)) return;
+  session.cooldownTargets.add(enemy);
+  if (session.cooldownTargets.size <= 1 || session.cooldownTargets.size > 6 ||
+      weapon.casts !== session.cooldownCast || !Number.isFinite(weapon.timer)) return;
+  weapon.timer = Math.max(0, weapon.timer - 0.1);
+}
 function runGaleRicochetChain(game, engine, weapon, options) {
   const {
     start,
@@ -133,7 +140,10 @@ function runGaleRicochetChain(game, engine, weapon, options) {
         part: deityRank > 0 ? "Gale Ricochet" : "Wind Blade Chain",
         power: weapon.power(game),
         fromX: chainStart.x,
-        fromY: chainStart.y
+        fromY: chainStart.y,
+        afterHit: (run, target, damage) => {
+          if (damage > 0) recordWindBladeCooldownHit(run, weapon, session, target);
+        }
       });
       applyNinjaConductionMark(
         game,
@@ -148,6 +158,16 @@ function runGaleRicochetChain(game, engine, weapon, options) {
   return hitSet;
 }
 function createGaleRicochetSession(game, sessions, castIdentity) {
+  if (typeof castIdentity === "object" && castIdentity !== null) {
+    if (!castIdentity.session) {
+      castIdentity.session = {
+        castIdentity, scheduled: false, primaryHitCount: 0, chainHitCount: 0,
+        primaryHits: [], hitSet: new Set(), hitCounts: new Map(),
+        cooldownTargets: new Set(), cooldownCast: castIdentity.cooldownCast
+      };
+    }
+    return castIdentity.session;
+  }
   let session = sessions.get(game);
   if (!session || session.castIdentity !== castIdentity) {
     session = {
@@ -235,12 +255,16 @@ var windBladeSkill = {
       delay: stats2.delay,
       sound: stats2.sound,
       hit: () => ({
-        afterHit: (game, target, resolvedDamage) => {
+        afterHit: (game, target, resolvedDamage, hit) => {
           if (!target || !Number.isFinite(resolvedDamage) || resolvedDamage <= 0) return;
-          const castIdentity = Number.isInteger(weapon.casts)
+          const castIdentity = hit?.ninjaWindBladeCast ?? (Number.isInteger(weapon.casts)
             ? weapon.casts
-            : Math.floor(game.time / galeRicochetConfig.reservationWindow);
+            : Math.floor(game.time / galeRicochetConfig.reservationWindow));
+          if (typeof castIdentity === "object" && castIdentity.cooldownCast === undefined) {
+            castIdentity.cooldownCast = weapon.casts;
+          }
           const session = createGaleRicochetSession(game, ricochetSessions, castIdentity);
+          recordWindBladeCooldownHit(game, weapon, session, target);
           session.primaryHitCount++;
           session.hitCounts.set(target, (session.hitCounts.get(target) ?? 0) + 1);
           const primaryHit = {
@@ -320,6 +344,12 @@ var windBladeSkill = {
         return null;
       }
     });
+    const nativeMod = weapon.mod;
+    weapon.mod = function(game) {
+      const mod = nativeMod.call(this, game);
+      if (!game.stats?.ext?.ninja_learn_wind_blade) return mod;
+      return { ...mod, hit: { ...mod.hit, ninjaWindBladeCast: {} } };
+    };
     return weapon;
   }
 };
