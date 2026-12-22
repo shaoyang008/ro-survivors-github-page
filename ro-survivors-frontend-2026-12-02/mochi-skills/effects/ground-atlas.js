@@ -13,12 +13,13 @@ function textureFor(image, Sprite) {
 
 export function playGroundAtlas(game, {
   manifestUrl, anchor, worldUnitsPerPixel, loadFrameSequence, constructors,
-  loop = false, expiresAt = Infinity, alpha = 1, rotation = 0, isValid = () => true,
+  loop = false, expiresAt = Infinity, alpha = 1, rotation = 0, heightOffset = 0, isValid = () => true,
   onError = error => console.error("[ground-atlas]", error)
 }) {
   if (!manifestUrl || !Number.isFinite(anchor?.x) || !Number.isFinite(anchor?.y) ||
       !(worldUnitsPerPixel > 0) || !Number.isFinite(worldUnitsPerPixel) ||
       !Number.isFinite(alpha) || alpha < 0 || alpha > 1 || !Number.isFinite(rotation) ||
+      !Number.isFinite(heightOffset) || heightOffset < 0 ||
       !(Number.isFinite(expiresAt) || expiresAt === Infinity) ||
       typeof loadFrameSequence !== "function" || typeof isValid !== "function" ||
       typeof onError !== "function" || !constructors?.Container || !constructors?.Sprite) {
@@ -60,11 +61,13 @@ export function playGroundAtlas(game, {
           let surface = surfaces.get(key);
           if (!surface) {
             surface = game.groundSprite(textureFor(source.image, constructors.Sprite), blend !== "normal");
-            if (typeof surface.setAtlasRegion !== "function") {
+            if (typeof surface.setAtlasRegion !== "function" ||
+                heightOffset > 0 && typeof surface.mesh?.geometry?.translate !== "function") {
               surface.dispose();
               throw new Error("Native ground atlas interface unavailable");
             }
             surfaces.set(key, surface);
+            if (heightOffset > 0) surface.mesh.geometry.translate(0, heightOffset, 0);
           }
           const width = source.image.naturalWidth || source.image.width;
           const height = source.image.naturalHeight || source.image.height;

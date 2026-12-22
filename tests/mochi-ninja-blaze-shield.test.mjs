@@ -71,6 +71,58 @@ test("duplicate fire fields share only their same-update mark query", () => {
   game.cleanup.forEach(fn => fn());
 });
 
+test("overlapping fire fields independently apply their scheduled damage", () => {
+  const enemy = { x: 0, y: 0, hp: 100, def: {} };
+  const { game, skill, scheduled, hits } = setup([enemy]);
+  skill.cast(game, 1, skill);
+  skill.cast(game, 1, skill);
+  game.time = 1.5;
+  scheduled.filter(entry => entry.delay === 0.5).forEach(entry => entry.callback());
+  assert.deepEqual(hits.map(hit => [hit.enemy, hit.damage, hit.hit.part]), [
+    [enemy, 16, "Blaze Shield"], [enemy, 16, "Blaze Shield"]
+  ]);
+  game.cleanup.forEach(fn => fn());
+});
+
+test("pillar rank selects distinct targets in mark and HP priority order", () => {
+  const enemies = [
+    { x: -100, y: 0, hp: 100, def: {} },
+    { x: 0, y: 0, hp: 200, def: {} },
+    { x: 100, y: 0, hp: 50, def: {} }
+  ];
+  const { game, skill, scheduled, hits } = setup(enemies, 4);
+  skill.cast(game, 1, skill);
+  enemies.forEach((enemy, index) => {
+    enemy.ninjaBurnMark = { stacks: [2, 2, 3][index], until: 10 };
+  });
+  game.time = 2;
+  scheduled.filter(entry => entry.delay === 1).at(-1).callback();
+  assert.deepEqual(hits.map(hit => hit.hit.fromX), [100, 0, -100]);
+  assert.ok(hits.every(hit => hit.hit.part === "Inferno Pillars" && hit.damage === 30));
+  game.cleanup.forEach(fn => fn());
+});
+
+test("pillars recheck live candidates after damage and stop when the scene clears", () => {
+  const enemies = [
+    { x: -100, y: 0, hp: 300, def: {} },
+    { x: 0, y: 0, hp: 200, def: {} },
+    { x: 100, y: 0, hp: 100, def: {} }
+  ];
+  const { game, skill, scheduled, hits, queries } = setup(enemies, 3);
+  skill.cast(game, 1, skill);
+  game.damageEnemy = (enemy, damage, hit) => {
+    hits.push({ enemy, damage, hit });
+    if (enemy === enemies[0]) enemies[1].hp = 0;
+    else skill.clearScene(game);
+  };
+  game.time = 2;
+  const before = queries.length;
+  scheduled.filter(entry => entry.delay === 1).at(-1).callback();
+  assert.deepEqual(hits.map(hit => hit.enemy), [enemies[0], enemies[2]]);
+  assert.equal(queries.length - before, 4);
+  game.cleanup.forEach(fn => fn());
+});
+
 for (const candidates of [
   [{ id: "a", hp: 100, stacks: 2 }, { id: "b", hp: 10, stacks: 3 }, { id: "c", hp: 200, stacks: 2 }],
   [{ id: "a", hp: 100, stacks: 2 }, { id: "b", hp: 200, stacks: 2 }, { id: "c", hp: 200, stacks: 2 }],

@@ -126,9 +126,9 @@ function updateMarks(game, state) {
   state.inside = inside;
 }
 
-function findPillarTarget(game, candidates) {
+function findPillarTarget(game, candidates, selected) {
   const eligible = enemy =>
-    !enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time);
+    !selected.has(enemy) && !enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time);
   let target = null, targetStacks;
   for (const enemy of candidates) {
     if (!eligible(enemy)) continue;
@@ -195,15 +195,15 @@ export const blazeShieldSkill = {
   deity: {
     name: { en: "Inferno Pillars", "zh-TW": "炎柱地獄" },
     description: {
-      en: "Every second, strike the enemy with the most Fire Marks inside Blaze Shield with a 1.2-meter pillar for 30 magic damage coefficient; ties favor higher current HP.",
-      "zh-TW": "每秒在火炎陣內火印記最多的敵人處生成半徑1.2公尺炎柱，造成30係數魔法傷害；印記相同時選擇目前生命較高者。"
+      en: "Every second, strike enemies with the most Fire Marks inside Blaze Shield with 1.2-meter pillars for 30 magic damage coefficient; ties favor higher current HP. Each deity rank adds one target.",
+      "zh-TW": "每秒在火炎陣內火印記最多的敵人處生成半徑1.2公尺炎柱，造成30係數魔法傷害；印記相同時優先目前生命較高者。神祇每級增加一個目標。"
     },
     texts: [{
-      en: () => "Inferno Pillars: every second, a 1.2-meter pillar deals 30 magic damage coefficient at the enemy with the most Fire Marks; ties favor higher current HP.",
-      "zh-TW": () => "炎柱地獄：每秒在火印記最多的敵人處生成半徑1.2公尺炎柱，造成30係數魔法傷害；同層時優先目前生命較高者。"
+      en: rank => `Inferno Pillars: every second, up to ${rank} enemies with the most Fire Marks are struck by 1.2-meter pillars for 30 magic damage coefficient; ties favor higher current HP.`,
+      "zh-TW": rank => `炎柱地獄：每秒在最多${rank}名火印記最多的敵人處生成半徑1.2公尺炎柱，造成30係數魔法傷害；同層時優先目前生命較高者。`
     }],
     effects: () => [{
-      text: () => "Inferno Pillars",
+      text: rank => `Inferno Pillars: up to ${rank} targets.`,
       mod: () => {}
     }]
   },
@@ -263,18 +263,24 @@ export const blazeShieldSkill = {
           game.schedule(pillar * stats.pillarInterval, () => {
             if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene) ||
                 game.time > field.expiresAt + 1e-9) return;
-            const target = findPillarTarget(game, game.enemiesInRadius(x, y, radius));
-            if (!target) return;
-            const px = target.x, py = target.y;
-            const anchor = { x: px, y: py };
-            playGroundVisual(game, engine, state, "pillar_base", anchor, pillarRadius, 72);
-            playPillarFlame(game, engine, state, anchor, pillarRadius);
-            for (const enemy of game.enemiesInRadius(px, py, pillarRadius)) {
+            const selected = new Set();
+            const targetCount = game.runItems.deityLevel(id);
+            for (let index = 0; index < targetCount; index++) {
               if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene)) return;
-              if (!enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time)) {
-                game.damageEnemy(enemy, stats.pillarDamage * (1 + mod.dmg), {
-                  ...pillarHit, src: id, part: "Inferno Pillars", fromX: px, fromY: py
-                });
+              const target = findPillarTarget(game, game.enemiesInRadius(x, y, radius), selected);
+              if (!target) break;
+              selected.add(target);
+              const px = target.x, py = target.y;
+              const anchor = { x: px, y: py };
+              playGroundVisual(game, engine, state, "pillar_base", anchor, pillarRadius, 72);
+              playPillarFlame(game, engine, state, anchor, pillarRadius);
+              for (const enemy of game.enemiesInRadius(px, py, pillarRadius)) {
+                if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene)) return;
+                if (!enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time)) {
+                  game.damageEnemy(enemy, stats.pillarDamage * (1 + mod.dmg), {
+                    ...pillarHit, src: id, part: "Inferno Pillars", fromX: px, fromY: py
+                  });
+                }
               }
             }
           });

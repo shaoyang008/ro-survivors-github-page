@@ -176,9 +176,14 @@ function ninjaFrostMovementMultiplier(game, enemy) {
     ninjaMarkConfig.frost.maxSlow,
     mark.stacks * ninjaMarkConfig.frost.slowPerStack * resistance
   ) : 0;
-  const waterReduction = enemy.ninjaWaterSlowUntil > game.time
-    ? CHUNIN_TALENT_BALANCE.wateryEvasion.slowFraction + (game.stats.ext.ninja_chunin_water_slow ?? 0)
-    : 0;
+  const water = CHUNIN_TALENT_BALANCE.wateryEvasion;
+  let waterReduction = enemy.ninjaWaterSlowUntil > game.time
+    ? water.slowFraction + (game.stats.ext.ninja_chunin_water_slow ?? 0) : 0;
+  if (waterReduction > 0 && game.stats.ext.ninja_chunin_deepwater_pressure && enemy.ninjaWaterPressure) {
+    const pressureSlow = enemy.ninjaWaterPressure.stacks * water.pressureSlowPerStack *
+      (enemy.def?.boss ? water.pressureBossSlowMultiplier : 1);
+    waterReduction = Math.max(waterReduction, Math.min(water.pressureWaterSlowCap, waterReduction + pressureSlow));
+  }
   return 1 - Math.max(frostReduction, waterReduction);
 }
 function advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta, acceleration = 1) {

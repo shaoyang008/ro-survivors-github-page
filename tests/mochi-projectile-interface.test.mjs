@@ -29,6 +29,7 @@ const native = new Function("mochiProjectileImpact", `
   const ns = { damageMult: [(game, enemy, hit) => 1.5], hit: [] };
   const ge = () => .5, inFuryBurst = () => false, limitFuryDamage = (game, enemy, damage) => damage;
   const subtractEnemyHp = (game, enemy, damage) => { enemy.hp -= damage };
+  const xmasCardOnCrit = () => {}, xmasCardFx = {};
   const gM = 1, yM = 2, H = { play() {} }, Be = { fxQuality: "low" };
   ${elementFunctions}
   ${projectileClass}
@@ -232,4 +233,51 @@ test("scene cleanup cancels queued children before their sprites are created", (
   game.updateProjectiles(.1, 100);
   assert.equal(created, 1);
   assert.equal(game.projectiles.length, 0);
+});
+
+test("explicit damage number color overrides guard, critical, and element colors without changing damage", () => {
+  for (const { guard, critical, element, nativeColor } of [
+    { guard: true, critical: false, element: 1, nativeColor: 13215050 },
+    { guard: false, critical: true, element: 1, nativeColor: 16769126 },
+    { guard: false, critical: false, element: 2, nativeColor: 1 },
+    { guard: false, critical: false, element: 0.5, nativeColor: 2 },
+    { guard: false, critical: false, element: 1, nativeColor: 0x123456 }
+  ]) {
+    const hit = override => {
+      const game = fixture(), target = enemy(), numbers = [];
+      game.stats.critChance = critical ? 1 : 0;
+      game.stats.critMult = 2;
+      game.hitElementMult = () => element;
+      game.critFx = () => {};
+      game.addNumber = (damage, _x, _y, _height, color, _scale, crit) => {
+        numbers.push({ damage, color, crit });
+      };
+      if (guard) Object.assign(target, { guardUntil: 2, guard: 0.25 });
+      game.damageEnemy(target, 100, { src: "example", numColor: 0x123456, ...override });
+      assert.equal(numbers.length, 1);
+      return { ...numbers[0], hp: target.hp };
+    };
+    const original = hit({});
+    const cyan = hit({ mochiNumColorOverride: 0x00ffff });
+    assert.equal(original.color, nativeColor);
+    assert.equal(cyan.color, 0x00ffff);
+    assert.equal(cyan.damage, original.damage);
+    assert.equal(cyan.hp, original.hp);
+    assert.equal(cyan.crit, original.crit);
+  }
+});
+
+test("explicit damage number color is retained when a combo number updates", () => {
+  const game = fixture(), target = enemy(), combo = {}, colors = [];
+  game.stats.critChance = 1;
+  game.stats.critMult = 2;
+  game.critFx = () => {};
+  game.addNumber = (_damage, _x, _y, _height, color) => {
+    colors.push(color);
+    return { setValue(_total, nextColor) { colors.push(nextColor); } };
+  };
+  const options = { src: "example", combo, mochiNumColorOverride: 0x00ffff };
+  game.damageEnemy(target, 100, options);
+  game.damageEnemy(target, 100, options);
+  assert.deepEqual(colors, [0x00ffff, 0x00ffff]);
 });

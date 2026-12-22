@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const MAIN_PATH = "build/main-B5fPZH1M.js";
-const MAIN_SHA256 = "c20309a641d2035b17314b75c8b6142436438589779db67a34a2b8bf3d63041f";
+const MAIN_SHA256 = "3f098d536c4e2de686145478a7ce1ae1c181d43bb234c4224cbc716f4b179e20";
 const ENGINE_PATH = "build/soul_linker-JI7_ZzFw.js";
 const ENGINE_SHA256 = "2809fb625eeef9d40c5d62cae535acb4d21841bafc82f215ea41f1352dd72b07";
 

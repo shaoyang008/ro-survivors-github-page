@@ -3,39 +3,46 @@ import assert from "node:assert/strict";
 import { applyNinjaFrostMark, installNinjaMarkRuntimeHooks } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/mechanics/elemental-marks.js";
 import { installKunaiRuntimeHooks } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/first-job/kunai.js";
 import { installWateryEvasionHooks, wateryEvasionSkill } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/second-job/watery_evasion.js";
+import { enemyOutputDamage } from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/enemy-output.js";
 
-function setup({ deity = 0, durationBonus = 0, legacyDuration = 0, fieldTalent = 0, waterTalent = 0 } = {}) {
+const hooks = { tick: [], kill: [], hit: [], damageMult: [], enemyMovementModifiers: [] };
+const engine = {
+  constant: value => () => value, unitsPerMeter: 50, playSound() {},
+  BuffSkill: class {
+    constructor(_id, _cooldown, cast, aspects) { this.cast = cast; this.aspects = aspects; }
+    mod(game) { return { area: game.areaBonus, dmg: 0, cd: 0, duration: game.durationBonus, hit: {} }; }
+    dur(game) { return 1 + this.mod(game).duration; }
+    eff(key) { return key === "fieldDuration" ? this.legacyDuration ?? 0 : 0; }
+    clearScene() {}
+  }
+};
+installNinjaMarkRuntimeHooks(hooks, { skillTags: {}, talentValue: () => 0 });
+installKunaiRuntimeHooks(hooks, engine);
+installWateryEvasionHooks(hooks, engine);
+
+function setup({ deity = 0, durationBonus = 0, legacyDuration = 0, fieldTalent = 0, waterTalent = 0,
+  pressure = false, waterSlowBonus = 0, areaMult = 1, areaBonus = 0 } = {}) {
   const enemy = { x: 0, y: 0, hp: 100, def: {}, slowUntil: 20 };
-  const scheduled = [];
+  const scheduled = [], hits = [];
   const game = {
     time: 1, enemies: [enemy], cleanup: [], player: { x: 0, y: 0, cast() {}, die() {} },
-    durationBonus,
-    stats: { ext: { ninja_chunin_field_duration: fieldTalent, ninja_chunin_water_duration: waterTalent }, areaMult: 1 },
-    runItems: { deityLevel: () => deity }, damageEnemy() {},
+    durationBonus, areaBonus,
+    stats: { ext: {
+      ninja_chunin_field_duration: fieldTalent, ninja_chunin_water_duration: waterTalent,
+      ninja_chunin_deepwater_pressure: Number(pressure), ninja_chunin_water_slow: waterSlowBonus
+    }, areaMult },
+    runItems: { deityLevel: () => deity },
+    damageEnemy(target, damage, options) { hits.push({ target, damage, options, time: this.time }); },
     schedule(delay, callback) { scheduled.push({ delay, callback }); },
     enemiesInRadius(x, y, radius) {
       return this.enemies.filter(target => Math.hypot(target.x - x, target.y - y) <= radius);
     }
   };
-  const hooks = { tick: [], kill: [], hit: [], damageMult: [], enemyMovementModifiers: [] };
-  const engine = {
-    constant: value => () => value, unitsPerMeter: 50, playSound() {},
-    BuffSkill: class {
-      constructor(_id, _cooldown, cast, aspects) { this.cast = cast; this.aspects = aspects; }
-      mod(game) { return { area: 0, dmg: 0, cd: 0, duration: game.durationBonus, hit: {} }; }
-      dur(game) { return 1 + this.mod(game).duration; }
-      eff(key) { return key === "fieldDuration" ? this.legacyDuration ?? 0 : 0; }
-      clearScene() {}
-    }
-  };
-  installNinjaMarkRuntimeHooks(hooks, { skillTags: {}, talentValue: () => 0 });
-  installKunaiRuntimeHooks(hooks, engine);
-  installWateryEvasionHooks(hooks, engine);
   const skill = wateryEvasionSkill.behavior("water_escape", engine, wateryEvasionSkill);
   skill.legacyDuration = legacyDuration;
   skill.cast(game, 1, skill);
   hooks.hit[0](game, enemy, 10, { src: "kunai", ninjaFourSymbolsElement: "water" });
-  return { enemy, game, hooks, skill, scheduled, tick: () => hooks.tick.forEach(fn => fn(game, 0.1)) };
+  return { enemy, game, hooks, skill, scheduled, hits, tick: () => hooks.tick.forEach(fn => fn(game, 0.1)) };
 }
 
 for (const options of [
@@ -56,6 +63,149 @@ for (const options of [
     tick();
     assert.equal(enemy.ninjaWaterSlowUntil, slowUntil);
     assert.equal(scheduled.length, wateryEvasionSkill.stats.surgeSteps);
+    game.cleanup.forEach(fn => fn());
+  });
+}
+
+test("overlapping normal water fields deal independent water damage on their own timers", () => {
+  const { enemy, game, skill, hits, tick } = setup();
+  assert.deepEqual(hits.map(hit => [hit.time, hit.damage, hit.options.elementOverride]), [[1, 15, "water"]]);
+  game.time = 1.25;
+  skill.cast(game, 1, skill);
+  game.time = 1.5;
+  tick();
+  game.time = 1.75;
+  tick();
+  game.time = 2;
+  tick();
+  assert.deepEqual(hits.map(hit => [hit.time, hit.damage]), [
+    [1, 15], [1.25, 15], [1.5, 15], [1.75, 15], [2, 15]
+  ]);
+  assert.ok(hits.every(hit => hit.target === enemy && hit.options.part === "Watery Evasion"));
+  game.cleanup.forEach(fn => fn());
+});
+
+test("whirlpool replaces water damage with exclusive area-scaled inner and outer damage", () => {
+  const { enemy, game, hooks, hits, tick } = setup({ deity: 1, areaMult: 2 });
+  assert.equal(hits[0].damage, 45);
+  enemy.x = 200;
+  game.time = 1.5;
+  tick();
+  assert.equal(hooks.enemyMovementModifiers[2](game, enemy), 0);
+  enemy.x = 201;
+  game.time = 2;
+  tick();
+  assert.equal(hooks.enemyMovementModifiers[2](game, enemy), 1);
+  enemy.x = 400;
+  game.time = 2.5;
+  tick();
+  enemy.x = 401;
+  game.time = 3;
+  tick();
+  assert.deepEqual(hits.map(hit => hit.damage), [45, 45, 30, 30]);
+  assert.ok(hits.every(hit => hit.options.elementOverride === "water"));
+  game.cleanup.forEach(fn => fn());
+});
+
+test("area upgrades scale both whirlpool zones and preserve central restraint", () => {
+  const { enemy, game, hooks, hits, tick } = setup({ deity: 1, areaBonus: 2 });
+  enemy.x = 300;
+  game.time = 1.5;
+  tick();
+  assert.equal(hits.at(-1).damage, 45);
+  assert.equal(hooks.enemyMovementModifiers[2](game, enemy), 0);
+  enemy.x = 301;
+  game.time = 2;
+  tick();
+  assert.equal(hits.at(-1).damage, 30);
+  assert.equal(hooks.enemyMovementModifiers[2](game, enemy), 1);
+  game.cleanup.forEach(fn => fn());
+});
+
+test("overlapping whirlpools each use their own damage zone and timer", () => {
+  const { game, skill, hits, tick } = setup({ deity: 1 });
+  game.player.x = 150;
+  game.time = 1.25;
+  skill.cast(game, 1, skill);
+  game.time = 1.5;
+  tick();
+  game.time = 1.75;
+  tick();
+  assert.deepEqual(hits.map(hit => [hit.time, hit.damage]), [
+    [1, 45], [1.25, 30], [1.5, 45], [1.75, 30]
+  ]);
+  game.cleanup.forEach(fn => fn());
+});
+
+test("pressure is shared across overlapping fields and clears outside all fields", () => {
+  const { enemy, game, hooks, skill, hits, tick } = setup({ pressure: true, waterSlowBonus: 0.1 });
+  assert.equal(enemy.ninjaWaterPressure.stacks, 0);
+  game.player.x = 150;
+  game.time = 1.25;
+  skill.cast(game, 1, skill);
+  assert.equal(enemy.ninjaWaterPressure.stacks, 0);
+  game.time = 1.5;
+  tick();
+  assert.equal(enemy.ninjaWaterPressure.stacks, 1);
+  assert.ok(Math.abs(hooks.enemyMovementModifiers[0](game, enemy) - 0.55) < 1e-9);
+  assert.equal(enemyOutputDamage(game, enemy, {}, 100), 96);
+  assert.equal(enemyOutputDamage(game, enemy, {}, 100, true), 96);
+  delete enemy.ninjaFrostMark;
+  enemy.x = 220;
+  game.time = 3.5;
+  tick();
+  assert.equal(enemy.ninjaWaterPressure.stacks, 5);
+  assert.equal(hooks.enemyMovementModifiers[0](game, enemy), 0.5);
+  assert.equal(enemyOutputDamage(game, enemy, {}, 100), 80);
+  assert.ok(hits.every(hit => hit.options.part !== "Deepwater Pressure"));
+  enemy.x = 500;
+  game.time = 3.6;
+  tick();
+  assert.equal(enemy.ninjaWaterPressure, undefined);
+  assert.equal(enemyOutputDamage(game, enemy, {}, 100), 100);
+  assert.equal(enemy.slowUntil, 20);
+  assert.ok(Math.abs(hooks.enemyMovementModifiers[0](game, enemy) - 0.6) < 1e-9);
+  enemy.x = 0;
+  game.time = 3.7;
+  tick();
+  assert.equal(enemy.ninjaWaterPressure.stacks, 0);
+  game.time = 4.2;
+  tick();
+  assert.equal(enemy.ninjaWaterPressure.stacks, 1);
+  game.cleanup.forEach(fn => fn());
+  assert.equal(enemy.ninjaWaterPressure, undefined);
+});
+
+test("pressure halves only boss bonus and never reduces a base slow above the cap", () => {
+  const boss = setup({ pressure: true });
+  boss.enemy.def.boss = true;
+  boss.game.time = 3.5;
+  boss.tick();
+  assert.equal(boss.enemy.ninjaWaterPressure.stacks, 5);
+  assert.ok(Math.abs(hooks.enemyMovementModifiers[0](boss.game, boss.enemy) - 0.575) < 1e-9);
+  assert.equal(enemyOutputDamage(boss.game, boss.enemy, {}, 100), 80);
+  boss.game.cleanup.forEach(fn => fn());
+
+  const boosted = setup({ pressure: true, waterSlowBonus: 0.3 });
+  boosted.game.time = 3.5;
+  boosted.tick();
+  assert.ok(Math.abs(hooks.enemyMovementModifiers[0](boosted.game, boosted.enemy) - 0.4) < 1e-9);
+  boosted.game.cleanup.forEach(fn => fn());
+});
+
+for (const removal of ["removed", "dead", "unlisted", "talent disabled"]) {
+  test(`pressure clears after ${removal}`, () => {
+    const { enemy, game, tick } = setup({ pressure: true });
+    game.time = 1.5;
+    tick();
+    assert.equal(enemy.ninjaWaterPressure.stacks, 1);
+    if (removal === "unlisted") game.enemies = [];
+    else if (removal === "talent disabled") game.stats.ext.ninja_chunin_deepwater_pressure = 0;
+    else enemy[removal] = true;
+    game.time = 1.6;
+    tick();
+    assert.equal(enemy.ninjaWaterPressure, undefined);
+    assert.equal(enemy.slowUntil, 20);
     game.cleanup.forEach(fn => fn());
   });
 }
@@ -137,7 +287,7 @@ test("scene cleanup removes only the water field slow", () => {
 });
 
 test("nested water casts do not share temporary whirlpool state", () => {
-  const { enemy, game, skill, tick } = setup({ deity: 1 });
+  const { enemy, game, skill, tick } = setup({ deity: 1, pressure: true });
   let hits = 0, nested = false;
   game.damageEnemy = () => {
     hits++;
@@ -149,11 +299,13 @@ test("nested water casts do not share temporary whirlpool state", () => {
   enemy.x = 50;
   game.time += 0.5;
   tick();
-  assert.equal(hits, 1);
+  assert.equal(hits, 2);
+  assert.equal(enemy.ninjaWaterPressure.stacks, 1);
   assert.ok(enemy.kx < 0);
   game.time += 0.5;
   tick();
-  assert.equal(hits, 2);
+  assert.equal(hits, 4);
+  assert.equal(enemy.ninjaWaterPressure.stacks, 2);
   assert.equal(enemy.ninjaFrostMark.stacks, 2);
   game.cleanup.forEach(fn => fn());
 });

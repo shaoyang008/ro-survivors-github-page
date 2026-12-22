@@ -112,6 +112,9 @@ Learn Shuriken 和 Learn Kunai 使用原生開場技能機制，各佔一般技�
 遠程受擊路徑提供來源；沒有可靠來源的路徑不推測攻擊者。
 Huuma 與陷阱專精保留給未來進階職業，不屬於本分支。
 
+`damageEnemy` 的 `mochiNumColorOverride` 可指定傷害數字顏色，優先於爆擊、
+格擋及屬性顏色；未指定時沿用原生顯示規則。雷遁鎧甲使用此選項顯示青色數字。
+
 ### Ninja 專用武器
 
 `equipment/specialist-weapons.js` 定義 Ninja 武器、固有屬性及怪物掉落；

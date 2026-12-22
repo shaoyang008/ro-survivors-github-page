@@ -478,8 +478,12 @@ Additional Stake expenditure limit as a virtual investment without reading or ch
 Blade's modifier are unavailable in that mode.
 
 Fourfold Thunder is the Lightning Jolt core talent; Lightning Armor is its deity.
-Blaze Shield and Watery Evasion use the existing shared burn, mark, pressure and
-whirlpool mechanics.
+Each Blaze Shield field deals damage independently, and Inferno Pillars selects
+one distinct target per deity rank. Each Watery Evasion field likewise has its own
+0.5-second damage timer. Whirlpool replaces that field's damage with mutually
+exclusive inner and outer damage zones. Deepwater Pressure is tracked per enemy
+across overlapping water fields, clears outside all fields, and adds capped water
+slow and outgoing damage reduction; only its additional slow is halved for bosses.
 
 ## Ninjutsu talent branch
 

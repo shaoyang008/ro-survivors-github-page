@@ -47,7 +47,10 @@ function clearState(game) {
   const state = states.get(game);
   if (!state) return;
   for (const effect of [...state.effects]) effect.destroy();
-  for (const enemy of state.slowed) delete enemy.ninjaWaterSlowUntil;
+  for (const enemy of state.slowed) {
+    delete enemy.ninjaWaterSlowUntil;
+    delete enemy.ninjaWaterPressure;
+  }
   states.delete(game);
 }
 
@@ -66,8 +69,7 @@ function stateFor(game) {
       inside: new Set(),
       scratch: [],
       slowed: new Set(),
-      pressure: new WeakMap(),
-      nextWhirlpoolDamage: new WeakMap()
+      pressure: new WeakMap()
     };
     states.set(game, state);
   }
@@ -145,10 +147,8 @@ function updateFields(game, state, engine, delta = 0) {
     }
   }
   // Lease separate sets for nested updates caused by damage callbacks.
-  const scratch = state.scratch.pop() ?? {
-    visited: new Set(), whirlpoolVisited: new Set(), pullVisited: new Set()
-  };
-  const { visited, whirlpoolVisited, pullVisited } = scratch;
+  const scratch = state.scratch.pop() ?? { visited: new Set(), pullVisited: new Set() };
+  const { visited, pullVisited } = scratch;
   try {
     for (const field of state.fields) {
       if (game.stats.ext.ninja_chunin_deepwater_pressure) {
@@ -177,26 +177,29 @@ function updateFields(game, state, engine, delta = 0) {
             if (!pressure) {
               pressure = { stacks: 0, next: game.time + config.pressureInterval };
               state.pressure.set(enemy, pressure);
+              enemy.ninjaWaterPressure = pressure;
             }
-            if (game.time >= pressure.next) {
-              pressure.stacks = Math.min(config.pressureMaxStacks, pressure.stacks + 1);
-              pressure.next = game.time + config.pressureInterval;
-              game.damageEnemy(enemy, field.pressureDamage * pressure.stacks, {
-                ...field.hit, src: "water_escape", part: "Deepwater Pressure", fromX: field.x, fromY: field.y
-              });
-              if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
+            if (game.time + 1e-9 >= pressure.next) {
+              const intervals = Math.floor((game.time - pressure.next + 1e-9) / config.pressureInterval) + 1;
+              pressure.stacks = Math.min(config.pressureMaxStacks, pressure.stacks + intervals);
+              pressure.next += intervals * config.pressureInterval;
             }
+          } else {
+            state.pressure.delete(enemy);
+            delete enemy.ninjaWaterPressure;
           }
         }
-        if (field.whirlpool && !whirlpoolVisited.has(enemy) &&
-            (state.nextWhirlpoolDamage.get(enemy) ?? -Infinity) <= game.time) {
-          whirlpoolVisited.add(enemy);
-          state.nextWhirlpoolDamage.set(enemy, game.time + field.whirlpoolInterval);
-          game.damageEnemy(enemy, field.whirlpoolDamage, {
-            ...field.hit, src: "water_escape", part: "Whirlpool",
+        if ((field.nextDamage.get(enemy) ?? -Infinity) <= game.time) {
+          field.nextDamage.set(enemy, game.time + field.damageInterval);
+          const inner = field.whirlpool &&
+            Math.hypot(enemy.x - field.x, enemy.y - field.y) <= field.radius * 0.5;
+          const damage = field.whirlpool ? (inner ? field.innerDamage : field.outerDamage) : field.damage;
+          game.damageEnemy(enemy, damage, {
+            ...field.hit, src: "water_escape", part: "Watery Evasion", elementOverride: "water",
             fromX: field.x, fromY: field.y
           });
           if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
+          if (enemy.dead || enemy.removed || enemy.hp <= 0) continue;
         }
         if (field.whirlpool && !enemy.def?.boss && !enemy.def?.t3 && !pullVisited.has(enemy)) {
           pullVisited.add(enemy);
@@ -210,10 +213,17 @@ function updateFields(game, state, engine, delta = 0) {
         }
       }
     }
-    for (const enemy of state.inside) if (!visited.has(enemy)) state.pressure.delete(enemy);
+    for (const enemy of state.inside) {
+      if (!visited.has(enemy)) {
+        state.pressure.delete(enemy);
+        delete enemy.ninjaWaterPressure;
+      }
+    }
     for (const enemy of state.slowed) {
       if (enemy.dead || enemy.removed || !(enemy.ninjaWaterSlowUntil > game.time)) {
         delete enemy.ninjaWaterSlowUntil;
+        delete enemy.ninjaWaterPressure;
+        state.pressure.delete(enemy);
         state.slowed.delete(enemy);
       }
     }
@@ -221,20 +231,19 @@ function updateFields(game, state, engine, delta = 0) {
     state.inside = visited;
   } finally {
     scratch.visited.clear();
-    whirlpoolVisited.clear();
     pullVisited.clear();
     if (states.get(game) === state) state.scratch.push(scratch);
   }
 }
 
 export function installWateryEvasionHooks(hooks, engine) {
-  registerEnemyOutputModifier((game, attacker, _target, unavoidable) => {
+  registerEnemyOutputModifier((game, attacker) => {
     const state = states.get(game);
-    if (!state || unavoidable || !isNinjaSkillSceneCurrent(game, state.scene) ||
+    if (!state || !isNinjaSkillSceneCurrent(game, state.scene) ||
         !game.stats.ext.ninja_chunin_deepwater_pressure) return 1;
     const inside = state.fields.some(field => field.expiresAt > game.time &&
       Math.hypot(attacker.x - field.x, attacker.y - field.y) <= field.radius);
-    return inside ? 1 - (state.pressure.get(attacker)?.stacks ?? 0) * config.pressureReductionPerStack : 1;
+    return inside ? 1 - (attacker.ninjaWaterPressure?.stacks ?? 0) * config.pressureReductionPerStack : 1;
   });
   hooks.tick.push((game, delta) => {
     const state = states.get(game);
@@ -260,8 +269,8 @@ export const wateryEvasionSkill = {
   icon: "nj_suiton",
   maxLevel: 1,
   description: {
-    en: () => "After a 3-second base cast, create a 4-meter water field for 6 seconds. Enemies are slowed by 30% for 1 second after leaving and gain a Frost Mark on entry and every second. Duration upgrades increase field duration by a percentage.",
-    "zh-TW": () => "基礎詠唱3秒後展開半徑4公尺、持續6秒的水遁，使敵人緩速30%，離開後持續1秒；敵人進入時及之後每秒獲得一層冰印記。持續時間升級卡按百分比延長持續時間。"
+    en: () => "After a 3-second base cast, create a 4-meter water field for 6 seconds, dealing 15 water magic damage coefficient every 0.5 seconds. Enemies are slowed by 30% for 1 second after leaving and gain a Frost Mark on entry and every second. Duration upgrades increase field duration by a percentage.",
+    "zh-TW": () => "基礎詠唱3秒後展開半徑4公尺、持續6秒的水遁，每0.5秒造成15係數水屬性魔法傷害，使敵人緩速30%，離開後持續1秒；敵人進入時及之後每秒獲得一層冰印記。持續時間升級卡按百分比延長持續時間。"
   },
   requirements: { weapons: [] },
   classification: { registryType: "zone", tags: ["area", "ground", "magic", "water", "cast"] },
@@ -276,15 +285,15 @@ export const wateryEvasionSkill = {
   deity: {
     name: { en: "Whirlpool", "zh-TW": "渦潮之術" },
     description: {
-      en: "Pull normal enemies toward the center and restrain their ordinary movement within 2 meters. Deal 10 water magic damage coefficient every 0.5 seconds; on natural expiration, release an expanding surge for 60 coefficient and knockback.",
-      "zh-TW": "將一般敵人拉向中心，限制中央2公尺內的普通自主移動；每0.5秒造成10係數水屬性魔法傷害。自然結束時向外釋放潮湧，造成60係數傷害並擊退敵人。"
+      en: "Pull normal enemies toward the center and restrain ordinary movement within 2 meters. Watery Evasion deals 45 water magic damage coefficient every 0.5 seconds in the inner half and 30 in the outer half; on natural expiration, release an expanding surge for 60 coefficient and knockback.",
+      "zh-TW": "將一般敵人拉向中心，限制中央2公尺內的普通自主移動；水遁每0.5秒在內圈造成45係數、外圈造成30係數水屬性魔法傷害。自然結束時向外釋放潮湧，造成60係數傷害並擊退敵人。"
     },
     texts: [{
-      en: () => "Whirlpool pulls and restrains normal enemies, deals 10 water magic damage coefficient every 0.5 seconds, and ends with a 60-coefficient expanding surge.",
-      "zh-TW": () => "渦潮牽引並限制一般敵人的自主移動，每0.5秒造成10係數水魔法傷害，自然結束時釋放60係數的潮湧。"
+      en: () => "Whirlpool pulls and restrains normal enemies. Watery Evasion deals 45 water magic damage coefficient every 0.5 seconds in the inner half and 30 in the outer half, ending with a 60-coefficient expanding surge.",
+      "zh-TW": () => "渦潮牽引並限制一般敵人的自主移動；水遁每0.5秒在內圈造成45係數、外圈造成30係數水魔法傷害，自然結束時釋放60係數的潮湧。"
     }],
     effects: () => [{
-      text: () => "Whirlpool pulls and restrains normal enemies, deals 10 water magic damage coefficient every 0.5 seconds, and ends with a 60-coefficient expanding surge.",
+      text: () => "Whirlpool pulls and restrains normal enemies. Watery Evasion deals 45 water magic damage coefficient every 0.5 seconds in the inner half and 30 in the outer half, ending with a 60-coefficient expanding surge.",
       mod: () => {}
     }]
   },
@@ -304,10 +313,12 @@ export const wateryEvasionSkill = {
         expiresAt: game.time + duration,
         whirlpool: game.runItems.deityLevel(id) > 0,
         pullAcceleration: stats.whirlpoolPullAcceleration,
-        whirlpoolDamage: stats.whirlpoolDamage * (1 + mod.dmg),
-        pressureDamage: stats.pressureDamagePerStack * (1 + mod.dmg),
+        damage: stats.damage * (1 + mod.dmg),
+        outerDamage: stats.whirlpoolOuterDamage * (1 + mod.dmg),
+        innerDamage: stats.whirlpoolInnerDamage * (1 + mod.dmg),
         surgeDamage: stats.surgeDamage * (1 + mod.dmg),
-        whirlpoolInterval: stats.whirlpoolInterval,
+        damageInterval: stats.damageInterval,
+        nextDamage: new WeakMap(),
         markInterval: stats.markInterval,
         hit
       };
@@ -316,7 +327,7 @@ export const wateryEvasionSkill = {
       engine.playSound("water_spray", 0.5);
       playGroundVisual(game, engine, state, field, "water_appear");
       playGroundVisual(game, engine, state, field, field.whirlpool ? "whirlpool_loop" : "water_loop",
-        { loop: true, expiresAt: field.expiresAt });
+        { loop: true, expiresAt: field.expiresAt, heightOffset: field.whirlpool ? 3 : 0 });
       playSprayVisual(game, engine, state, field, field.whirlpool ? "whirlpool_spray" : "water_spray", true);
       updateFields(game, state, engine);
       return true;

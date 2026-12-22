@@ -275,6 +275,7 @@ export function installLightningArmorHooks(hooks, engine) {
         ...mod.hit,
         src: weapon.id,
         part: "Lightning Armor",
+        mochiNumColorOverride: 0x00ffff,
         fromX: game.player.x,
         fromY: game.player.y,
         afterHit(run, target, damage, options) {
