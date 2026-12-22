@@ -58,24 +58,75 @@ function drawTrailSegment(line, x, y, dx, dy, length, rotation, offset, width, t
   line.alpha = alpha;
 }
 
-export function createPhantomKunaiTrailEffect(game, options, renderer, pixel) {
-  const { projectile, element } = options;
+const MAX_IDLE_PHANTOM_TRAILS = 16;
+
+function phantomAccentColor(element) {
+  return Object.hasOwn(TRAIL_COLORS, element) && elements[element] ? TRAIL_COLORS[element] : null;
+}
+
+function createTrailVisual(renderer, pixel, accented) {
   const view = renderer.createContainer();
+  try {
+    const segments = Array.from({ length: PROJECTED_BUFFER_LENGTH / PROJECTED_STRIDE - 1 }, () =>
+      Array.from({ length: accented ? 3 : 2 }, () => {
+        const sprite = renderer.createSprite();
+        view.addChild(sprite);
+        renderer.setSpriteTexture(sprite, pixel);
+        return sprite;
+      })
+    );
+    return {
+      view, segments, accented, destroyed: false,
+      trail: new PhantomKunaiTrail(), points: new Float32Array(PROJECTED_BUFFER_LENGTH), style: {}
+    };
+  } catch (error) {
+    view.destroy({ children: true, texture: false, textureSource: false });
+    throw error;
+  }
+}
+
+function resetTrailVisual(visual) {
+  const { view, segments, trail, points } = visual;
+  view.onRender = null;
+  if (view.parent) view.parent.removeChild(view);
+  view.position.set(0, 0);
+  view.scale.set(1, 1);
+  view.rotation = 0;
+  view.alpha = 1;
+  view.visible = false;
+  if ("tint" in view) view.tint = 0xffffff;
+  for (const lines of segments) {
+    for (const line of lines) {
+      line.anchor.set(0, 0.5);
+      line.position.set(0, 0);
+      line.scale.set(1, 1);
+      line.rotation = 0;
+      line.alpha = 1;
+      line.tint = 0xffffff;
+      line.visible = false;
+    }
+  }
+  trail.reset();
+  trail.records.fill(0);
+  trail.latest.fill(0);
+  trail.projected.fill(0);
+  points.fill(0);
+}
+
+function destroyTrailVisual(visual) {
+  if (visual.destroyed) return;
+  visual.destroyed = true;
+  visual.view.onRender = null;
+  visual.view.destroy({ children: true, texture: false, textureSource: false });
+}
+
+function createTrailEffect(game, options, visual, release) {
+  const { projectile, element } = options;
+  const { view, segments, trail, points, style } = visual;
   const anchor = { x: projectile.x, y: projectile.y + 30 };
-  const trail = new PhantomKunaiTrail();
-  const points = new Float32Array(PROJECTED_BUFFER_LENGTH);
-  const style = {};
-  const accentColor = Object.hasOwn(TRAIL_COLORS, element) && elements[element] ? TRAIL_COLORS[element] : null;
-  const segments = Array.from({ length: PROJECTED_BUFFER_LENGTH / PROJECTED_STRIDE - 1 }, () =>
-    Array.from({ length: 3 }, () => {
-      const sprite = renderer.createSprite();
-      renderer.setSpriteTexture(sprite, pixel);
-      sprite.anchor.set(0, 0.5);
-      sprite.visible = false;
-      view.addChild(sprite);
-      return sprite;
-    })
-  );
+  const accentColor = phantomAccentColor(element);
+  resetTrailVisual(visual);
+  view.visible = true;
   const project = (x, y, lift, output) => {
     const point = game.screenPos(x, y, lift);
     output[0] = point.x;
@@ -87,12 +138,10 @@ export function createPhantomKunaiTrailEffect(game, options, renderer, pixel) {
     destroy() {
       if (disposed) return;
       disposed = true;
-      view.onRender = null;
-      trail.reset();
-      view.destroy({ children: true });
+      release(visual);
     },
     update() {
-      if (disposed || failed || game.state === "over" || projectile.dead || projectile.view.destroyed) return true;
+      if (disposed || visual.destroyed || failed || game.state === "over" || projectile.dead || projectile.view.destroyed) return true;
       try {
         const now = game.time;
         const x = projectile.x, y = projectile.y + 30;
@@ -117,7 +166,7 @@ export function createPhantomKunaiTrailEffect(game, options, renderer, pixel) {
     }
   };
   view.onRender = () => {
-    if (disposed || failed || previousTime === undefined) return;
+    if (disposed || visual.destroyed || failed || previousTime === undefined) return;
     try {
       const count = trail.writeProjected(game.time, project, points);
       const origin = game.screenPos(anchor.x, anchor.y, effect.lift);
@@ -143,6 +192,55 @@ export function createPhantomKunaiTrailEffect(game, options, renderer, pixel) {
     }
   };
   return effect;
+}
+
+export function createPhantomKunaiTrailEffect(game, options, renderer, pixel) {
+  const visual = createTrailVisual(renderer, pixel, phantomAccentColor(options.element) !== null);
+  return createTrailEffect(game, options, visual, destroyTrailVisual);
+}
+
+export function createPhantomKunaiTrailPool(game, renderer, pixel) {
+  const idle = [[], []];
+  const active = new Set();
+  let closed = false, idleCount = 0;
+  function release(visual) {
+    if (!active.delete(visual) || visual.destroyed) return;
+    resetTrailVisual(visual);
+    if (closed || idleCount >= MAX_IDLE_PHANTOM_TRAILS) {
+      destroyTrailVisual(visual);
+      return;
+    }
+    idle[Number(visual.accented)].push(visual);
+    idleCount++;
+  }
+  return {
+    create(options) {
+      if (closed) throw new Error("Cannot use a disposed Phantom Kunai trail pool");
+      const accented = phantomAccentColor(options.element) !== null;
+      let visual = idle[Number(accented)].pop();
+      if (visual) idleCount--;
+      else visual = createTrailVisual(renderer, pixel, accented);
+      if (active.has(visual)) throw new Error("Phantom Kunai trail is already active");
+      active.add(visual);
+      try {
+        return createTrailEffect(game, options, visual, release);
+      } catch (error) {
+        release(visual);
+        throw error;
+      }
+    },
+    destroy() {
+      if (closed) return;
+      closed = true;
+      for (const visual of active) destroyTrailVisual(visual);
+      active.clear();
+      for (const group of idle) {
+        for (const visual of group) destroyTrailVisual(visual);
+        group.length = 0;
+      }
+      idleCount = 0;
+    }
+  };
 }
 
 export function showNinjaProjectileFlight(game, engine, projectile, element, phantom) {

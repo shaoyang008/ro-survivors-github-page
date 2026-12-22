@@ -69,20 +69,28 @@ function galeRicochetRadius(deityRank) {
   return galeRicochetConfig.baseRadius * (1 + galeRicochetConfig.rankRadiusStep * (deityRank - 1));
 }
 function findGaleRicochetTarget(game, position, hitSet, hitCounts, radius, allowRepeat, previousTarget) {
-  const eligible = game.enemies.filter((enemy) => enemy && !enemy.dead && !enemy.removed && !(enemy.hiddenUntil > game.time) && Math.hypot(enemy.x - position.x, enemy.y - position.y) <= radius);
-  if (allowRepeat && eligible.length === 1) {
-    const enemy = eligible[0];
-    return (hitCounts.get(enemy) ?? 0) < galeRicochetConfig.maxSingleTargetHitsPerCast
-      ? { enemy, single: true } : null;
+  let eligibleCount = 0, lone = null, best = null, bestPriority = -1, bestDistance = Infinity;
+  for (const enemy of game.enemies) {
+    if (!enemy || enemy.dead || enemy.removed || enemy.hiddenUntil > game.time) continue;
+    const distance = Math.hypot(enemy.x - position.x, enemy.y - position.y);
+    if (!(distance <= radius)) continue;
+    eligibleCount++;
+    lone = enemy;
+    if (enemy === previousTarget) continue;
+    const unhit = !hitSet.has(enemy);
+    if (!unhit && !allowRepeat) continue;
+    const priority = (unhit ? 2 : 0) + (enemy.ninjaConductionMarkUntil > game.time ? 0 : 1);
+    if (priority > bestPriority || (priority === bestPriority && distance < bestDistance)) {
+      best = enemy;
+      bestPriority = priority;
+      bestDistance = distance;
+    }
   }
-  const alternatives = eligible.filter((enemy) => enemy !== previousTarget);
-  const unhit = alternatives.filter((enemy) => !hitSet.has(enemy));
-  const poolInput = unhit.length ? unhit : allowRepeat ? alternatives : [];
-  if (!poolInput.length) return null;
-  const unmarked = poolInput.filter((enemy) => !(enemy.ninjaConductionMarkUntil > game.time));
-  const pool = unmarked.length ? unmarked : poolInput;
-  pool.sort((a, b) => Math.hypot(a.x - position.x, a.y - position.y) - Math.hypot(b.x - position.x, b.y - position.y));
-  return { enemy: pool[0], single: false };
+  if (allowRepeat && eligibleCount === 1) {
+    return (hitCounts.get(lone) ?? 0) < galeRicochetConfig.maxSingleTargetHitsPerCast
+      ? { enemy: lone, single: true } : null;
+  }
+  return best ? { enemy: best, single: false } : null;
 }
 function recordWindBladeCooldownHit(game, weapon, session, enemy) {
   if (!session.cooldownTargets || session.cooldownTargets.has(enemy)) return;

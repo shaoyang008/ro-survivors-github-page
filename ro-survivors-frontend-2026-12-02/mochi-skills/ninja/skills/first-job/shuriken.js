@@ -1,5 +1,6 @@
 import { soulSpecializationTalents } from "./soul.js";
 import { showNinjaProjectileFlight } from "../../projectile-fx.js";
+import { forEachNinjaStatus, trackNinjaStatus, untrackNinjaStatus } from "../../mechanics/active-status.js";
 
 var throwingSpecializationKey = soulSpecializationTalents.throwing.split(".").pop();
 var phantomShuriken = Object.freeze({
@@ -56,17 +57,22 @@ export function installShurikenBleedHooks(hooks) {
       dps: damage * 0.3 * (1 + game.stats.dotDmg) / 3,
       remaining: 3, tickAcc: 0
     });
+    trackNinjaStatus(game, "bleeds", enemy);
     game.dotSeen = true;
   });
   hooks.tick.push((game, delta) => {
-    for (const enemy of game.enemies) {
+    forEachNinjaStatus(game, "bleeds", enemy => {
       const stacks = enemy.ninjaShurikenBleeds;
-      if (!stacks) continue;
+      if (!stacks) {
+        untrackNinjaStatus(game, "bleeds", enemy);
+        return;
+      }
       if (enemy.dead || enemy.removed) {
         delete enemy.ninjaShurikenBleeds;
-        continue;
+        untrackNinjaStatus(game, "bleeds", enemy);
+        return;
       }
-      if (enemy.hiddenUntil > game.time) continue;
+      if (enemy.hiddenUntil > game.time) return;
       let damage = 0;
       for (let index = stacks.length - 1; index >= 0; index--) {
         const stack = stacks[index];
@@ -78,7 +84,10 @@ export function installShurikenBleedHooks(hooks) {
         damage += stack.dps * 0.5 * ticks;
         if (stack.remaining <= 1e-9) stacks.splice(index, 1);
       }
-      if (!stacks.length) delete enemy.ninjaShurikenBleeds;
+      if (!stacks.length) {
+        delete enemy.ninjaShurikenBleeds;
+        untrackNinjaStatus(game, "bleeds", enemy);
+      }
       if (damage > 0) {
         game.damageEnemy(enemy, damage * game.petrifiedMult(enemy), {
           src: "shuriken", part: "Shuriken Bleed", final: true, mochiFinalExact: true,
@@ -90,7 +99,7 @@ export function installShurikenBleedHooks(hooks) {
           }
         });
       }
-    }
+    });
   });
 }
 var shurikenSkill = {

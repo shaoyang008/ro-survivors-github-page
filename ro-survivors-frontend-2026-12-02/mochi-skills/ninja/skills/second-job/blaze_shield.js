@@ -103,7 +103,17 @@ function updateMarks(game, state) {
   state.fields = state.fields.filter(field =>
     field.expiresAt > game.time && isNinjaSkillSceneCurrent(game, field.scene));
   const inside = new Set();
-  for (const field of state.fields) {
+  for (let index = 0; index < state.fields.length; index++) {
+    const field = state.fields[index];
+    let duplicate = false;
+    for (let prior = 0; prior < index; prior++) {
+      const previous = state.fields[prior];
+      if (previous.x === field.x && previous.y === field.y && previous.radius === field.radius) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) continue;
     for (const enemy of game.enemiesInRadius(field.x, field.y, field.radius)) {
       if (enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time || inside.has(enemy)) continue;
       inside.add(enemy);
@@ -114,6 +124,33 @@ function updateMarks(game, state) {
     }
   }
   state.inside = inside;
+}
+
+function findPillarTarget(game, candidates) {
+  const eligible = enemy =>
+    !enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time);
+  let target = null, targetStacks;
+  for (const enemy of candidates) {
+    if (!eligible(enemy)) continue;
+    if (!target) {
+      target = enemy;
+      continue;
+    }
+    if (targetStacks === undefined) targetStacks = queryNinjaBurnMark(game, target)?.stacks ?? 0;
+    const stacks = queryNinjaBurnMark(game, enemy)?.stacks ?? 0;
+    if (!Number.isFinite(targetStacks) || !Number.isFinite(stacks) ||
+        !Number.isFinite(target.hp) || !Number.isFinite(enemy.hp)) {
+      // Preserve the original sort semantics for non-finite values.
+      return candidates.filter(eligible).sort((a, b) =>
+        (queryNinjaBurnMark(game, b)?.stacks ?? 0) - (queryNinjaBurnMark(game, a)?.stacks ?? 0) || b.hp - a.hp
+      )[0] ?? null;
+    }
+    if (stacks > targetStacks || (stacks === targetStacks && enemy.hp > target.hp)) {
+      target = enemy;
+      targetStacks = stacks;
+    }
+  }
+  return target;
 }
 
 export function ninjaBlazeBurnAcceleration(game, enemy) {
@@ -226,10 +263,7 @@ export const blazeShieldSkill = {
           game.schedule(pillar * stats.pillarInterval, () => {
             if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, field.scene) ||
                 game.time > field.expiresAt + 1e-9) return;
-            const targets = game.enemiesInRadius(x, y, radius).filter(enemy =>
-              !enemy.dead && !enemy.removed && enemy.hp > 0 && !(enemy.hiddenUntil > game.time));
-            targets.sort((a, b) => (queryNinjaBurnMark(game, b)?.stacks ?? 0) - (queryNinjaBurnMark(game, a)?.stacks ?? 0) || b.hp - a.hp);
-            const target = targets[0];
+            const target = findPillarTarget(game, game.enemiesInRadius(x, y, radius));
             if (!target) return;
             const px = target.x, py = target.y;
             const anchor = { x: px, y: py };

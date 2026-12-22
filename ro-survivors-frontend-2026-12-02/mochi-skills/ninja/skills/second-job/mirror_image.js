@@ -186,11 +186,23 @@ function createAutonomousCloneController(game, config) {
     const farFromPlayer = Math.hypot(clone.x - player.x, clone.y - player.y) > leash;
     let target = null;
     if (!farFromPlayer) {
-      target = world.enemiesInRadius(player.x, player.y, config.engageRadiusMeters * units)
-        .filter(enemy => livingTarget(enemy, world))
-        .sort((a, b) =>
-          Math.hypot(a.x - clone.x, a.y - clone.y) -
-          Math.hypot(b.x - clone.x, b.y - clone.y))[0] ?? null;
+      let nearest = Infinity;
+      const candidates = world.enemiesInRadius(player.x, player.y, config.engageRadiusMeters * units);
+      for (const enemy of candidates) {
+        if (!livingTarget(enemy, world)) continue;
+        const distance = Math.hypot(enemy.x - clone.x, enemy.y - clone.y);
+        if (!Number.isFinite(distance)) {
+          target = candidates.filter(candidate => livingTarget(candidate, world))
+            .sort((a, b) =>
+              Math.hypot(a.x - clone.x, a.y - clone.y) -
+              Math.hypot(b.x - clone.x, b.y - clone.y))[0] ?? null;
+          break;
+        }
+        if (!target || distance < nearest) {
+          target = enemy;
+          nearest = distance;
+        }
+      }
     }
 
     const walk = world.walk;

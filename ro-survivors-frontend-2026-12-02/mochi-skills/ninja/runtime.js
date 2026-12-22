@@ -23,6 +23,7 @@ import {ninjaBranches} from "./talents/index.js";
 import {chuninBranches} from "./talents/chunin.js";
 import {installNinjaMarkRuntimeHooks,ninjaMarkVisualTint} from "./mechanics/elemental-marks.js";
 import {installChuninCombatHooks} from "./mechanics/chunin-combat.js";
+import {installNinjaStatusLifecycle} from "./mechanics/active-status.js";
 
 import {defineClassContent,registerActive,registerPassive} from "../registry/index.js";
 
@@ -114,6 +115,7 @@ export function registerMochiNinjaSkills(r){
   // modifiers remain local to the Ninja adapter.
   ninjaHooks.tick=r.hooks.tick;ninjaHooks.kill=r.hooks.kill;
   ninjaHooks.damageMult=r.hooks.damageMult;
+  installNinjaStatusLifecycle(r.hooks);
   installNinjaMarkRuntimeHooks(ninjaHooks,{talentValue:engine.talentValue,skillTags:r.tags,burnAcceleration:ninjaBlazeBurnAcceleration});
   installChuninCombatHooks(ninjaHooks,r.tags);
   installThrowCoinsHooks(ninjaHooks,engine);

@@ -1,4 +1,4 @@
-import { createPhantomKunaiTrailEffect } from "./projectile-fx.js";
+import { createPhantomKunaiTrailPool } from "./projectile-fx.js";
 
 // src/effects/asset-cache.js
 var imageLoads = /* @__PURE__ */ new Map();
@@ -747,7 +747,7 @@ function createGridAtlasEffect(game, options, renderer) {
 }
 function createSharedFxRuntime(game, constructors) {
   const renderer = createFxRenderer(constructors);
-  let trailPixel;
+  let trailPixel, trailPool, trailPoolLifecycleInstalled = false, trailRuntimeDisposed = false;
   const reportError = (error, options, fallback) => {
     const report = typeof options?.onError === "function" ? options.onError : (callbackError) => console.error(fallback, callbackError);
     try {
@@ -795,7 +795,36 @@ function createSharedFxRuntime(game, constructors) {
           context.fillStyle = "#ffffff";
           context.fillRect(0, 0, 1, 1);
         }
-        return attach(createPhantomKunaiTrailEffect(game, options, renderer, trailPixel), options);
+        if (trailRuntimeDisposed) throw new Error("Cannot use Ninja trail effects after game cleanup");
+        if (!trailPoolLifecycleInstalled) {
+          if (!Array.isArray(game.cleanup)) throw new Error("Missing native game cleanup registry");
+          const nativeClearFx = game.clearMochiNinjaFx;
+          const ownClearFx = Object.getOwnPropertyDescriptor(game, "clearMochiNinjaFx");
+          // Game-over can clear effects before the game instance is destroyed.
+          const clearFx = typeof nativeClearFx === "function" ? function(...args) {
+            try {
+              return nativeClearFx.apply(this, args);
+            } finally {
+              if (this === game && game.state === "over" && trailPool) {
+                trailPool.destroy();
+                trailPool = null;
+              }
+            }
+          } : null;
+          if (clearFx) game.clearMochiNinjaFx = clearFx;
+          game.cleanup.push(() => {
+            trailRuntimeDisposed = true;
+            if (trailPool) trailPool.destroy();
+            trailPool = null;
+            if (clearFx && game.clearMochiNinjaFx === clearFx) {
+              if (ownClearFx) Object.defineProperty(game, "clearMochiNinjaFx", ownClearFx);
+              else delete game.clearMochiNinjaFx;
+            }
+          });
+          trailPoolLifecycleInstalled = true;
+        }
+        if (!trailPool) trailPool = createPhantomKunaiTrailPool(game, renderer, trailPixel);
+        return attach(trailPool.create(options), options);
       } catch (error) {
         reportError(error, options, "Kunai trail creation failed.");
         return null;

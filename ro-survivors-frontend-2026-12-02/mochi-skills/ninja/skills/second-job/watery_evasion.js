@@ -1,4 +1,5 @@
 import { applyNinjaFrostMark } from "../../mechanics/elemental-marks.js";
+import { trackNinjaStatus } from "../../mechanics/active-status.js";
 import { captureNinjaSkillScene, isNinjaSkillSceneCurrent, installNinjaSkillSceneCleanup } from "../../mechanics/skill-lifecycle.js";
 import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
 import { registerEnemyOutputModifier } from "../../../engine/enemy-output.js";
@@ -63,6 +64,7 @@ function stateFor(game) {
       effects: new Set(),
       nextMark: new WeakMap(),
       inside: new Set(),
+      scratch: [],
       slowed: new Set(),
       pressure: new WeakMap(),
       nextWhirlpoolDamage: new WeakMap()
@@ -142,73 +144,87 @@ function updateFields(game, state, engine, delta = 0) {
       releaseSurge(game, state, field, engine);
     }
   }
-  const visited = new Set();
-  const whirlpoolVisited = new Set();
-  const pullVisited = new Set();
-  for (const field of state.fields) {
-    if (game.stats.ext.ninja_chunin_deepwater_pressure) {
-      if (!field.pressureVisual) {
-        field.pressureVisual = playGroundVisual(game, engine, state, field, "pressure_overlay",
-          { loop: true, expiresAt: field.expiresAt, alpha: 0.65 });
-      }
-    } else if (field.pressureVisual) {
-      field.pressureVisual.destroy();
-      field.pressureVisual = null;
-    }
-    for (const enemy of game.enemiesInRadius(field.x, field.y, field.radius)) {
-      if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
-      if (enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time) continue;
-      if (!visited.has(enemy)) {
-        visited.add(enemy);
-        enemy.ninjaWaterSlowUntil = game.time + config.slowLinger;
-        state.slowed.add(enemy);
-        if ((!state.inside.has(enemy) || (state.nextMark.get(enemy) ?? -Infinity) <= game.time) &&
-            applyNinjaFrostMark(game, enemy, null, true)) {
-          state.nextMark.set(enemy, game.time + field.markInterval);
+  // Lease separate sets for nested updates caused by damage callbacks.
+  const scratch = state.scratch.pop() ?? {
+    visited: new Set(), whirlpoolVisited: new Set(), pullVisited: new Set()
+  };
+  const { visited, whirlpoolVisited, pullVisited } = scratch;
+  try {
+    for (const field of state.fields) {
+      if (game.stats.ext.ninja_chunin_deepwater_pressure) {
+        if (!field.pressureVisual) {
+          field.pressureVisual = playGroundVisual(game, engine, state, field, "pressure_overlay",
+            { loop: true, expiresAt: field.expiresAt, alpha: 0.65 });
         }
-        if (game.stats.ext.ninja_chunin_deepwater_pressure) {
-          let pressure = state.pressure.get(enemy);
-          if (!pressure) {
-            pressure = { stacks: 0, next: game.time + config.pressureInterval };
-            state.pressure.set(enemy, pressure);
-          }
-          if (game.time >= pressure.next) {
-            pressure.stacks = Math.min(config.pressureMaxStacks, pressure.stacks + 1);
-            pressure.next = game.time + config.pressureInterval;
-            game.damageEnemy(enemy, field.pressureDamage * pressure.stacks, {
-              ...field.hit, src: "water_escape", part: "Deepwater Pressure", fromX: field.x, fromY: field.y
-            });
-            if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
-          }
-        }
+      } else if (field.pressureVisual) {
+        field.pressureVisual.destroy();
+        field.pressureVisual = null;
       }
-      if (field.whirlpool && !whirlpoolVisited.has(enemy) &&
-          (state.nextWhirlpoolDamage.get(enemy) ?? -Infinity) <= game.time) {
-        whirlpoolVisited.add(enemy);
-        state.nextWhirlpoolDamage.set(enemy, game.time + field.whirlpoolInterval);
-        game.damageEnemy(enemy, field.whirlpoolDamage, {
-          ...field.hit, src: "water_escape", part: "Whirlpool",
-          fromX: field.x, fromY: field.y
-        });
+      for (const enemy of game.enemiesInRadius(field.x, field.y, field.radius)) {
         if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
-      }
-      if (field.whirlpool && !enemy.def?.boss && !enemy.def?.t3 && !pullVisited.has(enemy)) {
-        pullVisited.add(enemy);
-        const dx = field.x - enemy.x, dy = field.y - enemy.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance > 0 && delta > 0 && Number.isFinite(delta)) {
-          const force = field.pullAcceleration * delta / distance;
-          enemy.kx = Math.max(-2000, Math.min(2000, (enemy.kx ?? 0) + dx * force));
-          enemy.ky = Math.max(-2000, Math.min(2000, (enemy.ky ?? 0) + dy * force));
+        if (enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time) continue;
+        if (!visited.has(enemy)) {
+          visited.add(enemy);
+          enemy.ninjaWaterSlowUntil = game.time + config.slowLinger;
+          state.slowed.add(enemy);
+          trackNinjaStatus(game, "marks", enemy);
+          if ((!state.inside.has(enemy) || (state.nextMark.get(enemy) ?? -Infinity) <= game.time) &&
+              applyNinjaFrostMark(game, enemy, null, true)) {
+            state.nextMark.set(enemy, game.time + field.markInterval);
+          }
+          if (game.stats.ext.ninja_chunin_deepwater_pressure) {
+            let pressure = state.pressure.get(enemy);
+            if (!pressure) {
+              pressure = { stacks: 0, next: game.time + config.pressureInterval };
+              state.pressure.set(enemy, pressure);
+            }
+            if (game.time >= pressure.next) {
+              pressure.stacks = Math.min(config.pressureMaxStacks, pressure.stacks + 1);
+              pressure.next = game.time + config.pressureInterval;
+              game.damageEnemy(enemy, field.pressureDamage * pressure.stacks, {
+                ...field.hit, src: "water_escape", part: "Deepwater Pressure", fromX: field.x, fromY: field.y
+              });
+              if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
+            }
+          }
+        }
+        if (field.whirlpool && !whirlpoolVisited.has(enemy) &&
+            (state.nextWhirlpoolDamage.get(enemy) ?? -Infinity) <= game.time) {
+          whirlpoolVisited.add(enemy);
+          state.nextWhirlpoolDamage.set(enemy, game.time + field.whirlpoolInterval);
+          game.damageEnemy(enemy, field.whirlpoolDamage, {
+            ...field.hit, src: "water_escape", part: "Whirlpool",
+            fromX: field.x, fromY: field.y
+          });
+          if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
+        }
+        if (field.whirlpool && !enemy.def?.boss && !enemy.def?.t3 && !pullVisited.has(enemy)) {
+          pullVisited.add(enemy);
+          const dx = field.x - enemy.x, dy = field.y - enemy.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance > 0 && delta > 0 && Number.isFinite(delta)) {
+            const force = field.pullAcceleration * delta / distance;
+            enemy.kx = Math.max(-2000, Math.min(2000, (enemy.kx ?? 0) + dx * force));
+            enemy.ky = Math.max(-2000, Math.min(2000, (enemy.ky ?? 0) + dy * force));
+          }
         }
       }
     }
+    for (const enemy of state.inside) if (!visited.has(enemy)) state.pressure.delete(enemy);
+    for (const enemy of state.slowed) {
+      if (enemy.dead || enemy.removed || !(enemy.ninjaWaterSlowUntil > game.time)) {
+        delete enemy.ninjaWaterSlowUntil;
+        state.slowed.delete(enemy);
+      }
+    }
+    scratch.visited = state.inside;
+    state.inside = visited;
+  } finally {
+    scratch.visited.clear();
+    whirlpoolVisited.clear();
+    pullVisited.clear();
+    if (states.get(game) === state) state.scratch.push(scratch);
   }
-  for (const enemy of state.inside) if (!visited.has(enemy)) state.pressure.delete(enemy);
-  for (const enemy of state.slowed) {
-    if (enemy.dead || enemy.removed || enemy.ninjaWaterSlowUntil <= game.time) state.slowed.delete(enemy);
-  }
-  state.inside = visited;
 }
 
 export function installWateryEvasionHooks(hooks, engine) {
