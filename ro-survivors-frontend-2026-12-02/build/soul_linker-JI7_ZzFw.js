@@ -6743,7 +6743,7 @@ let n=0,r=.4+(__mochiHomunSlot<0?0:((__mochiHomunSlot*.618033988749895)%1)*e.eve
 const mochiMageDeityTuning=Object.freeze({
   stormInterval:.5,stormRadius:.75,stormDamage:1.20,stormSpeed:.18,
   meteorSeconds:4,meteorInterval:.5,meteorRatio:.22,
-  pillarLinks:5,pillarLinkRange:340,pillarLinkWidth:23,pillarLinkRatio:.65,
+  pillarLinks:5,pillarLinkRange:500,pillarLinkWidth:23,pillarLinkRatio:.65,
   frostChance:.20,frostShieldPer:.025,frostShieldCap:.35,frostShieldSeconds:8,
   shockDuration:5,shockBonus:.25,shockRadius:80
 });
@@ -6781,7 +6781,7 @@ function mochiMageLinks(game,source,rank,damage,hit,r){
   const options=[...active].filter(p=>p!==source&&p.active&&p.expires>game.time&&Math.hypot(p.x-source.x,p.y-source.y)<=t.pillarLinkRange);
   // Native deterministic combat PRNG, not cosmetic Math.random.
   for(let i=0;i<Math.min(t.pillarLinks,options.length);i++){
-    const j=i+Math.floor(Ha()*(options.length-i));[options[i],options[j]]=[options[j],options[i]];
+    const j=mochiWizardChoosePillar(options,i,source);[options[i],options[j]]=[options[j],options[i]];
     const target=options[i],dx=target.x-source.x,dy=target.y-source.y,len=Math.hypot(dx,dy),w=t.pillarLinkWidth;
     if(len<1)continue;
     if(!game.fxRoom||game.fxRoom()){
@@ -6789,8 +6789,22 @@ function mochiMageLinks(game,source,rank,damage,hit,r){
     const draw=new fs(g,330,k=>{
       const a=game.screenPos(source.x,source.y),b=game.screenPos(target.x,target.y),sc=game.pixelScale(source.x,source.y);
       g.clear();if(!(sc>0))return;
-      g.moveTo(0,0).lineTo((b.x-a.x)/sc,(b.y-a.y)/sc).stroke({color:0xff5b16,width:14,alpha:.65*(1-k)});
-      g.moveTo(0,0).lineTo((b.x-a.x)/sc,(b.y-a.y)/sc).stroke({color:0xffdb76,width:5,alpha:1-k});
+      const dx=(b.x-a.x)/sc,dy=(b.y-a.y)/sc,len=Math.hypot(dx,dy);
+      if(len<1)return;
+      const steps=Math.max(4,Math.min(22,Math.ceil(len/18))),fade=1-k;
+      // Small visual-only flame wavering around the actual straight hit segment.
+      for(const [color,width,alpha] of [[0xe83d0c,13,.38],[0xff781d,6,.8],[0xffe4a0,2.2,.96]]){
+        g.moveTo(0,0);
+        for(let j=1;j<=steps;j++){
+          const t=j/steps,w=Math.sin(t*Math.PI)*Math.sin(t*29-k*15)*3.5;
+          g.lineTo(dx*t-dy/len*w,dy*t+dx/len*w);
+        }
+        g.stroke({color,width,alpha:alpha*fade});
+      }
+      for(let j=0;j<7;j++){
+        const u=(k*2.2+j/7)%1,px=dx*u,py=dy*u;
+        g.circle(px,py-3-3*Math.sin(u*17+k*9),1.8).fill({color:0xffcd65,alpha:.8*fade});
+      }
     });draw.anchor=source;draw.upright=true;game.addFx(draw); }
     for(const e of game.enemiesInRadius((source.x+target.x)/2,(source.y+target.y)/2,len/2+w+20)){
       if(mochiMageDead(e)||e.hiddenUntil>game.time)continue;
@@ -6834,7 +6848,7 @@ class MochiMageFrostNova extends Ao{
 
 Ae("meteor_storm","Meteor Storm","wz_meteor",{cd:14,type:"aoe",tags:["ground","area","magic","fire"],cast:["area","fire"],effects:[{key:"stun",label:"Probabilidad de aturdir",base:.1,step:.05,max:.6,fmt:"pct"}]},t=>t===1?"Meteoros que caen al azar sobre un grupo de enemigos: cada uno revienta en área y puede aturdir.":"+1 meteoro y +15% daño.",t=>new MochiMageMeteor(t,{cd:F(14),dmg:oe(34,.15),ticks:e=>4+Math.floor(e/2),interval:.32,area:oe(130,.06),tickRadius:62,delay:.3,sound:"meteor",hit:(e,a)=>({stun:1.2,stunChance:a.eff("stun"),knock:90,...Ba.FIREHIT}),fxTick:(e,a,o,s)=>Nf(["str_meteor1","str_meteor2","str_meteor3","str_meteor4"],a,o,s/70,0)}));/* MOCHI_MAGE_BASE_SPELLS_V1: native spell classes, no deity changes. */
 const mochiMageSpellTuning = Object.freeze({
-  stormInterval:.5, stormDurationStep:.28, vermilionInterval:.8, vermilionHits:10,
+  stormInterval:.5, stormDurationStep:.28, vermilionInterval:1.2, vermilionHits:10,
   vermilionHitGap:.04, vermilionRehit:4, pillarLife:9,
   pillarCheck:.15, pillarTrigger:32, pillarHits:4, pillarHitGap:.18
 });
@@ -6843,49 +6857,67 @@ function mochiMageVisual(game,g,x,y,ms,animate,upright=true){
   const fx=new fs(g,ms,animate);
   fx.anchor={x,y};fx.upright=upright;game.addFx(fx);return fx;
 }
+/* MOCHI_WIZARD_VFX_V1 */
 function mochiMageIceNova(game,x,y,r){
-  if(game.fxRoom&&!game.fxRoom())return;
-  const g=new Qe(),spikes=[];
-  for(let i=0;i<24;i++){
-    const a=i*2.399963229728653,d=r*(i<8?.40:.84),h=(i<8?41:54)*(1+(i%4)*.12);
-    spikes.push({x:x+Math.cos(a)*d,y:y+Math.sin(a)*d,h,delay:(i%5)*.023,lean:Math.sin(a)*.28});
+  if(globalThis.__roHeadless||(game.fxRoom&&!game.fxRoom()))return;
+  const data=Ma.str("str_freeze");if(!data)return;
+  // A single Ao hit stays unchanged. Only the visual is distributed at world-space anchors.
+  const count=8,scale=Math.max(.65,Math.min(1.65,r/150*1.05));
+  for(let i=0;i<count;i++){
+    const a=i*Math.PI*2/count+(i%2)*.07,d=r*(i%2?.69:.53);
+    const px=x+Math.cos(a)*d,py=y+Math.sin(a)*d;
+    const fx=Ea("str_freeze",px,py,scale,0);if(!fx)continue;
+    fx.anchor={x:px,y:py};fx.upright=true;
+    const update=fx.update.bind(fx);let delay=(i%4)*24;
+    if(delay)fx.view.visible=false;
+    fx.update=ms=>{if(delay>0){delay-=ms;if(delay>0)return false;ms=-delay;delay=0;fx.view.visible=true;}return update(ms)};
+    game.addFx(fx);
   }
-  let elapsed=0;
-  game.addFx({view:g,anchor:{x,y},upright:true,update(ms){
-    elapsed+=ms;const t=elapsed/850;g.clear();if(t>=1)return true;
-    const c=game.screenPos(x,y,0),sc=game.pixelScale(x,y);
-    if(!(sc>0))return false;
-    const fade=t<.52?1:(1-t)/.48;
-    for(const p of spikes){
-      const k=Math.max(0,Math.min(1,(t-p.delay)*9));if(k<=0)continue;
-      const q=game.screenPos(p.x,p.y,0),s=Math.min(2.5,game.pixelScale(p.x,p.y))/sc;if(!(s>0))continue;
-      const px=(q.x-c.x)/sc,py=(q.y-c.y)/sc,h=p.h*s*k,w=h*.28,tip=px+p.lean*h;
-      g.circle(px,py-3,h*.5).fill({color:0x8bdcff,alpha:.11*fade});
-      g.poly([px-w,py,px-w*.6,py-h*.56,tip,py-h,px+w*.77,py-h*.46,px+w,py]).fill({color:0x72caff,alpha:.88*fade});
-      g.poly([px-w,py,tip,py-h,px+w*.12,py-h*.22,px,py]).fill({color:0xe1faff,alpha:.95*fade});
-      g.poly([px,py,tip,py-h,px+w,py,px+w*.12,py-h*.22]).fill({color:0x2a8ac5,alpha:.8*fade});
-      if(t>.48){const u=(t-.48)*h;for(let j=0;j<3;j++){
-        const dx=(j-1)*u*1.3,dy=-h*.6-u*(1+j*.12);
-        g.poly([px+dx,py+dy-4,px+dx+3,py+dy,px+dx,py+dy+4]).fill({color:0xcffaff,alpha:fade});
-      }}
-    }
-    return false;
-  }});
 }
 function mochiMageFireBurst(game,x,y,r){
-  const gfx=new Qe();
-  return mochiMageVisual(game,gfx,x,y,840,t=>{
-    gfx.clear();const up=Math.min(1,t*7),fade=Math.max(0,1-t),w=r*.55;
-    for(let i=0;i<7;i++){
-      const dx=(i-3)*w*.24, h=(r*1.65+Math.sin(i*2.7)*r*.42)*up;
-      const lean=Math.sin(i*2.1+t*9)*w*.2;
-      gfx.poly([dx-w*.34,0,dx-w*.25,-h*.42,dx+lean,-h,dx+w*.29,-h*.35,dx+w*.35,0]).fill({color:i%2?0xff5724:0xff922f,alpha:fade*.72});
-      gfx.poly([dx-w*.13,0,dx+lean*.5,-h*.7,dx+w*.13,0]).fill({color:0xffe2a0,alpha:fade*.9});
+  if(globalThis.__roHeadless||(game.fxRoom&&!game.fxRoom()))return;
+  const fx=Ea("mochi_firepillar",x,y,r/205,0);if(!fx)return;
+  fx.anchor={x,y};fx.upright=true;
+  const update=fx.update.bind(fx);let wrappers=null;
+  fx.update=ms=>{
+    const done=update(ms);
+    if(fx.built&&fx.sprites&&!wrappers)wrappers=fx.sprites.map(sprite=>{
+      if(!sprite)return null;const p=new fe();
+      fx.inner.addChildAt(p,fx.inner.getChildIndex(sprite));p.addChild(sprite);return p;
+    });
+    if(wrappers){
+      const squash=game.world3d.groundSquashAt(x,y);
+      wrappers.forEach((p,i)=>{if(!p)return;
+        p.scale.set(1,[1,2,6,7].includes(i)?squash:.72);
+      });
     }
-  });
+    return done;
+  };
+  game.addFx(fx);
 }
 /* MOCHI_MAGE_TEXTURE_ORB_FIX_V1 */
 function mochiMageThunderOrb(){
+  const data=Ma.str("mochi_jupitel");
+  const root=new fe();let fx=null,age=0,fallback=null;
+  if(!data?.ready){fallback=mochiMageThunderOrbFallback();root.addChild(fallback);}
+  root.update=ms=>{
+    if(!Number.isFinite(ms)||ms<0)return;
+    if(!fx&&data?.ready){
+      if(fallback){fallback.destroy({children:true});fallback=null;}
+      // Imported artwork is centered at (320,240), native origin is (320,320).
+      // Offset just the child artwork; FP collision and projectile transforms stay native.
+      const scale=.25;
+      fx=new i1(data,0,80*scale,scale);
+      root.addChild(fx.view);
+    }
+    if(!fx){fallback?.update?.(ms);return;}
+    const period=Math.max(1,(fx.end+1)*1000/data.fps);
+    age=(age+ms)%period;
+    fx.t=age;fx.update(0);
+  };
+  root.update(0);return root;
+}
+function mochiMageThunderOrbFallback(){
   const root=new fe(),core=new Qe(),ring=new Qe(),bank=new fe(),variants=[];
   // All geometry is built once per projectile. Tick only transforms/visibility.
   core.circle(0,0,23).fill({color:0x315fff,alpha:.13});
@@ -7044,7 +7076,7 @@ class MochiMageAreaWaves extends Cn{
     this.shot=mobile?{kind:"self",r}:{kind:"ground",x,y,r};
     Zo(game,x,y);game.player.cast();if(s.sound)he.play(s.sound,.45,2);
     const total=verm?(n-1)*interval+(waveHits-1)*t.vermilionHitGap+.35:duration;
-    const fx=mochiMageImportedFX(game,verm?"mochi_vermilion":"mochi_stormgust",x,y,r,total,verm?185:150,verm?3.1:2.9);
+    const fx=mochiMageImportedFX(game,verm?"mochi_vermilion":"mochi_stormgust",x,y,r,total,verm?185:150,verm?4.31:2.9);
     // Actual radius and the same lifetime as the scheduled waves / pulses.
     const ringAnchor=mobile?game.player:{x,y},ringUntil=game.time+total;
     mochiWizardGroundRing(game,ringAnchor,()=>r,()=>game.time<ringUntil,verm?0xffc66b:0x9bdcff,verm?.78:.40);
@@ -7073,7 +7105,36 @@ class MochiMageAreaWaves extends Cn{
     return true;
   }
 }
+function mochiWizardPillarSpots(base,r,count){
+  const result=[{x:base.x,y:base.y}];
+  const radius=r*(1.9+.68*Math.sqrt(Math.max(0,count-1))),minGap=r*1.45;
+  for(let i=1;i<count;i++){
+    let best=null,bestGap=-1;
+    for(let j=0;j<16;j++){
+      const a=Ha()*Math.PI*2,d=radius*Math.sqrt(Ha());
+      const p={x:base.x+Math.cos(a)*d,y:base.y+Math.sin(a)*d};
+      let gap=Infinity;
+      for(const q of result)gap=Math.min(gap,Math.hypot(p.x-q.x,p.y-q.y));
+      if(gap>bestGap){best=p;bestGap=gap;}
+      if(gap>=minGap)break;
+    }
+    result.push(best);
+  }
+  return result;
+}
+function mochiWizardChoosePillar(options,i,source){
+  let total=0;
+  const weights=[];
+  for(let j=i;j<options.length;j++){
+    const p=options[j],d=Math.hypot(p.x-source.x,p.y-source.y);
+    const w=.15+(d/500)**2;weights.push(w);total+=w;
+  }
+  let roll=Ha()*total;
+  for(let j=i;j<options.length;j++){roll-=weights[j-i];if(roll<0)return j;}
+  return options.length-1;
+}
 class MochiMageFirePillar extends Cn{
+  aim(game){if(!globalThis.__roHeadless)Ma.str("mochi_firepillar");return super.aim(game);}
   aspects(){return ["dmg","cd","count","area","duration"]}
   countUnit(){return "pilar"}
   radii(game){
@@ -7086,9 +7147,7 @@ class MochiMageFirePillar extends Cn{
     hit.src=this.id;
     const count=Math.max(1,Math.round(1+m.count)),life=t.pillarLife*(1+m.duration);
     this.shot={kind:"ground",x:base.x,y:base.y,r};Zo(game,base.x,base.y);game.player.cast();he.play("fire_pillar",.25,2);
-    for(let i=0;i<count;i++){
-      const angle=i*2.399963229728653,dist=i===0?0:r*.9*Math.sqrt(i);
-      const x=base.x+Math.cos(angle)*dist,y=base.y+Math.sin(angle)*dist;
+    for(const {x,y} of mochiWizardPillarSpots(base,r,count)){
       const expires=game.time+life,trigger=t.pillarTrigger*game.stats.areaMult*(1+m.area*.35);
       let active=true;
       const trap={x,y,active:true,expires},registry=game.mochiMagePillars??(game.mochiMagePillars=new Set());registry.add(trap);
@@ -7118,7 +7177,7 @@ class MochiMageFirePillar extends Cn{
 }
 /* END MOCHI_MAGE_BASE_SPELLS_V1 */
 
-Ae("fire_pillar","Fire Pillar","wz_firepillar",{cd:9,type:"aoe",tags:["ground","area","magic","fire"],cast:["area","fire"]},t=>t===1?"Colocas un pilar que estalla al acercarse un enemigo y golpea cuatro veces. Count añade pilares.":"+20% daño y +8% área.",t=>new MochiMageFirePillar(t,{cd:F(9),dmg:oe(17,.2),ticks:F(1),interval:.18,area:F(0),tickRadius:58,delay:.35,scatter:!1,sound:"fire_pillar",hit:()=>({knock:30,...Ba.FIREHIT}),fxStart:(e,a,o,s,n)=>C1("fx_firepillar",s,n,{ms:1100,ground:!0}),fxTick:(e,a,o)=>Ea("str_firehit",a,o,.8,0)}));Ae("frost_nova","Frost Nova","wz_frostnova",{cd:12,type:"aoe",tags:["aura","area","magic","water"],cast:["single","water"],effects:[{key:"freeze",label:"Probabilidad de congelar",base:.6,step:.06,max:1,fmt:"pct"}]},t=>t===1?"Estallido de hielo a tu alrededor: daña y congela a los enemigos cercanos 2 s.":"+20% daño y +8% área.",t=>new MochiMageFrostNova(t,{halo:12576511,cd:F(12),dmg:oe(20,.2),radius:oe(150,.08),sound:"ef_frostdiver",hit:(e,a)=>({freeze:2,freezeChance:a.eff("freeze"),sounds:["hit_fist3","hit_fist4"]}),fx:(e,a,o,r)=>mochiMageIceNova(e,a,o,r)}));Ae("storm_gust","Storm Gust","wz_stormgust",{cd:16,type:"zone",tags:["ground","area","magic","water","persistent"],cast:["area","water"],effects:[{key:"freeze",label:"Probabilidad de congelar",base:.12,step:.03,max:.45,fmt:"pct"}]},t=>t===1?"Una ventisca golpea repetidamente a todos los enemigos dentro del área; puede congelar y empujar.":"+0,56 s de duración cada dos niveles y +15% daño.",t=>new MochiMageAreaWaves(t,{cd:F(16),dmg:oe(12,.15),ticks:e=>10+2*Math.floor(e/2),interval:.5,area:oe(150,.06),tickRadius:70,sound:"ef_frostdiver",hit:(e,a)=>({freeze:1.5,freezeChance:a.eff("freeze"),slow:1,knock:60,sounds:["hit_fist3","hit_fist4"]}),fxTick:(e,a,o,s)=>es(a,o,Xa("tex_ice"),6,13625599,700,64,s/140)}));Ae("jupitel_thunder","Jupitel Thunder","wz_jupitel",{cd:6,type:"projectile",tags:["projectile","single","pierce","magic","wind"],cast:["single","wind"]},t=>t===1?"Esfera de rayo hacia el enemigo más cercano: mucho daño y lo manda lejos. Atraviesa a un enemigo.":"+20% daño.",t=>new Gt(t,{cd:F(6),dmg:oe(52,.2),count:F(1),speed:460,aim:"spread",pierce:F(1),radius:16,life:1.4,view:()=>mochiMageThunderOrb(),orient:null,sound:"ef_lightbolt",hit:()=>({knock:320,hitFx:(e,a)=>mochiMageThunderImpact(e,a),sounds:["hit_fist1","hit_fist2"]})}));Ae("lord_of_vermilion","Lord of Vermilion","wz_vermilion",{cd:18,type:"aoe",tags:["ground","area","magic","wind"],cast:["area","wind"],effects:[{key:"blind",label:"Probabilidad de cegar",base:.15,step:.05,max:.6,fmt:"pct"}]},t=>t===1?"Cuatro oleadas de rayos, diez golpes por enemigo y oleada; cada objetivo puede recibir otra oleada tras 4 s. Count añade oleadas.":"+15% daño; cada dos niveles +1 oleada.",t=>new MochiMageAreaWaves(t,{cd:F(18),dmg:oe(18,.15),ticks:e=>4+Math.floor((e-1)/2),interval:.8,area:oe(185,.06),tickRadius:55,sound:"magician_thunderstorm",hit:(e,a)=>({blind:2,blindChance:a.eff("blind"),...Ba.WINDHIT}),fxTick:(e,a,o)=>(ik(["ef_lightbolt"],.2,2),Ea("str_lightning",a,o,.6,0))}));/* MOCHI_MAGE_BASE_DESCRIPTIONS_V1 */
+Ae("fire_pillar","Fire Pillar","wz_firepillar",{cd:9,type:"aoe",tags:["ground","area","magic","fire"],cast:["area","fire"]},t=>t===1?"Colocas un pilar que estalla al acercarse un enemigo y golpea cuatro veces. Count añade pilares.":"+20% daño y +8% área.",t=>new MochiMageFirePillar(t,{cd:F(9),dmg:oe(17,.2),ticks:F(1),interval:.18,area:F(0),tickRadius:58,delay:.35,scatter:!1,sound:"fire_pillar",hit:()=>({knock:30,...Ba.FIREHIT}),fxStart:(e,a,o,s,n)=>C1("fx_firepillar",s,n,{ms:1100,ground:!0}),fxTick:(e,a,o)=>Ea("str_firehit",a,o,.8,0)}));Ae("frost_nova","Frost Nova","wz_frostnova",{cd:12,type:"aoe",tags:["aura","area","magic","water"],cast:["single","water"],effects:[{key:"freeze",label:"Probabilidad de congelar",base:.6,step:.06,max:1,fmt:"pct"}]},t=>t===1?"Estallido de hielo a tu alrededor: daña y congela a los enemigos cercanos 2 s.":"+20% daño y +8% área.",t=>new MochiMageFrostNova(t,{halo:12576511,cd:F(12),dmg:oe(20,.2),radius:oe(150,.08),sound:"ef_frostdiver",hit:(e,a)=>({freeze:2,freezeChance:a.eff("freeze"),sounds:["hit_fist3","hit_fist4"]}),fx:(e,a,o,r)=>mochiMageIceNova(e,a,o,r)}));Ae("storm_gust","Storm Gust","wz_stormgust",{cd:16,type:"zone",tags:["ground","area","magic","water","persistent"],cast:["area","water"],effects:[{key:"freeze",label:"Probabilidad de congelar",base:.12,step:.03,max:.45,fmt:"pct"}]},t=>t===1?"Una ventisca golpea repetidamente a todos los enemigos dentro del área; puede congelar y empujar.":"+0,56 s de duración cada dos niveles y +15% daño.",t=>new MochiMageAreaWaves(t,{cd:F(16),dmg:oe(12,.15),ticks:e=>10+2*Math.floor(e/2),interval:.5,area:oe(150,.06),tickRadius:70,sound:"ef_frostdiver",hit:(e,a)=>({freeze:1.5,freezeChance:a.eff("freeze"),slow:1,knock:60,sounds:["hit_fist3","hit_fist4"]}),fxTick:(e,a,o,s)=>es(a,o,Xa("tex_ice"),6,13625599,700,64,s/140)}));Ae("jupitel_thunder","Jupitel Thunder","wz_jupitel",{cd:6,type:"projectile",tags:["projectile","single","pierce","magic","wind"],cast:["single","wind"]},t=>t===1?"Esfera de rayo hacia el enemigo más cercano: mucho daño y lo manda lejos. Atraviesa a un enemigo.":"+20% daño.",t=>new Gt(t,{cd:F(6),dmg:oe(52,.2),count:F(1),speed:460,aim:"spread",pierce:F(1),radius:16,life:1.4,view:()=>mochiMageThunderOrb(),orient:null,sound:"ef_lightbolt",hit:()=>({knock:320,hitFx:(e,a)=>mochiMageThunderImpact(e,a),sounds:["hit_fist1","hit_fist2"]})}));Ae("lord_of_vermilion","Lord of Vermilion","wz_vermilion",{cd:18,type:"aoe",tags:["ground","area","magic","wind"],cast:["area","wind"],effects:[{key:"blind",label:"Probabilidad de cegar",base:.15,step:.05,max:.6,fmt:"pct"}]},t=>t===1?"Cuatro oleadas de rayos, diez golpes por enemigo y oleada; cada objetivo puede recibir otra oleada tras 4 s. Count añade oleadas.":"+15% daño; cada dos niveles +1 oleada.",t=>new MochiMageAreaWaves(t,{cd:F(18),dmg:oe(18,.15),ticks:e=>4+Math.floor((e-1)/2),interval:1.2,area:oe(185,.06),tickRadius:55,sound:"magician_thunderstorm",hit:(e,a)=>({blind:2,blindChance:a.eff("blind"),...Ba.WINDHIT}),fxTick:(e,a,o)=>(ik(["ef_lightbolt"],.2,2),Ea("str_lightning",a,o,.6,0))}));/* MOCHI_MAGE_BASE_DESCRIPTIONS_V1 */
 for(const [id,es,en,zh] of [
  ["fire_pillar","Coloca pilares que se activan cuando se acerca un enemigo; cada pilar golpea 4 veces. Count aumenta los pilares.","Places proximity-triggered flame pillars; each strikes 4 times. Count adds pillars.","設置敵人接近時引爆的火柱，每座造成四段傷害。數量增加火柱座數。"],
  ["storm_gust","Una ventisca golpea toda el área periódicamente, empuja y puede congelar.","A blizzard hits the entire area periodically, knocks back and may freeze.","暴風雪週期性打擊整個範圍，擊退並有機率冰凍。"],
