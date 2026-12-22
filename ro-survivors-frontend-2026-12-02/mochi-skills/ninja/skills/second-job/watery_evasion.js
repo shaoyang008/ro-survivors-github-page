@@ -260,18 +260,18 @@ export const wateryEvasionSkill = {
   icon: "nj_suiton",
   maxLevel: 1,
   description: {
-    en: () => "After a 3-second base cast, create a 4-meter water field for 6 seconds. Enemies are slowed by 30% for 1 second after leaving and gain a Frost Mark on entry and every second. Duration cards add up to 3 seconds.",
-    "zh-TW": () => "基礎詠唱3秒後展開半徑4公尺、持續6秒的水遁，使敵人緩速30%，離開後持續1秒；敵人進入時及之後每秒獲得一層冰印記。持續時間卡最多增加3秒。"
+    en: () => "After a 3-second base cast, create a 4-meter water field for 6 seconds. Enemies are slowed by 30% for 1 second after leaving and gain a Frost Mark on entry and every second. Duration upgrades increase field duration by a percentage.",
+    "zh-TW": () => "基礎詠唱3秒後展開半徑4公尺、持續6秒的水遁，使敵人緩速30%，離開後持續1秒；敵人進入時及之後每秒獲得一層冰印記。持續時間升級卡按百分比延長持續時間。"
   },
   requirements: { weapons: [] },
-  classification: { registryType: "aoe", tags: ["area", "ground", "magic", "water", "cast"] },
+  classification: { registryType: "zone", tags: ["area", "ground", "magic", "water", "cast"] },
   stats: config,
   upgrades: [
     // Keep legacy effect keys for saved upgrades; BuffSkill aspects supply these new picks.
     { key: "devDamage", name: { en: "Damage", "zh-TW": "傷害" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
     { key: "devHaste", name: { en: "Cooldown", "zh-TW": "冷卻時間" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
     { key: "devArea", name: { en: "Area", "zh-TW": "範圍" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
-    { key: "fieldDuration", name: { en: "Duration", "zh-TW": "持續時間" }, base: 0, step: 1, max: config.durationCardCap, byRarity: [1, 1, 1, 1, 1], fmt: "s" }
+    { key: "fieldDuration", name: { en: "Duration", "zh-TW": "持續時間" }, base: 0, step: 1, max: config.durationCardCap, byRarity: [1, 1, 1, 1, 1], fmt: "s", when: () => false }
   ],
   deity: {
     name: { en: "Whirlpool", "zh-TW": "渦潮之術" },
@@ -295,7 +295,7 @@ export const wateryEvasionSkill = {
       const { x, y } = game.player, mod = weapon.mod(game);
       const areaScale = game.stats.areaMult * (1 + mod.area);
       const radius = stats.radiusMeters * engine.unitsPerMeter * areaScale;
-      const duration = stats.duration + Math.min(stats.durationCardCap, Math.max(0, weapon.eff("fieldDuration"))) +
+      const duration = stats.duration * weapon.dur(game) + Math.min(stats.durationCardCap, Math.max(0, weapon.eff("fieldDuration"))) +
         (game.stats.ext.ninja_chunin_water_duration ?? 0) + (game.stats.ext.ninja_chunin_field_duration ?? 0);
       const state = stateFor(game);
       const { afterHit: _afterHit, ...hit } = mod.hit;
@@ -320,7 +320,7 @@ export const wateryEvasionSkill = {
       playSprayVisual(game, engine, state, field, field.whirlpool ? "whirlpool_spray" : "water_spray", true);
       updateFields(game, state, engine);
       return true;
-    }, ["dmg", "cd", "area"]);
+    }, ["dmg", "cd", "area", "duration"]);
     skill.castTime = stats.castTime;
     skill.castKind = "area";
     applyNinjaCardModifiers(skill, { area: true });

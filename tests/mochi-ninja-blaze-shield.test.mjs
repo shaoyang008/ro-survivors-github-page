@@ -18,9 +18,10 @@ function setup(enemies = [], deity = 0) {
   const engine = {
     constant: value => () => value, unitsPerMeter: 50, playSound() {},
     BuffSkill: class {
-      constructor(_id, _cooldown, cast) { this.cast = cast; }
-      mod() { return { area: 0, dmg: 0, cd: 0, hit: {} }; }
-      eff() { return 0; }
+      constructor(_id, _cooldown, cast, aspects) { this.cast = cast; this.aspects = aspects; }
+      mod(game) { return { area: 0, dmg: 0, cd: 0, duration: game.durationBonus ?? 0, hit: {} }; }
+      dur(game) { return 1 + this.mod(game).duration; }
+      eff(key) { return key === "fieldDuration" ? this.legacyDuration ?? 0 : 0; }
       clearScene() {}
     }
   };
@@ -29,6 +30,23 @@ function setup(enemies = [], deity = 0) {
   const skill = blazeShieldSkill.behavior("blaze_field", engine, blazeShieldSkill);
   return { game, hooks, skill, scheduled, queries, hits };
 }
+
+test("fire field uses common percentage duration while preserving legacy bonuses", () => {
+  const { game, skill, scheduled } = setup();
+  assert.equal(blazeShieldSkill.classification.registryType, "zone");
+  assert.ok(skill.aspects.includes("duration"));
+  assert.equal(blazeShieldSkill.upgrades.find(card => card.key === "fieldDuration").when(game), false);
+  skill.cast(game, 1, skill);
+  assert.equal(scheduled.at(-1).delay, 4);
+  scheduled.length = 0;
+  game.durationBonus = 0.5;
+  game.stats.ext.ninja_chunin_field_duration = 1;
+  skill.legacyDuration = 2;
+  skill.cast(game, 1, skill);
+  assert.equal(scheduled.length, 18);
+  assert.equal(scheduled.at(-1).delay, 9);
+  game.cleanup.forEach(fn => fn());
+});
 
 test("duplicate fire fields share only their same-update mark query", () => {
   const enemy = { x: 0, y: 0, hp: 100, def: {} };

@@ -4,12 +4,15 @@ import { applyNinjaFrostMark, installNinjaMarkRuntimeHooks } from "../ro-survivo
 import { installKunaiRuntimeHooks } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/first-job/kunai.js";
 import { installWateryEvasionHooks, wateryEvasionSkill } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/second-job/watery_evasion.js";
 
-function setup({ deity = 0 } = {}) {
+function setup({ deity = 0, durationBonus = 0, legacyDuration = 0, fieldTalent = 0, waterTalent = 0 } = {}) {
   const enemy = { x: 0, y: 0, hp: 100, def: {}, slowUntil: 20 };
+  const scheduled = [];
   const game = {
     time: 1, enemies: [enemy], cleanup: [], player: { x: 0, y: 0, cast() {}, die() {} },
-    stats: { ext: {}, areaMult: 1 }, runItems: { deityLevel: () => deity },
-    damageEnemy() {}, schedule() {},
+    durationBonus,
+    stats: { ext: { ninja_chunin_field_duration: fieldTalent, ninja_chunin_water_duration: waterTalent }, areaMult: 1 },
+    runItems: { deityLevel: () => deity }, damageEnemy() {},
+    schedule(delay, callback) { scheduled.push({ delay, callback }); },
     enemiesInRadius(x, y, radius) {
       return this.enemies.filter(target => Math.hypot(target.x - x, target.y - y) <= radius);
     }
@@ -18,9 +21,10 @@ function setup({ deity = 0 } = {}) {
   const engine = {
     constant: value => () => value, unitsPerMeter: 50, playSound() {},
     BuffSkill: class {
-      constructor(_id, _cooldown, cast) { this.cast = cast; }
-      mod() { return { area: 0, dmg: 0, cd: 0, hit: {} }; }
-      eff() { return 0; }
+      constructor(_id, _cooldown, cast, aspects) { this.cast = cast; this.aspects = aspects; }
+      mod(game) { return { area: 0, dmg: 0, cd: 0, duration: game.durationBonus, hit: {} }; }
+      dur(game) { return 1 + this.mod(game).duration; }
+      eff(key) { return key === "fieldDuration" ? this.legacyDuration ?? 0 : 0; }
       clearScene() {}
     }
   };
@@ -28,9 +32,32 @@ function setup({ deity = 0 } = {}) {
   installKunaiRuntimeHooks(hooks, engine);
   installWateryEvasionHooks(hooks, engine);
   const skill = wateryEvasionSkill.behavior("water_escape", engine, wateryEvasionSkill);
+  skill.legacyDuration = legacyDuration;
   skill.cast(game, 1, skill);
   hooks.hit[0](game, enemy, 10, { src: "kunai", ninjaFourSymbolsElement: "water" });
-  return { enemy, game, hooks, skill, tick: () => hooks.tick.forEach(fn => fn(game, 0.1)) };
+  return { enemy, game, hooks, skill, scheduled, tick: () => hooks.tick.forEach(fn => fn(game, 0.1)) };
+}
+
+for (const options of [
+  { durationBonus: 0, legacyDuration: 0, fieldTalent: 0, waterTalent: 0, duration: 6 },
+  { durationBonus: 0.5, legacyDuration: 2, fieldTalent: 1, waterTalent: 2, duration: 14 },
+  { durationBonus: 0, legacyDuration: 10, fieldTalent: 0, waterTalent: 0, duration: 9 }
+]) {
+  test(`water field uses percentage duration and legacy bonuses: ${JSON.stringify(options)}`, () => {
+    const { enemy, game, skill, scheduled, tick } = setup({ ...options, deity: 1 });
+    assert.equal(wateryEvasionSkill.classification.registryType, "zone");
+    assert.ok(skill.aspects.includes("duration"));
+    assert.equal(wateryEvasionSkill.upgrades.find(card => card.key === "fieldDuration").when(game), false);
+    game.time = 1 + options.duration - 0.01;
+    tick();
+    const slowUntil = enemy.ninjaWaterSlowUntil;
+    assert.equal(scheduled.length, 0);
+    game.time = 1 + options.duration;
+    tick();
+    assert.equal(enemy.ninjaWaterSlowUntil, slowUntil);
+    assert.equal(scheduled.length, wateryEvasionSkill.stats.surgeSteps);
+    game.cleanup.forEach(fn => fn());
+  });
 }
 
 for (const removal of ["replace", "splice", "same-length replacement"]) {

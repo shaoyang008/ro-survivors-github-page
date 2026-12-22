@@ -179,18 +179,18 @@ export const blazeShieldSkill = {
   icon: "nj_kaensin",
   maxLevel: 1,
   description: {
-    en: () => "After a 3-second base cast, create a 2.5-meter fire field for 4 seconds. It hits for 16 magic damage coefficient every 0.5 seconds, applies Fire Marks on entry and every second, and applies a 4-second shared burn totaling 100% of each direct hit. Duration cards add up to 3 seconds.",
-    "zh-TW": () => "基礎詠唱3秒後展開半徑2.5公尺、持續4秒的火炎陣，每0.5秒造成16係數魔法傷害；敵人進入時及之後每秒獲得火印記。直接命中附加持續4秒、總傷害等同命中值100%的共用燃燒。持續時間卡最多增加3秒。"
+    en: () => "After a 3-second base cast, create a 2.5-meter fire field for 4 seconds. It hits for 16 magic damage coefficient every 0.5 seconds, applies Fire Marks on entry and every second, and applies a 4-second shared burn totaling 100% of each direct hit. Duration upgrades increase field duration by a percentage.",
+    "zh-TW": () => "基礎詠唱3秒後展開半徑2.5公尺、持續4秒的火炎陣，每0.5秒造成16係數魔法傷害；敵人進入時及之後每秒獲得火印記。直接命中附加持續4秒、總傷害等同命中值100%的共用燃燒。持續時間升級卡按百分比延長持續時間。"
   },
   requirements: { weapons: [] },
-  classification: { registryType: "aoe", tags: ["area", "ground", "magic", "fire", "cast"] },
+  classification: { registryType: "zone", tags: ["area", "ground", "magic", "fire", "cast"] },
   stats: config,
   upgrades: [
     // Keep legacy effect keys for saved upgrades; BuffSkill aspects supply these new picks.
     { key: "devDamage", name: { en: "Damage", "zh-TW": "傷害" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
     { key: "devHaste", name: { en: "Cooldown", "zh-TW": "冷卻時間" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
     { key: "devArea", name: { en: "Area", "zh-TW": "範圍" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
-    { key: "fieldDuration", name: { en: "Duration", "zh-TW": "持續時間" }, base: 0, step: 1, max: config.durationCardCap, byRarity: [1, 1, 1, 1, 1], fmt: "s" }
+    { key: "fieldDuration", name: { en: "Duration", "zh-TW": "持續時間" }, base: 0, step: 1, max: config.durationCardCap, byRarity: [1, 1, 1, 1, 1], fmt: "s", when: () => false }
   ],
   deity: {
     name: { en: "Inferno Pillars", "zh-TW": "炎柱地獄" },
@@ -212,7 +212,7 @@ export const blazeShieldSkill = {
     const skill = new engine.BuffSkill(id, engine.constant(stats.cooldown), (game, _level, weapon) => {
       if (game.player.dead) return false;
       const { x, y } = game.player, mod = weapon.mod(game);
-      const duration = stats.duration + Math.min(stats.durationCardCap, Math.max(0, weapon.eff("fieldDuration"))) +
+      const duration = stats.duration * weapon.dur(game) + Math.min(stats.durationCardCap, Math.max(0, weapon.eff("fieldDuration"))) +
         (game.stats.ext.ninja_chunin_field_duration ?? 0);
       const radius = stats.radiusMeters * engine.unitsPerMeter * game.stats.areaMult * (1 + mod.area);
       const state = stateFor(game);
@@ -281,7 +281,7 @@ export const blazeShieldSkill = {
         }
       }
       return true;
-    }, ["dmg", "cd", "area"]);
+    }, ["dmg", "cd", "area", "duration"]);
     skill.castTime = stats.castTime;
     skill.castKind = "area";
     applyNinjaCardModifiers(skill, { area: true });

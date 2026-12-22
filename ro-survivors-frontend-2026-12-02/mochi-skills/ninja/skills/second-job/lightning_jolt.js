@@ -325,8 +325,8 @@ var lightningJoltSkill = {
   icon: "nj_raigekisai",
   maxLevel: 8,
   description: {
-    en: (rank) => rank === 1 ? `Strike within ${config.radiusMeters} meters for ${config.damage} magic damage coefficient and apply a 6-second Conduction Mark, increasing magic damage taken by 15%. Mark Duration cards add up to 3 seconds.` : "+20% damage and +10% area.",
-    "zh-TW": (rank) => rank === 1 ? `對周圍${config.radiusMeters}公尺造成${config.damage}係數魔法傷害，並施加6秒導電印記，使其受到魔法傷害增加15%；印記持續時間卡最多增加3秒。` : "傷害 +20%，範圍 +10%。",
+    en: (rank) => rank === 1 ? `Strike within ${config.radiusMeters} meters for ${config.damage} magic damage coefficient and apply a 6-second Conduction Mark, increasing magic damage taken by 15%.` : "+20% damage and +10% area.",
+    "zh-TW": (rank) => rank === 1 ? `對周圍${config.radiusMeters}公尺造成${config.damage}係數魔法傷害，並施加6秒導電印記，使其受到魔法傷害增加15%。` : "傷害 +20%，範圍 +10%。",
     legacy: (rank) => rank === 1 ? "Descarga eléctrica a tu alrededor." : "+20% daño y +10% área."
   },
   requirements: { weapons: [] },
@@ -342,11 +342,11 @@ var lightningJoltSkill = {
     markDurationCardCap: config.markDurationCardCap
   },
   upgrades: [
-    // Keep legacy effect keys for saved upgrades; AuraSkill aspects supply these new picks.
+    // Keep legacy effect keys for saved upgrades; AuraSkill aspects supply damage, cooldown, and area picks.
     { key: "devDamage", name: { en: "Damage", "zh-TW": "傷害" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
     { key: "devHaste", name: { en: "Cooldown", "zh-TW": "冷卻時間" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
     { key: "devArea", name: { en: "Area", "zh-TW": "範圍" }, base: 0, step: 0.1, byRarity: [1, 1, 1, 1, 1], fmt: "pct", when: () => false },
-    { key: "markDuration", name: { en: "Conduction Mark Duration", "zh-TW": "導電印記持續時間" }, base: 0, step: 1, max: config.markDurationCardCap, byRarity: [1, 1, 1, 1, 1], fmt: "s" }
+    { key: "markDuration", name: { en: "Conduction Mark Duration", "zh-TW": "導電印記持續時間" }, base: 0, step: 1, max: config.markDurationCardCap, byRarity: [1, 1, 1, 1, 1], fmt: "s", when: () => false }
   ],
   deity: {
     name: { en: "Lightning Armor", "zh-TW": "雷遁鎧甲" },
