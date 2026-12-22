@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeMochiProjectile, mochiProjectileImpact, spawnMochiProjectile } from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/projectile.js";
+import { elementalDamageNumberStyle, infusedDamageNumberElement } from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/damage-numbers.js";
+import { kunaiSkill } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/first-job/kunai.js";
 
 const root = new URL("../ro-survivors-frontend-2026-12-02/", import.meta.url);
 const engine = readFileSync(new URL("build/soul_linker-JI7_ZzFw.js", root), "utf8");
@@ -14,6 +16,8 @@ function section(source, start, end) {
 const projectileClass = section(engine, "class FP{", "class hJ{");
 const projectileMethods = section(main, "addProjectile(e){", "dragCarried(e){");
 const damageMethod = section(main, "damageEnemy(e,t,s){", "stealMorale(e,t){");
+const elementMethods = section(main, "hitElementMult(e,t){", "coldClone(e){");
+const comboEchoMethod = section(main, "comboEcho(e,t,s){", "schedule(e,t){");
 const clearMethod = section(main, "clearCombatFx(){", "set outdoors(e){");
 const elementFunctions = section(main, "function wS(a,e){", "function n8(a){");
 const combatRandom = section(engine, "function mochiCombatRandom(game){", "function mochiProjectileV24(");
@@ -21,13 +25,15 @@ const projectileFactory = section(engine, "function mochiProjectileV24(", "/* MO
 const randomState = section(engine, "let kd=2654435769", "const gV=");
 const randomContexts = section(engine, "function ZV(){", "const Ap=");
 
-const native = new Function("mochiProjectileImpact", `
+const native = new Function("mochiProjectileImpact", "elementalDamageNumberStyle", "infusedDamageNumberElement", `
   const _ = (object, key, value) => { object[key] = value };
   const ye = Math.hypot, Ne = Math.atan2, G8 = 1, mr = 30;
-  const bA = { neutral: { water: 1 }, fire: { water: 2 } };
+  const bA = { neutral: { water: 1 }, fire: { water: 2 }, water: { water: .5 }, wind: { water: 2 }, earth: { water: 1 } };
   const jr = { target: { element: "water" } };
   const ns = { damageMult: [(game, enemy, hit) => 1.5], hit: [] };
-  const ge = () => .5, inFuryBurst = () => false, limitFuryDamage = (game, enemy, damage) => damage;
+  const ge = () => .5, oa = () => .5, inFuryBurst = () => false, limitFuryDamage = (game, enemy, damage) => damage;
+  const nc = source => source === "infused", Zh = ["fire", "water", "wind"], sy = () => "neutral";
+  const Au = { armor: .25 };
   const subtractEnemyHp = (game, enemy, damage) => { enemy.hp -= damage };
   const xmasCardOnCrit = () => {}, xmasCardFx = {};
   const gM = 1, yM = 2, H = { play() {} }, Be = { fxQuality: "low" };
@@ -37,12 +43,14 @@ const native = new Function("mochiProjectileImpact", `
   ${randomContexts}
   ${combatRandom}
   class Game {
+    ${elementMethods}
     ${damageMethod}
+    ${comboEchoMethod}
     ${projectileMethods}
     ${clearMethod}
   }
   return { FP, Game, lJ, RP, fV, ZV, fJ, mochiCombatRandom };
-`)(mochiProjectileImpact);
+`)(mochiProjectileImpact, elementalDamageNumberStyle, infusedDamageNumberElement);
 const nativeFactory = new Function("FP", "initializeMochiProjectile", `
   ${projectileFactory}
   return (game, skill, ...args) => mochiProjectileV24(game, skill, null, ...args);
@@ -59,7 +67,7 @@ function fixture() {
   Object.assign(game, {
     time: 1, projectiles: [], fxLayer: { addChild() {} },
     stats: { ext: {}, critChance: 0, lifesteal: 0, dotDmg: 0, stunChance: 0, petrifyChance: 0 },
-    difficulty: { easy: 1 }, basicAttack: "basic", stillTime: 0,
+    difficulty: { easy: 1 }, basicAttack: "basic", stillTime: 0, hitElem: new Map(),
     heightAt: () => 0, damageMultiplier: () => 2, petrifiedMult: () => 1,
     hitElementMult: () => 1, buffValue: () => 0, logDamage() {}, addNumber() {},
     applyStatus() {}, mageDeityHit() {}, fxRoom: () => false,
@@ -235,7 +243,7 @@ test("scene cleanup cancels queued children before their sprites are created", (
   assert.equal(game.projectiles.length, 0);
 });
 
-test("explicit damage number color overrides guard, critical, and element colors without changing damage", () => {
+test("explicit damage number color preserves guard and critical priority without changing damage", () => {
   for (const { guard, critical, element, nativeColor } of [
     { guard: true, critical: false, element: 1, nativeColor: 13215050 },
     { guard: false, critical: true, element: 1, nativeColor: 16769126 },
@@ -260,14 +268,14 @@ test("explicit damage number color overrides guard, critical, and element colors
     const original = hit({});
     const cyan = hit({ mochiNumColorOverride: 0x00ffff });
     assert.equal(original.color, nativeColor);
-    assert.equal(cyan.color, 0x00ffff);
+    assert.equal(cyan.color, guard || critical ? nativeColor : 0x00ffff);
     assert.equal(cyan.damage, original.damage);
     assert.equal(cyan.hp, original.hp);
     assert.equal(cyan.crit, original.crit);
   }
 });
 
-test("explicit damage number color is retained when a combo number updates", () => {
+test("critical combo numbers retain their native color despite an explicit override", () => {
   const game = fixture(), target = enemy(), combo = {}, colors = [];
   game.stats.critChance = 1;
   game.stats.critMult = 2;
@@ -279,5 +287,129 @@ test("explicit damage number color is retained when a combo number updates", () 
   const options = { src: "example", combo, mochiNumColorOverride: 0x00ffff };
   game.damageEnemy(target, 100, options);
   game.damageEnemy(target, 100, options);
-  assert.deepEqual(colors, [0x00ffff, 0x00ffff]);
+  assert.deepEqual(colors, [16769126, 16769126]);
+});
+
+test("element number styles use cached base, lightened and desaturated colors", () => {
+  const colors = {
+    neutral: 0xffffff, fire: 0xff8957, water: 0x78d8ff, wind: 0x8fe88b,
+    earth: 0xeac472, poison: 0xb65aeb, holy: 0xfff2b0, shadow: 0x5b00ae,
+    ghost: 0xffc0e9, undead: 0xb7bfa3
+  };
+  for (const [element, color] of Object.entries(colors)) {
+    assert.deepEqual(elementalDamageNumberStyle(element, 1), { color, scale: 1 });
+    assert.equal(elementalDamageNumberStyle(element, 1), elementalDamageNumberStyle(element, 1));
+  }
+  assert.deepEqual(elementalDamageNumberStyle("fire", 2), { color: 0xffac89, scale: 1.25 });
+  assert.deepEqual(elementalDamageNumberStyle("fire", .5), { color: 0x985f46, scale: .75 });
+  assert.equal(elementalDamageNumberStyle("unknown", 1), null);
+});
+
+function numberFixture() {
+  const game = fixture(), target = enemy(), numbers = [];
+  delete game.hitElementMult;
+  game.stats.infuse = 0;
+  game.stats.critMult = 2;
+  game.critFx = () => {};
+  game.addNumber = (damage, _x, _y, _height, color, scale, crit) => {
+    const number = {
+      scale, dead: false, updates: [],
+      setValue(total, nextColor, nextCrit) { this.updates.push({ total, color: nextColor, crit: nextCrit }); }
+    };
+    numbers.push({ damage, color, scale, crit, number });
+    return number;
+  };
+  return { game, target, numbers };
+}
+
+test("damage numbers use the actual element and matchup from native settlement", () => {
+  const { game, target, numbers } = numberFixture();
+  game.hitElem.set("converted", "fire");
+  game.damageEnemy(target, 100, { src: "example" });
+  game.damageEnemy(target, 100, { src: "converted" });
+  game.damageEnemy(target, 100, { src: "converted", elementOverride: "water" });
+  assert.deepEqual(numbers.map(({ damage, color, scale, crit }) => ({ damage, color, scale, crit })), [
+    { damage: 300, color: 0xffffff, scale: 1.6, crit: false },
+    { damage: 600, color: 0xffac89, scale: 2, crit: false },
+    { damage: 150, color: 0x59889b, scale: 1.6 * .75, crit: false }
+  ]);
+});
+
+test("infused damage numbers use the first native highest-matchup element", () => {
+  const { game, target, numbers } = numberFixture();
+  game.stats.infuse = 0b111;
+  game.damageEnemy(target, 100, { src: "infused" });
+  game.stats.infuse = 0b110;
+  game.damageEnemy(target, 100, { src: "infused" });
+  game.stats.infuse = 0;
+  game.damageEnemy(target, 100, { src: "infused" });
+  assert.deepEqual(numbers.map(number => [number.damage, number.color, number.scale]), [
+    [600, elementalDamageNumberStyle("fire", 2).color, 2],
+    [600, elementalDamageNumberStyle("wind", 2).color, 2],
+    [300, 0xffffff, 1.6]
+  ]);
+});
+
+test("four symbols kunai use each actual projectile element for damage numbers", () => {
+  const { game, target, numbers } = numberFixture();
+  let random = 0;
+  const engine = {
+    constant: value => () => value, combatRandom: () => random,
+    sharedFxAvailable: () => false,
+    ProjectileSkill: class {
+      constructor(_id, cfg) { this.cfg = cfg; this.count = () => 3; this.countLeft = () => 0; this.rollPart = () => {}; this.mod = () => ({}); }
+    }
+  };
+  game.runItems = { deityLevel: () => 1 };
+  game.buffs = new Map();
+  const skill = kunaiSkill.behavior("kunai", engine, kunaiSkill);
+  for (const [index, element] of ["fire", "water", "wind", "earth"].entries()) {
+    random = (index + .5) / 4;
+    const hit = { src: "kunai" }, metadata = {}, projectile = { damage: 100, view: {} };
+    skill.cfg.mochiProjectileCreate(game, { projectile, metadata, hit });
+    assert.equal(hit.elementOverride, element);
+    game.damageEnemy(target, projectile.damage, hit);
+  }
+  assert.deepEqual(numbers.map(number => [number.color, number.scale]), [
+    [elementalDamageNumberStyle("fire", 2).color, 2],
+    [elementalDamageNumberStyle("water", .5).color, 1.6 * .75],
+    [elementalDamageNumberStyle("wind", 2).color, 2],
+    [elementalDamageNumberStyle("earth", 1).color, 1.6]
+  ]);
+});
+
+test("combo numbers preserve their element until mixed, then retain native display", () => {
+  const { game, target, numbers } = numberFixture(), combo = {};
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "fire", combo });
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "fire", combo });
+  const number = numbers[0].number;
+  assert.equal(numbers.length, 1);
+  assert.equal(number.scale, 2);
+  assert.deepEqual(number.updates.at(-1), { total: 1200, color: 0xffac89, crit: false });
+  game.comboEcho(target, combo, {});
+  assert.equal(number.updates.at(-1).color, 0xffac89);
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "water", combo });
+  assert.equal(number.scale, 1.6);
+  assert.equal(number.updates.at(-1).color, 2);
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "fire", combo });
+  assert.equal(number.scale, 1.6);
+  assert.equal(number.updates.at(-1).color, 1);
+});
+
+test("critical and special damage preserve native numbers and combo scale", () => {
+  const { game, target, numbers } = numberFixture(), combo = {};
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "fire", combo });
+  game.stats.critChance = 1;
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "fire", combo });
+  assert.equal(numbers[0].number.scale, 1.6);
+  assert.equal(numbers[0].number.updates.at(-1).color, 16769126);
+  assert.equal(numbers[0].number.updates.at(-1).crit, true);
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "water", mochiNumColorOverride: 0x00ffff });
+  assert.deepEqual([numbers[1].color, numbers[1].scale, numbers[1].crit], [16769126, 1.8, true]);
+  game.stats.critChance = 0;
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "water", final: true, numColor: 0x123456 });
+  assert.deepEqual([numbers[2].color, numbers[2].scale, numbers[2].crit], [2, 1.6, false]);
+  target.totUntil = 2;
+  game.damageEnemy(target, 100, { src: "example", elementOverride: "fire" });
+  assert.deepEqual([numbers[3].color, numbers[3].scale, numbers[3].crit], [1, 1.6, false]);
 });
