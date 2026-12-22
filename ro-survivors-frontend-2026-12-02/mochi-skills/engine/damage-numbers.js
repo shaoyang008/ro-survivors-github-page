@@ -6,7 +6,7 @@ const colors = {
   earth: 0xeac472,
   poison: 0xb65aeb,
   holy: 0xfff2b0,
-  shadow: 0x5b00ae,
+  shadow: 0x3500ae,
   ghost: 0xffc0e9,
   undead: 0xb7bfa3
 };
