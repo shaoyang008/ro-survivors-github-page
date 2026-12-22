@@ -84,7 +84,8 @@ var flamingPetalsSkill = {
               if (target.dead || target.removed || target.hp <= 0) return;
               game.damageEnemy(target, bonus, {
                 src: id, part: "Flaming Petals Burn Burst",
-                fromX: target.x, fromY: target.y, final: true, mochiFinalExact: true
+                fromX: target.x, fromY: target.y, final: true, mochiFinalExact: true,
+                mochiBurnDamage: true
               });
             });
           }

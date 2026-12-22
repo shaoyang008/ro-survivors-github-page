@@ -1,3 +1,5 @@
+export const burnDamageNumberColor = 0xffa040;
+
 const colors = {
   neutral: 0xffffff,
   fire: 0xff8957,
@@ -11,23 +13,24 @@ const colors = {
   undead: 0xb7bfa3
 };
 
-function tint(color, favorable) {
+function tint(color, favorable, brightness = 0.65) {
   const red = color >> 16 & 255, green = color >> 8 & 255, blue = color & 255;
   const lightness = (Math.max(red, green, blue) + Math.min(red, green, blue)) / 2;
   const channel = value => Math.round(favorable
     ? value * 0.7 + 255 * 0.3
-    : (lightness + (value - lightness) * 0.75) * 0.65);
+    : (lightness + (value - lightness) * 0.75) * brightness);
   return channel(red) << 16 | channel(green) << 8 | channel(blue);
 }
 
-const styles = Object.fromEntries(Object.entries(colors).map(([element, color]) => [
-  element,
-  Object.freeze([
-    Object.freeze({ color: tint(color, false), scale: 0.75 }),
+const darkerElements = new Set(["fire", "water", "wind", "earth"]);
+const styles = Object.fromEntries(Object.entries(colors).map(([element, color]) => {
+  const darker = darkerElements.has(element);
+  return [element, Object.freeze([
+    Object.freeze({ color: tint(color, false, darker ? 0.52 : 0.65), scale: darker ? 0.65 : 0.75 }),
     Object.freeze({ color, scale: 1 }),
     Object.freeze({ color: tint(color, true), scale: 1.25 })
-  ])
-]));
+  ])];
+}));
 
 export function elementalDamageNumberStyle(element, multiplier) {
   const variants = Object.hasOwn(styles, element) ? styles[element] : undefined;

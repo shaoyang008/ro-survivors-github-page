@@ -1,5 +1,6 @@
 import { CHUNIN_TALENT_BALANCE } from "../chunin-balance.js";
 import { forEachNinjaStatus, trackNinjaStatus, untrackNinjaStatus } from "./active-status.js";
+import { burnDamageNumberColor } from "../../engine/damage-numbers.js";
 
 var NINJA_MARK_IDS = Object.freeze({
   burn: "ninja_burn_mark",
@@ -8,7 +9,7 @@ var NINJA_MARK_IDS = Object.freeze({
 });
 var ninjaMarkVisualConfig = Object.freeze({
   burn: Object.freeze({ color: 16738877, minIntensity: 0.35, maxIntensity: 0.95 }),
-  burnDamageColor: 16752704,
+  burnDamageColor: burnDamageNumberColor,
   conduction: Object.freeze({ color: 8191823, intensity: 0.85 }),
   frost: Object.freeze({ color: 6740479, minIntensity: 0.35, maxIntensity: 0.95 }),
   maxStacks: 10
@@ -214,6 +215,7 @@ function advanceNinjaCrimsonPetalScatterBurn(game, enemy, delta, acceleration = 
         power: 1,
         final: true,
         numColor: ninjaMarkVisualConfig.burnDamageColor,
+        mochiBurnDamage: true,
         ninjaCrimsonPetalScatterDot: true
       }
     );

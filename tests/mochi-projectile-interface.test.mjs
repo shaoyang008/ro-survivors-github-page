@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeMochiProjectile, mochiProjectileImpact, spawnMochiProjectile } from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/projectile.js";
-import { elementalDamageNumberStyle, infusedDamageNumberElement } from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/damage-numbers.js";
+import { burnDamageNumberColor, elementalDamageNumberStyle, infusedDamageNumberElement } from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/damage-numbers.js";
 import { kunaiSkill } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/first-job/kunai.js";
+import { flamingPetalsSkill } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/first-job/flaming_petals.js";
+import { applyNinjaCrimsonPetalScatterBurn, installNinjaMarkRuntimeHooks } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/mechanics/elemental-marks.js";
 
 const root = new URL("../ro-survivors-frontend-2026-12-02/", import.meta.url);
 const engine = readFileSync(new URL("build/soul_linker-JI7_ZzFw.js", root), "utf8");
@@ -25,7 +27,7 @@ const projectileFactory = section(engine, "function mochiProjectileV24(", "/* MO
 const randomState = section(engine, "let kd=2654435769", "const gV=");
 const randomContexts = section(engine, "function ZV(){", "const Ap=");
 
-const native = new Function("mochiProjectileImpact", "elementalDamageNumberStyle", "infusedDamageNumberElement", `
+const native = new Function("mochiProjectileImpact", "elementalDamageNumberStyle", "infusedDamageNumberElement", "burnDamageNumberColor", `
   const _ = (object, key, value) => { object[key] = value };
   const ye = Math.hypot, Ne = Math.atan2, G8 = 1, mr = 30;
   const bA = { neutral: { water: 1 }, fire: { water: 2 }, water: { water: .5 }, wind: { water: 2 }, earth: { water: 1 } };
@@ -50,7 +52,7 @@ const native = new Function("mochiProjectileImpact", "elementalDamageNumberStyle
     ${clearMethod}
   }
   return { FP, Game, lJ, RP, fV, ZV, fJ, mochiCombatRandom };
-`)(mochiProjectileImpact, elementalDamageNumberStyle, infusedDamageNumberElement);
+`)(mochiProjectileImpact, elementalDamageNumberStyle, infusedDamageNumberElement, burnDamageNumberColor);
 const nativeFactory = new Function("FP", "initializeMochiProjectile", `
   ${projectileFactory}
   return (game, skill, ...args) => mochiProjectileV24(game, skill, null, ...args);
@@ -293,7 +295,7 @@ test("critical combo numbers retain their native color despite an explicit overr
 test("element number styles use cached base, lightened and desaturated colors", () => {
   const colors = {
     neutral: 0xffffff, fire: 0xff8957, water: 0x78d8ff, wind: 0x8fe88b,
-    earth: 0xeac472, poison: 0xb65aeb, holy: 0xfff2b0, shadow: 0x5b00ae,
+    earth: 0xeac472, poison: 0xb65aeb, holy: 0xfff2b0, shadow: 0x3500ae,
     ghost: 0xffc0e9, undead: 0xb7bfa3
   };
   for (const [element, color] of Object.entries(colors)) {
@@ -301,7 +303,12 @@ test("element number styles use cached base, lightened and desaturated colors", 
     assert.equal(elementalDamageNumberStyle(element, 1), elementalDamageNumberStyle(element, 1));
   }
   assert.deepEqual(elementalDamageNumberStyle("fire", 2), { color: 0xffac89, scale: 1.25 });
-  assert.deepEqual(elementalDamageNumberStyle("fire", .5), { color: 0x985f46, scale: .75 });
+  for (const [element, color] of Object.entries({
+    fire: 0x7a4c38, water: 0x476d7c, wind: 0x50734e, earth: 0x726343
+  })) {
+    assert.deepEqual(elementalDamageNumberStyle(element, .5), { color, scale: .65 });
+  }
+  assert.deepEqual(elementalDamageNumberStyle("poison", .5), { color: 0x73468d, scale: .75 });
   assert.equal(elementalDamageNumberStyle("unknown", 1), null);
 });
 
@@ -322,6 +329,59 @@ function numberFixture() {
   return { game, target, numbers };
 }
 
+test("native burn ticks use the same orange for ordinary and critical damage", () => {
+  const source = section(main, "if(p.burnUntil>this.time){if(p.burnTick+=e", "// Existing damage-over-time ticks");
+  const tick = new Function("burnDamageNumberColor", `
+    const ge = () => .5, limitFuryDamage = (_game, _enemy, damage) => damage;
+    const subtractEnemyHp = (_game, enemy, damage) => { enemy.hp -= damage };
+    return function(p, e) { const t = 0; for (const unused of [p]) { ${source} } };
+  `)(burnDamageNumberColor);
+  for (const critical of [false, true]) {
+    const numbers = [];
+    const game = {
+      time: 1, stats: { burnCrit: 1, critChance: critical ? 1 : 0, critMult: 2 },
+      buffValue: () => 0, petrifiedMult: () => 1, logDamage() {},
+      addNumber: (...args) => numbers.push(args)
+    };
+    const target = { hp: 100, x: 0, y: 0, def: {}, burnUntil: 2, burnTick: 0, burnDps: 20, burnAcc: 0 };
+    tick.call(game, target, .5);
+    assert.deepEqual([numbers[0][0], numbers[0][4], numbers[0][5]], [
+      critical ? 20 : 10, burnDamageNumberColor, critical ? 1.5 : 1.2
+    ]);
+  }
+});
+
+test("ninja burn ticks and burn burst stay orange across element matchups", () => {
+  for (const multiplier of [.5, 1, 2]) {
+    const { game, target, numbers } = numberFixture();
+    game.hitElementMult = () => multiplier;
+    game.cleanup = [];
+    game.enemies = [target];
+    game.runItems = { deityLevel: () => 0 };
+    game.stats.ext.ninja_learn_flaming_petals = true;
+    const hooks = { tick: [], kill: [] };
+    installNinjaMarkRuntimeHooks(hooks, {});
+    applyNinjaCrimsonPetalScatterBurn(game, target, 100, 0);
+    game.time += .5;
+    hooks.tick[0](game, .5);
+    assert.deepEqual([numbers[0].damage, numbers[0].color, numbers[0].scale],
+      [Math.round(6.25 * multiplier * 1.5), burnDamageNumberColor, 1.6]);
+
+    const scheduled = [];
+    game.schedule = (_delay, callback) => scheduled.push(callback);
+    const engine = {
+      constant: value => () => value,
+      TargetedStrikeSkill: class { constructor(_id, cfg) { this.cfg = cfg; } }
+    };
+    const skill = flamingPetalsSkill.behavior("flaming_petals", engine, flamingPetalsSkill);
+    skill.cfg.hit().afterHit(game, target, 100);
+    assert.equal(scheduled.length, 1);
+    scheduled[0]();
+    assert.deepEqual([numbers[1].damage, numbers[1].color, numbers[1].scale],
+      [22, burnDamageNumberColor, 1.6]);
+  }
+});
+
 test("damage numbers use the actual element and matchup from native settlement", () => {
   const { game, target, numbers } = numberFixture();
   game.hitElem.set("converted", "fire");
@@ -331,7 +391,7 @@ test("damage numbers use the actual element and matchup from native settlement",
   assert.deepEqual(numbers.map(({ damage, color, scale, crit }) => ({ damage, color, scale, crit })), [
     { damage: 300, color: 0xffffff, scale: 1.6, crit: false },
     { damage: 600, color: 0xffac89, scale: 2, crit: false },
-    { damage: 150, color: 0x59889b, scale: 1.6 * .75, crit: false }
+    { damage: 150, color: 0x476d7c, scale: 1.6 * .65, crit: false }
   ]);
 });
 
@@ -372,7 +432,7 @@ test("four symbols kunai use each actual projectile element for damage numbers",
   }
   assert.deepEqual(numbers.map(number => [number.color, number.scale]), [
     [elementalDamageNumberStyle("fire", 2).color, 2],
-    [elementalDamageNumberStyle("water", .5).color, 1.6 * .75],
+    [elementalDamageNumberStyle("water", .5).color, 1.6 * .65],
     [elementalDamageNumberStyle("wind", 2).color, 2],
     [elementalDamageNumberStyle("earth", 1).color, 1.6]
   ]);
