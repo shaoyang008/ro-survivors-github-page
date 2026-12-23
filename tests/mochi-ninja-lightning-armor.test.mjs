@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installLightningArmorHooks, lightningJoltSkill } from "../ro-survivors-frontend-2026-12-02/mochi-skills/ninja/skills/second-job/lightning_jolt.js";
 
-test("lightning armor leaves its damage number color to the shared element display", () => {
+test("lightning armor requests cyan without changing its damage or hit context", () => {
   const enemy = { x: 10, y: 0, hp: 100, def: {} };
   const hits = [];
   const game = {
@@ -22,7 +22,7 @@ test("lightning armor leaves its damage number color to the shared element displ
       constructor(id, cfg) { this.id = id; this.cfg = cfg; this.level = 1; }
       fire() { return true; }
       release(run) { return this.fire(run); }
-      mod() { return { area: 0, dmg: 0, cd: 0, hit: { knock: 10 } }; }
+      mod() { return { area: 0, dmg: 0, cd: 0, hit: { numColor: 0x123456 } }; }
       eff() { return 0; }
       clearScene() {}
     }
@@ -37,7 +37,7 @@ test("lightning armor leaves its damage number color to the shared element displ
   assert.equal(hits[0].damage, skill.deity.auraDamage);
   assert.equal(hits[0].options.src, "lightning_strike");
   assert.equal(hits[0].options.part, "Lightning Armor");
-  assert.equal(hits[0].options.knock, 10);
-  assert.equal(hits[0].options.mochiNumColorOverride, undefined);
+  assert.equal(hits[0].options.numColor, 0x123456);
+  assert.equal(hits[0].options.mochiNumColorOverride, 0x00ffff);
   game.cleanup.forEach(fn => fn());
 });

@@ -1,44 +1,74 @@
+import { swordMasteryConfig } from "./mechanics/config.js";
+
 // Native talent declarations; compiled lazily at the original engine registration site.
-export const createTalentTree = native => [
-  { name: "Dominio de la espada", icon: "sm_bash", desc: "Bash, Magnum Break y el dominio de la espada.", talents: [
-    native.talentPosition(0, 0, "tempered", native.standardTalent("Filo templado", "kn_onehand", native.criticalChanceStat(0.01))),
-    native.talentPosition(0, 1, "bash_dmg", native.skillDamageTalent("Bash mejorado", "bash", 0.06, 5)),
-    native.talentPosition(0, 2, "brutality", native.standardTalent("Brutalidad", "rk_fightingspirit", native.damageStat(0.02), 5)),
-    native.talentPosition(0, 3, "relentless", native.withIcon(native.skillDamageTalent("Filo implacable", native.basicAttackKey, 0.08, 5), "lg_moonslasher")),
-    native.talentPosition(1, 0, "deep_cut", native.standardTalent("Tajo profundo", "lk_headcrush", native.criticalDamageStat(0.1), 2), "tempered"),
-    native.talentPosition(1, 1, "charge", native.standardTalent("Carga", "cr_spearquicken", native.movementSpeedStat(0.03), 2)),
-    native.talentPosition(1, 2, "double_slash", native.standardTalent("Doble tajo", "rk_hundredspear", native.doubleChanceStat(0.02), 5)),
-    native.talentPosition(1, 3, "cleave", native.basicAttackConeTalent("Tajos encadenados", "lg_cannonspear")),
-    native.talentPosition(2, 0, "sword_mastery", native.withWeaponRestriction(native.standardTalent("Sword Mastery", "sm_sword", native.damageStat(0.03), 5), ["검"])),
-    native.talentPosition(2, 1, "fatal_blow", native.withIcon(native.hitModifierTalent("Fatal Blow", "bash", native.stunHitModifier(0.05), (t) => `Bash tiene un ${5 * Math.max(1, t)}% de aturdir.`), "sm_fatalblow"), "bash_dmg"),
-    native.talentPosition(2, 2, "two_hand", native.withWeaponRestriction(native.standardTalent("Two-Hand Mastery", "sm_twohand", native.areaStat(0.04), 5), ["양손검", "양손창"])),
-    native.talentPosition(2, 3, "magnum_dmg", native.withIcon(native.skillDamageTalent("Magnum potenciado", "magnum", 0.06, 5), "rk_ignitionbreak")),
-    native.talentPosition(3, 0, "frenzy", native.standardTalent("Frenesí", "lg_rageburst", native.meleePowerStat(0.025), 5)),
-    native.talentPosition(3, 1, "auto_berserk", { ...native.standardTalent("Auto Berserk", "sm_autoberserk", native.lowHpDamageStat(0.08)), maxRank: 1, gearStat: { weapons: ["양손검"], stat: (t, e) => {
-  native.lowHpDamageStat(0.08).apply(t, e), native.meleeReachStat(0.25).apply(t, 1);
-} }, desc: (t) => native.translateDynamic(`+${8 * Math.max(1, t)}% de daño con poca vida. Con espada a dos manos, otro +${8 * Math.max(1, t)}% y +25% de alcance cuerpo a cuerpo.`) }),
-    native.talentPosition(3, 2, "giant_slayer", native.standardTalent("Matagigantes", "rk_giantgrowth", native.bossEliteDamageStat(0.04))),
-    native.talentPosition(3, 3, "magnum_cd", native.withIcon(native.cooldownTalent("Magnum rápido", "magnum", 0.06), "rk_windcutter"), "magnum_dmg"),
-    native.talentPosition(4, 0, "weapon_mastery", native.standardTalent("Maestría del arma", "kn_pierce", native.meleePowerStat(0.03))),
-    native.talentPosition(4, 1, "coup", native.withIcon(native.countTalent("Golpe de gracia", "bash", 1, 1, "objetivo"), "lk_jointbeat"), "fatal_blow"),
-    native.talentPosition(4, 2, "warrior_reach", native.compositeTalent("Alcance del guerrero", "kn_spearstab", [native.meleeReachStat(0.1), native.damageStat(0.02)], 2), "giant_slayer"),
-    native.talentPosition(4, 3, "magnum_mark", native.withStartingSkill("magnum", native.withIcon(native.hitModifierTalent("Llamas de Magnum", "magnum", (t) => ({ mark: 0.05 * t, markTime: 4 }), (t) => `Los enemigos que alcanza Magnum Break reciben un +${5 * Math.max(1, t)}% de daño durante 4 s.`, 2), "rk_enchantblade")), "magnum_cd"),
-    native.talentPosition(5, 0, "lethal", native.compositeTalent("Precisión letal", "lk_concentration", [native.criticalChanceStat(0.01), native.criticalDamageStat(0.05)])),
-    native.talentPosition(5, 1, "bloodthirst", native.standardTalent("Sed de sangre", "rk_deathbound", native.lowHpBleedStat(0.15), 2), "auto_berserk"),
-    native.talentPosition(5, 2, "magnum_inferno", { name: "Magnum infernal", icon: "mh_magma_flow", maxRank: 1, mod: { skill: "magnum", per: { area: 0.5 } }, stat: (t) => t.ext.magnumInferno = 1, desc: () => native.translateDynamic("Magnum Break hace un 75% menos de daño al golpear, pero quema un 250% de su daño normal en 5 s y tiene un 50% más de área.") }),
-    native.talentPosition(6, 1, "bowling_bash", native.withIcon({ ...native.comboTalent("Maestría en Bash", "bash", { reach: 0.3, cone: native.bashConeSplashFactor }), desc: () => native.translateDynamic("Bash llega un 30% más lejos. Es un mazazo contra el suelo: los enemigos de alrededor del objetivo reciben el 35% del daño.") }, "sm_bash"), "coup")
-  ] },
-  { name: "Defensa", icon: "sm_endure", desc: "Vida, armadura y recuperación. Provoke y Endure.", talents: [
-    native.talentPosition(0, 0, "hard_skin", native.standardTalent("Piel dura", "rk_stonehardskin", native.percentMaxHpStat(0.03), 5)),
-    native.talentPosition(0, 1, "stance", native.standardTalent("Postura firme", "cr_autoguard", native.armorStat(0.4), 5)),
-    native.talentPosition(0, 3, "endure_cd", { name: "Resistencia", icon: "sm_endure", maxRank: 3, stat: (t, e) => t.ext.endureSecs = (t.ext.endureSecs ?? 0) + e, desc: (t) => `Endure dura ${Math.max(1, t)} s más.` }),
-    native.talentPosition(1, 0, "recovery", native.standardTalent("Recuperación", "sm_recovery", native.regenerationStat(0.24)), "hard_skin"),
-    native.talentPosition(1, 2, "provoke_area", native.rangeTalent("Grito de guerra", "provoke", 0.12)),
-    native.talentPosition(1, 3, "endure_heal", native.withStartingSkill("endure", { name: "Tesón", icon: "lk_tensionrelax", maxRank: 2, stat: (t, e) => t.ext.endureHeal = (t.ext.endureHeal ?? 0) + 0.05 * e, desc: (t) => `Al activar Endure recuperas un ${5 * Math.max(1, t)}% de la vida que te falta.` }), "endure_cd"),
-    native.talentPosition(2, 0, "moving_recovery", native.standardTalent("Moving HP Recovery", "sm_movingrecovery", native.movingRegenerationStat(0.36), 2), "recovery"),
-    native.talentPosition(2, 1, "guard_up", { name: "Guardia alzada", icon: "cr_defender", maxRank: 3, stat: (t, e) => t.ext.guardUp = (t.ext.guardUp ?? 0) + 0.15 * e, desc: (t) => `Si llevas 3 s sin recibir golpes, el siguiente golpe se reduce un ${15 * Math.max(1, t)}%.` }),
-    native.talentPosition(2, 2, "taunt", native.withIcon(native.hitModifierTalent("Provocación brutal", "provoke", (t) => ({ mark: 0.06 * t }), (t) => `Provoke aumenta un +${6 * Math.max(1, t)}% más el daño recibido.`, 2), "pa_pressure"), "provoke_area"),
-    native.talentPosition(4, 2, "presence", native.standardTalent("Presencia", "lg_prestige", native.stunChanceStat(0.05), 2)),
-    native.talentPosition(5, 0, "immovable", native.standardTalent("Inamovible", "rk_refresh", native.stationaryRegenerationStat(0.6), 2)),
-    native.talentPosition(5, 1, "wall", { name: "Muro", icon: "lg_shieldpress", maxRank: 2, stat: (t, e) => t.ext.wallRage = (t.ext.wallRage ?? 0) + 0.05 * e, desc: (t) => `Cada golpe que recibes te da +${5 * Math.max(1, t)}% de daño durante 10 s (se acumula hasta 2 veces).` }),
-    native.talentPosition(6, 1, "last_breath", { name: "Maestría en Endure", icon: "sm_endure", maxRank: 1, stat: (t) => t.ext.endureMastery = 1, desc: () => native.translateDynamic("Activar Endure otorga un 10% de reducción de daño. Cada golpe aumenta la reducción un 5%, hasta 3 acumulaciones. Se elimina al terminar Endure.") }, "wall")] }];
+export const createTalentTree = native => {
+  const p = (row, col, key, spec, prerequisite) => native.talentPosition(row, col, key, spec, prerequisite);
+  const start = (skill, spec) => native.withStartingSkill(skill, spec);
+  return [
+  { name: "Swordsmanship", icon: "sm_sword", desc: "Sword Mastery and berserk specialization.", talents: [
+    p(0,0,"tempered",native.standardTalent("Sharpened Blade","kn_onehand",native.criticalChanceStat(0.01),3)),
+    p(0,1,"sword_advance",start("sword_mastery",native.withIcon(native.skillDamageTalent("Sword Mastery Mastery","sword_mastery",0.06,4),"sm_sword"))),
+    p(0,2,"berserk_advance",start("auto_berserk",{name:"Berserk Reinforcement",icon:"sm_autoberserk",maxRank:3,stat:(t,e)=>t.ext.autoBerserkDamage=(t.ext.autoBerserkDamage??0)+0.02*e,desc:t=>`Auto Berserk physical damage bonus +${2*Math.max(1,t)} percentage points.`})),
+    p(0,3,"march",native.standardTalent("March","cr_spearquicken",native.movementSpeedStat(0.03),2)),
+    p(1,0,"basic_attack",native.withIcon(native.skillDamageTalent("Basic Attack Training",native.basicAttackKey,0.08,3),"lg_moonslasher")),
+    p(1,1,"sword_haste",native.withIcon(native.cooldownTalent("Sword Mastery Haste","sword_mastery",0.06,2),"sm_sword")),
+    p(1,2,"berserk_duration",native.withIcon({name:"Long Berserk",icon:"sm_autoberserk",maxRank:2,stat:(t,e)=>t.ext.autoBerserkDuration=(t.ext.autoBerserkDuration??0)+e,desc:t=>`Auto Berserk lasts ${1*t} s longer.`},"sm_autoberserk"),"berserk_advance"),
+    p(1,3,"deep_cut",native.standardTalent("Deep Cut","lk_headcrush",native.criticalDamageStat(0.10),2),"tempered"),
+    p(2,0,"swift_sword",{name:"Swift Sword",icon:"sm_sword",maxRank:3,stat:(t,e)=>t.ext.basicAttackSpeed=(t.ext.basicAttackSpeed??0)+0.03*e,desc:t=>`Basic attack speed +${3*Math.max(1,t)}%.`}),
+    p(2,1,"continuous_sword",native.withIcon({name:"Continuous Sword","icon":"sm_bash",maxRank:swordMasteryConfig.maxTalentHits,stat:(t,e)=>t.ext.swordMasteryHits=(t.ext.swordMasteryHits??0)+e,desc:t=>native.translate("Maestría con espada: +{n} golpes de combo.",{n:Math.max(1,t)})},"sm_sword"),"sword_advance"),
+    p(2,2,"berserk_haste",native.withIcon(native.cooldownTalent("Quick Berserk","auto_berserk",0.06,2),"sm_autoberserk")),
+    p(2,3,"double_slash",native.standardTalent("Double Slash","rk_hundredspear",native.doubleChanceStat(0.02),2)),
+    p(3,0,"weapon_training",native.standardTalent("Weapon Proficiency","kn_pierce",native.meleePowerStat(0.025),2)),
+    p(3,1,"precise_sword",native.withIcon(native.hitModifierTalent("Precise Sword","sword_mastery",t=>({critBonus:0.03*t}),t=>`Sword Mastery critical chance +${3*Math.max(1,t)}%.`,2),"sm_sword"),"sword_advance"),
+    p(3,2,"battle_frenzy",{...native.standardTalent("Battle Frenzy","lg_rageburst",native.lowHpDamageStat(0.08)),maxRank:1,gearStat:{weapons:["양손검"],stat:(t,e)=>{native.lowHpDamageStat(0.08).apply(t,e);native.meleeReachStat(0.25).apply(t,1);}},desc:()=>native.translateDynamic("+8% damage at low HP. With a two-handed sword, another +8% and +25% melee reach.")}),
+    p(3,3,"sweep",native.basicAttackConeTalent("Sweep","lg_cannonspear"),"basic_attack"),
+    p(4,0,"one_hand",native.withWeaponRestriction(native.standardTalent("One-Handed Sword","kn_onehand",native.damageStat(0.03),2),["검"]),"weapon_training"),
+    p(4,1,"two_hand",native.withWeaponRestriction(native.standardTalent("Two-Handed Weapon","sm_twohand",native.areaStat(0.04),2),["양손검","양손창"]),"weapon_training"),
+    p(4,2,"bloodthirst",native.standardTalent("Bloodthirst","rk_deathbound",native.lowHpBleedStat(0.15),2),"battle_frenzy"),
+    p(5,0,"weapon_reach",native.compositeTalent("Weapon Reach","kn_spearstab",[native.meleeReachStat(0.10),native.damageStat(0.02)],1),"weapon_training"),
+    p(6,1,"sword_mastery_ramp",start("sword_mastery",{name:"Sword Mastery Ramp","icon":"sm_sword",maxRank:1,stat:t=>t.ext.swordMasteryRamp=1,desc:()=>native.translateDynamic("Each successful hit on the original target increases the next base Sword Mastery hit by 15%.")}),"continuous_sword"),
+    p(6,2,"adversity",start("auto_berserk",{name:"Adversity","icon":"sm_autoberserk",maxRank:1,stat:t=>t.ext.adversity=1,desc:()=>native.translateDynamic("Auto Berserk physical damage and attack speed scale with current HP.")}),"berserk_duration")
+  ]},
+  { name:"Combat Arts",icon:"sm_bash",desc:"Bash and Magnum Break combat techniques.",talents:[
+    p(0,0,"combat_training",native.standardTalent("Combat Training","sm_bash",native.damageStat(0.02),4)),
+    p(0,1,"bash_dmg",start("bash",native.withIcon(native.skillDamageTalent("Enhanced Bash","bash",0.06,4),"sm_bash"))),
+    p(0,2,"magnum_dmg",start("magnum",native.withIcon(native.skillDamageTalent("Enhanced Magnum Break","magnum",0.06,4),"rk_ignitionbreak"))),
+    p(0,3,"combat_haste",native.standardTalent("Combat Haste","cr_spearquicken",native.hasteStat(0.04),4)),
+    p(1,0,"giant_slayer",native.standardTalent("Giant Slayer","rk_giantgrowth",native.bossEliteDamageStat(0.04),3)),
+    p(1,1,"bash_stun",native.withIcon(native.hitModifierTalent("Fatal Strike","bash",native.stunHitModifier(0.05),t=>`Bash stun chance +${5*Math.max(1,t)}%.`,3),"sm_fatalblow"),"bash_dmg"),
+    p(1,2,"magnum_spread",native.withIcon(native.skillModifierTalent("Magnum Spread","rk_windcutter","magnum",{area:0.08},t=>`Magnum Break area +${8*t}% .`,3),"rk_windcutter"),"magnum_dmg"),
+    p(2,0,"combat_mastery",{name:"Combat Mastery",icon:"sm_twohand",maxRank:5,stat:(t,e)=>t.ext.swordsmanPhysicalSkillDamage=(t.ext.swordsmanPhysicalSkillDamage??0)+0.03*e,desc:t=>`Physical skill damage +${3*Math.max(1,t)}%.`},"combat_training"),
+    p(2,1,"bash_haste",native.withIcon(native.cooldownTalent("Quick Bash","bash",0.06,2),"sm_bash")),
+    p(2,2,"magnum_haste",native.withIcon(native.cooldownTalent("Quick Magnum","magnum",0.06,2),"rk_ignitionbreak"),"magnum_dmg"),
+    p(3,1,"bash_count",native.withIcon(native.countTalent("Heavy Strike","bash",1,1,"target"),"lk_jointbeat"),"bash_stun"),
+    p(3,2,"fire_training",native.skillModifierTalent("Fire Training","rk_ignitionbreak","elem:fire",{dmg:0.04},t=>`Fire damage +${4*Math.max(1,t)}%.`,3)),
+    p(4,0,"technique_reach",native.standardTalent("Combat Reach","kn_spearstab",native.areaStat(0.06),2)),
+    p(5,1,"bash_reach",native.withIcon(native.rangeTalent("Bash Reach","bash",0.10,2),"sm_bash"),"bash_dmg"),
+    p(5,2,"magnum_mark",native.withIcon(native.hitModifierTalent("Magnum Mark","magnum",(t)=>({mark:0.05*t,markTime:4}),t=>`Enemies hit by Magnum receive +${5*t}% damage for 4 s.`,2),"rk_enchantblade"),"magnum_haste"),
+    p(6,1,"bash_mastery",start("bash",native.withIcon({...native.comboTalent("Bash Mastery","bash",{reach:0.3,cone:native.bashConeSplashFactor}),desc:()=>native.translateDynamic("Bash range +30% and deals 35% splash damage around the target.")},"sm_bash")),"bash_count"),
+    p(6,2,"inferno_magnum",start("magnum",{name:"Inferno Magnum","icon":"mh_magma_flow",maxRank:1,mod:{skill:"magnum",per:{area:0.5}},stat:t=>t.ext.magnumInferno=1,desc:()=>native.translateDynamic("Magnum direct damage -75%, 250% burning damage over 5 s, and 50% more area.")}),"magnum_spread")
+  ]},
+  { name:"Defense",icon:"sm_endure",desc:"Health, armor, recovery and provoke.",talents:[
+    p(0,0,"hard_skin",native.standardTalent("Hardy Constitution","rk_stonehardskin",native.percentMaxHpStat(0.03),5)),
+    p(0,1,"endure_duration",start("endure",{name:"Endure Duration",icon:"sm_endure",maxRank:3,stat:(t,e)=>t.ext.endureSecs=(t.ext.endureSecs??0)+e,desc:t=>`Endure duration +${1*t}s.`})),
+    p(0,2,"hp_recovery_reinforce",start("hp_recovery",{name:"Recovery Reinforcement",icon:"sm_recovery",maxRank:3,stat:(t,e)=>t.ext.hpRecoveryPerRank=(t.ext.hpRecoveryPerRank??0)+0.001*e,desc:t=>`HP Recovery restores +${0.1*t} percentage points of Max HP per second.`})),
+    p(0,3,"war_cry",start("provoke",native.withIcon(native.rangeTalent("War Cry","provoke",0.12,2),"pa_pressure"))),
+    p(1,0,"tough_body",native.standardTalent("Tough Body","cr_autoguard",native.armorStat(0.4),5)),
+    p(1,1,"endure_heal",native.withStartingSkill("endure",{name:"Resolve",icon:"lk_tensionrelax",maxRank:2,stat:(t,e)=>t.ext.endureHeal=(t.ext.endureHeal??0)+0.05*e,desc:t=>`Activating Endure restores ${5*t}% of missing HP.`}),"endure_duration"),
+    p(1,2,"natural_recovery",native.standardTalent("Natural Recovery","sm_recovery",native.regenerationStat(0.24),2),"hard_skin"),
+    p(1,3,"provoke_dmg",native.withIcon(native.hitModifierTalent("Improved Provoke","provoke",(t)=>({mark:0.06*t}),t=>`Provoke targets receive +${6*t}% damage.`,2),"pa_pressure"),"war_cry"),
+    p(2,0,"guard_stance",{name:"Fortitude",icon:"cr_defender",maxRank:3,stat:(t,e)=>t.ext.guardUp=(t.ext.guardUp??0)+0.15*e,desc:t=>`After 3 s without being hit, reduce the next hit by ${15*Math.max(1,t)}%.`},"tough_body"),
+    p(2,1,"endure_haste",native.withIcon(native.cooldownTalent("Quick Endure","endure",0.06,2),"sm_endure")),
+    p(2,2,"recovery_haste",native.withIcon(native.cooldownTalent("Quick Recovery","hp_recovery",0.06,2),"sm_recovery")),
+    p(2,3,"provoke_haste",native.withIcon(native.cooldownTalent("Quick Provoke","provoke",0.06,2),"pa_pressure")),
+    p(3,0,"moving_recovery",native.standardTalent("Moving Recovery","sm_movingrecovery",native.movingRegenerationStat(0.36),2),"natural_recovery"),
+    p(3,2,"recovery_duration",{name:"Extended Recovery",icon:"sm_recovery",maxRank:2,stat:(t,e)=>t.ext.hpRecoveryDuration=(t.ext.hpRecoveryDuration??0)+e,desc:t=>`HP Recovery duration +${Math.max(1,t)}s.`},"hp_recovery_reinforce"),
+    p(3,3,"provoke_duration",{name:"Persistent Provoke",icon:"pa_pressure",maxRank:2,stat:(t,e)=>t.ext.provokeDuration=(t.ext.provokeDuration??0)+e,desc:t=>`Provoke duration +${Math.max(1,t)}s.`}),
+    p(4,0,"immovable",native.standardTalent("Immovable","rk_refresh",native.stationaryRegenerationStat(0.6),2),"natural_recovery"),
+    p(4,1,"pressure",native.standardTalent("Pressure","lg_prestige",native.stunChanceStat(0.05),2)),
+    p(5,0,"combat_toughness",{name:"Combat Toughness",icon:"lk_tensionrelax",maxRank:2,stat:(t,e)=>t.ext.wallRage=(t.ext.wallRage??0)+0.05*e,desc:t=>`Hits taken increase damage dealt +${5*t}%, up to 2 layers for 10 s.`},"tough_body"),
+    p(6,1,"endure_mastery",start("endure",{name:"Endure Mastery","icon":"sm_endure",maxRank:1,stat:t=>t.ext.endureMastery=1,desc:()=>native.translateDynamic("Activation grants 10% damage reduction; each hit adds 5%, up to 3 layers.")}),"endure_heal"),
+    p(6,2,"survival_instinct",start("hp_recovery",{name:"Survival Instinct","icon":"sm_recovery",maxRank:1,stat:t=>t.ext.survivalInstinct=1,desc:()=>native.translateDynamic("Below 80% HP, HP Recovery efficiency rises linearly to 2x at 20% HP.")}),"recovery_duration")
+  ]}
+  ];
+};

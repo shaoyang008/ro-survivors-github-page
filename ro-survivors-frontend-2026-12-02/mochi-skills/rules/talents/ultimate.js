@@ -1,8 +1,12 @@
 import { thiefContent } from "../../thief/index.js";
 
 const ultimateTalentIds = () => new Set([
-  "swordsman.0.bowling_bash",
-  "swordsman.1.last_breath",
+  "swordsman.0.sword_mastery_ramp",
+  "swordsman.0.adversity",
+  "swordsman.1.bash_mastery",
+  "swordsman.1.inferno_magnum",
+  "swordsman.2.endure_mastery",
+  "swordsman.2.survival_instinct",
   "mage.0.pyromaniac",
   "mage.0.mochi_wind_crit",
   "mage.1.eternal_winter",
@@ -36,7 +40,7 @@ export function createUltimateRules(native) {
     return null;
   }
   function ultimateConflictGroups(points, job) {
-    const selected = Object.entries(points ?? {}).map(([id2, rank]) => ({ id: id2, rank, node: native.talentNodes[id2] })).filter((item) => item.rank > 0 && item.node?.isUltimate && (!job || native.getJobLineage(job).includes(item.node.job))), byGroup = /* @__PURE__ */ new Map();
+    const selected = Object.entries(points ?? {}).map(([id2, rank]) => ({ id: id2, rank, node: native.talentNodes[id2] })).filter((item) => item.rank > 0 && item.node?.isUltimate && item.node.exclusiveGroup && (!job || native.getJobLineage(job).includes(item.node.job))), byGroup = /* @__PURE__ */ new Map();
     for (const item of selected) {
       const list = byGroup.get(item.node.exclusiveGroup) ?? [];
       list.push(item);
@@ -68,9 +72,13 @@ export function createUltimateRules(native) {
       const node3 = native.talentNodes[id2];
       if (!node3) continue;
       const group = ultimateStageGroup(node3.job);
-      if (!group) throw new Error(`Unsupported ultimate progression stage: ${node3.job}`);
+      if (!group && node3.job !== "swordsman") throw new Error(`Unsupported ultimate progression stage: ${node3.job}`);
       if (node3.maxRank !== 1) throw new Error(`Ultimate talent must be rank 1: ${id2}`);
-      Object.assign(node3, { isUltimate: true, exclusiveGroup: group, ultimatePointRequirement: 30 });
+      Object.assign(node3, {
+        isUltimate: true,
+        exclusiveGroup: node3.job === "swordsman" ? null : group,
+        ultimatePointRequirement: 30
+      });
     }
   }
   return { installUltimateRules, ultimateConflictGroups, ultimateLockReason, attachUltimateConflicts };

@@ -1,1 +1,3 @@
-export const createPool = native => ["bash", "magnum", "provoke", "endure", "hp_recovery"];
+import { SWORDSMAN_SKILL_IDS } from "./skills/index.js";
+
+export const createPool = () => [...SWORDSMAN_SKILL_IDS];

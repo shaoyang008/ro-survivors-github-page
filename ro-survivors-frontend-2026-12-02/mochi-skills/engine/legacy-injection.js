@@ -3,7 +3,7 @@ import { createTalentRuleSet } from "../rules/talents/index.js";
 // Compatibility mappings for the existing native injection call sites.
 import { thiefContent } from "../thief/index.js";
 import { skillMetadata, skillConstants as thiefConstants } from "../thief/native-metadata.js";
-import { createTalentTree as swordsmanTree, createPool as swordsmanPool, registerEndure as endure, installEndureHook } from "../swordsman/index.js";
+import { createTalentTree as swordsmanTree, createPool as swordsmanPool, registerEndure as endure, registerSwordMastery as sword_mastery, registerAutoBerserk as auto_berserk, registerBash as bash, registerMagnum as magnum, registerHpRecovery as hp_recovery, registerProvoke as provoke, installEndureHook, installSwordsmanHooks } from "../swordsman/index.js";
 import { createTalentTree as archerTree, createPool as archerPool, hasExtraVolley } from "../archer/index.js";
 import { createTalentTree as acolyteTree, createPool as acolytePool, registerSignumCrucis as signum_crucis, installAcolyteHooks } from "../acolyte/index.js";
 import { createTalentTree as merchantTree, createPool as merchantPool, vendingMastery } from "../merchant/index.js";
@@ -11,7 +11,8 @@ import { createPool as thiefPool } from "../thief/pool.js";
 
 export { thiefContent };
 export { classMetadata, createThiefIntegration, registerThiefTree } from "../thief/runtime.js";
-export { installEndureHook, installAcolyteHooks, hasExtraVolley };
+export { installEndureHook, installSwordsmanHooks, installAcolyteHooks, hasExtraVolley };
+export { basicAttackSpeed } from "../swordsman/skills/auto_berserk.js";
 export { doubleAttackMasteryBuff, doubleAttackMasteryChance, consumeDoubleAttackMastery } from "../thief/mechanics/double_attack_mastery.js";
 
 export const trees=Object.freeze({
@@ -29,6 +30,12 @@ export const pools=Object.freeze({
 });
 export const legacySkills=Object.freeze({
   "endure": endure,
+  "bash": bash,
+  "magnum": magnum,
+  "hp_recovery": hp_recovery,
+  "provoke": provoke,
+  "sword_mastery": sword_mastery,
+  "auto_berserk": auto_berserk,
   "signum_crucis": signum_crucis
 });
 

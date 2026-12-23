@@ -1,26 +1,38 @@
-import { applyNinjaFrostMark } from "../../mechanics/elemental-marks.js";
-import { trackNinjaStatus } from "../../mechanics/active-status.js";
+import { applyNinjaFrostMark, ninjaMarkConfig, queryNinjaFrostMark } from "../../mechanics/elemental-marks.js";
+import { beginNinjaStatusBatch, trackNinjaStatus } from "../../mechanics/active-status.js";
 import { captureNinjaSkillScene, isNinjaSkillSceneCurrent, installNinjaSkillSceneCleanup } from "../../mechanics/skill-lifecycle.js";
 import { CHUNIN_TALENT_BALANCE } from "../../chunin-balance.js";
 import { registerEnemyOutputModifier } from "../../../engine/enemy-output.js";
 import { playGroundAtlas } from "../../../effects/ground-atlas.js";
 
 const config = CHUNIN_TALENT_BALANCE.wateryEvasion;
-const visualNames = [
-  "water_appear", "water_loop", "pressure_overlay", "whirlpool_loop", "surge",
-  "water_spray", "whirlpool_spray", "surge_spray"
-];
+const baseVisualNames = ["water_appear", "water_loop", "water_spray"];
+const whirlpoolVisualNames = ["whirlpool_loop", "whirlpool_spray", "surge", "surge_spray"];
+const preloadedVisuals = new WeakMap();
 const visualManifest = name => new URL(
   `../../../../assets/str/str_ninja_water_escape/${name}/manifest.json?v=5`, import.meta.url
 ).href;
 const visualError = error => console.warn("[watery-evasion-visual]", error);
 
 export function preloadWateryEvasionVisuals(game, engine) {
-  if ((game.classDef?.id !== "ninja" && game.classDef?.id !== "chunin" &&
-      !game.weapons?.some(weapon => weapon.id === "water_escape")) ||
+  if (!game.weapons?.some(weapon => weapon.id === "water_escape") ||
       !engine.sharedFxAvailable?.()) return;
+  let preloaded = preloadedVisuals.get(game);
+  if (!preloaded) {
+    preloaded = new Set();
+    preloadedVisuals.set(game, preloaded);
+  }
+  const needBase = !preloaded.has("water_appear");
+  const needPressure = game.stats.ext.ninja_chunin_deepwater_pressure && !preloaded.has("pressure_overlay");
+  const needWhirlpool = game.runItems.deityLevel("water_escape") && !preloaded.has("whirlpool_loop");
+  if (!needBase && !needPressure && !needWhirlpool) return;
+  const pending = [];
+  if (needBase) pending.push(...baseVisualNames);
+  if (needPressure) pending.push("pressure_overlay");
+  if (needWhirlpool) pending.push(...whirlpoolVisualNames);
   const fx = engine.sharedFx(game);
-  for (const name of visualNames) {
+  for (const name of pending) {
+    preloaded.add(name);
     void fx.preloadFrameSequence({ manifestUrl: visualManifest(name) }).catch(visualError);
   }
 }
@@ -113,6 +125,12 @@ function playSprayVisual(game, engine, state, field, name, loop = false) {
   trackVisual(state, effect);
 }
 
+function waterDamage(game, enemy, field, damage) {
+  if (!game.stats.ext.ninja_chunin_deepwater_pressure) return damage;
+  const stacks = Math.min(ninjaMarkConfig.frost.maxStacks, queryNinjaFrostMark(game, enemy)?.stacks ?? 0);
+  return damage + stacks * config.pressureDamagePerFrostStack * field.damageScale;
+}
+
 function releaseSurge(game, state, field, engine) {
   playGroundVisual(game, engine, state, field, "surge");
   playSprayVisual(game, engine, state, field, "surge_spray");
@@ -125,7 +143,7 @@ function releaseSurge(game, state, field, engine) {
         if (states.get(game) !== state || !isNinjaSkillSceneCurrent(game, state.scene)) return;
         if (hit.has(enemy) || enemy.dead || enemy.removed || enemy.hp <= 0 || enemy.hiddenUntil > game.time) continue;
         hit.add(enemy);
-        game.damageEnemy(enemy, field.surgeDamage, {
+        game.damageEnemy(enemy, waterDamage(game, enemy, field, field.surgeDamage), {
           ...field.hit, src: "water_escape", part: "Whirlpool Surge",
           knock: enemy.def?.t3 ? 0 : config.surgeKnock, fromX: field.x, fromY: field.y
         });
@@ -149,6 +167,7 @@ function updateFields(game, state, engine, delta = 0) {
   // Lease separate sets for nested updates caused by damage callbacks.
   const scratch = state.scratch.pop() ?? { visited: new Set(), pullVisited: new Set() };
   const { visited, pullVisited } = scratch;
+  const endStatusBatch = state.fields.length ? beginNinjaStatusBatch(game) : null;
   try {
     for (const field of state.fields) {
       if (game.stats.ext.ninja_chunin_deepwater_pressure) {
@@ -194,7 +213,7 @@ function updateFields(game, state, engine, delta = 0) {
           const inner = field.whirlpool &&
             Math.hypot(enemy.x - field.x, enemy.y - field.y) <= field.radius * 0.5;
           const damage = field.whirlpool ? (inner ? field.innerDamage : field.outerDamage) : field.damage;
-          game.damageEnemy(enemy, damage, {
+          game.damageEnemy(enemy, waterDamage(game, enemy, field, damage), {
             ...field.hit, src: "water_escape", part: "Watery Evasion", elementOverride: "water",
             fromX: field.x, fromY: field.y
           });
@@ -230,6 +249,7 @@ function updateFields(game, state, engine, delta = 0) {
     scratch.visited = state.inside;
     state.inside = visited;
   } finally {
+    endStatusBatch?.();
     scratch.visited.clear();
     pullVisited.clear();
     if (states.get(game) === state) state.scratch.push(scratch);
@@ -246,6 +266,7 @@ export function installWateryEvasionHooks(hooks, engine) {
     return inside ? 1 - (attacker.ninjaWaterPressure?.stacks ?? 0) * config.pressureReductionPerStack : 1;
   });
   hooks.tick.push((game, delta) => {
+    preloadWateryEvasionVisuals(game, engine);
     const state = states.get(game);
     if (state) updateFields(game, state, engine, delta);
   });
@@ -313,6 +334,7 @@ export const wateryEvasionSkill = {
         expiresAt: game.time + duration,
         whirlpool: game.runItems.deityLevel(id) > 0,
         pullAcceleration: stats.whirlpoolPullAcceleration,
+        damageScale: 1 + mod.dmg,
         damage: stats.damage * (1 + mod.dmg),
         outerDamage: stats.whirlpoolOuterDamage * (1 + mod.dmg),
         innerDamage: stats.whirlpoolInnerDamage * (1 + mod.dmg),

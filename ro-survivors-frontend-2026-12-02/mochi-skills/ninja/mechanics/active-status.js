@@ -14,6 +14,7 @@ function stateFor(game) {
     enemies: null,
     indexedLength: 0,
     positions: new WeakMap(),
+    batchDepth: 0,
     restore: null
   };
   states.set(game, state);
@@ -90,7 +91,9 @@ export function trackNinjaStatus(game, kind, enemy) {
   const group = state[kind];
   if (!group) throw new Error(`Unknown Ninja status collection: ${kind}`);
   if (group.members.has(enemy)) return;
-  syncEnemies(game, state);
+  if (!state.batchDepth || state.enemies !== game.enemies || state.indexedLength !== game.enemies.length) {
+    syncEnemies(game, state);
+  }
   let position = state.positions.get(enemy);
   if (position === undefined || game.enemies[position] !== enemy) {
     state.enemies = null;
@@ -107,6 +110,16 @@ export function trackNinjaStatus(game, kind, enemy) {
   group.members.add(enemy);
   group.ordered.splice(low, 0, enemy);
   if (group.iterating && position <= group.currentPosition) group.cursor++;
+}
+
+export function beginNinjaStatusBatch(game) {
+  const state = stateFor(game);
+  if (!state.batchDepth) syncEnemies(game, state);
+  state.batchDepth++;
+  return () => {
+    state.batchDepth--;
+    if (!state.batchDepth && states.get(game) === state) syncEnemies(game, state);
+  };
 }
 
 export function untrackNinjaStatus(game, kind, enemy) {

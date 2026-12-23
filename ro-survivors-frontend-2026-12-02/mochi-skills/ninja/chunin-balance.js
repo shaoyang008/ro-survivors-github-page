@@ -107,6 +107,7 @@ export const CHUNIN_TALENT_BALANCE = Object.freeze({
     pressureWaterSlowCap: 0.5,
     pressureBossSlowMultiplier: 0.5,
     pressureReductionPerStack: 0.04,
+    pressureDamagePerFrostStack: 2,
     surgeRadiusRatio: 1.25,
     surgeDamage: 60,
     surgeKnock: 60,

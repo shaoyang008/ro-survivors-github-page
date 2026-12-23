@@ -34,6 +34,36 @@ const LEGACY_TALENT_BRANCH_MOVES = [
 
 // Match only the first applicable rule, even if the destination does not exist.
 export function migrateLegacyTalentId(id, native) {
+  const swordsmanMoves = {
+    "swordsman.0.tempered":"swordsman.0.tempered",
+    "swordsman.0.bash_dmg":"swordsman.1.bash_dmg",
+    "swordsman.0.magnum_dmg":"swordsman.1.magnum_dmg",
+    "swordsman.0.relentless":"swordsman.0.sword_advance",
+    "swordsman.0.bowling_bash":"swordsman.1.bash_mastery",
+    "swordsman.1.magnum_inferno":"swordsman.1.inferno_magnum",
+    "swordsman.1.brutality":"swordsman.0.berserk_advance",
+    "swordsman.1.charge":"swordsman.0.march",
+    "swordsman.1.double_slash":"swordsman.0.double_slash",
+    "swordsman.1.cleave":"swordsman.0.sweep",
+    "swordsman.1.frenzy":"swordsman.0.weapon_training",
+    "swordsman.1.auto_berserk":"swordsman.0.berserk_advance",
+    "swordsman.1.bloodthirst":"swordsman.0.bloodthirst",
+    "swordsman.1.last_breath":"swordsman.2.endure_mastery",
+    "swordsman.2.hard_skin":"swordsman.2.hard_skin",
+    "swordsman.2.stance":"swordsman.2.tough_body",
+    "swordsman.2.endure_cd":"swordsman.2.endure_duration",
+    "swordsman.2.recovery":"swordsman.2.natural_recovery",
+    "swordsman.2.provoke_area":"swordsman.2.war_cry",
+    "swordsman.2.endure_heal":"swordsman.2.endure_heal",
+    "swordsman.2.moving_recovery":"swordsman.2.moving_recovery",
+    "swordsman.2.guard_up":"swordsman.2.guard_stance",
+    "swordsman.2.taunt":"swordsman.2.provoke_dmg",
+    "swordsman.2.presence":"swordsman.2.pressure",
+    "swordsman.2.immovable":"swordsman.2.immovable",
+    "swordsman.2.wall":"swordsman.2.combat_toughness"
+  };
+  const swordsmanNext = swordsmanMoves[id];
+  if (swordsmanNext && !native.talentNodes[id] && native.talentNodes[swordsmanNext]) return swordsmanNext;
   for (const move of LEGACY_TALENT_BRANCH_MOVES) {
     if (!id.startsWith(move.from)) continue;
     const key = id.slice(move.from.length);
