@@ -139,9 +139,13 @@ def solve_catalog(catalog, budget=50, timeout_ms=5000, solver_factory=None):
 
 
 def historical_gate_controls(catalog):
-    """Independently restore each old gate, for both jobs and every path choice."""
+    """Independently restore each old gate, for every path choice of the native mounted tree.
+
+    The reworked Knight tree no longer has the one-point riding talent that made the
+    old gates unreachable, so only the Crusader still reproduces the historical bug.
+    """
     controls = []
-    for job in ("knight", "crusader"):
+    for job in ("crusader",):
         base = [n for n in catalog["nodes"] if n["job"] == job and n["branch"] == 0]
         if not base:
             raise AuditError(f"Missing mounted-tree regression control: {job}")

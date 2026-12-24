@@ -2,10 +2,10 @@
 // module in a fresh browser, without a second implementation of its validators.
 export function validateHistoricalControls(cases, controls) {
   const key = c => JSON.stringify([c.job, [...c.paths].sort(), c.row]);
-  const expected = new Set(cases.filter(c => c.branch === 0 && ["knight", "crusader"].includes(c.job))
+  const expected = new Set(cases.filter(c => c.branch === 0 && c.job === "crusader")
     .flatMap(c => [2, 5].map(row => key({ ...c, row }))));
   const seen = new Set(controls.map(key));
-  if (expected.size < 16 || controls.length !== expected.size || seen.size !== expected.size
+  if (expected.size < 8 || controls.length !== expected.size || seen.size !== expected.size
     || [...seen].some(k => !expected.has(k))) throw Error("Historical gate-control coverage mismatch");
   if (!controls.every(c => c.passed === true && c.current === "sat" && c.legacy === "unsat")) {
     throw Error("Historical gate control failed to reject the old gate");

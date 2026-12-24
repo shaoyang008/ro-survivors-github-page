@@ -161,3 +161,23 @@ and checks bootstrap and native-operation anchors. A bundle update requires revi
 `bundle.mjs` and `panel.js`; it deliberately refuses to start on an unreviewed version.
 Run the bounded smoke checks with `node dev-launcher\smoke.mjs` and
 `node dev-launcher\skills-smoke.mjs`.
+
+## Knight rework v0.4 validation
+
+Both pinned bundle hashes in bundle.mjs now match the cumulative Knight v0.3 game
+bundles distributed with this package. No validation checks or session isolation
+restrictions were removed. The Knight smoke checks for multi-target Bash, Lance
+Dance and Skirmish reflect the current gameplay rules.
+
+Before playing, run these commands from the parent repository directory:
+
+```
+node --test dev-launcher/bundle.test.mjs
+node dev-launcher/knight-smoke.mjs
+```
+
+The bundle test was run using the actual two game bundles and minimal
+account/HTML fixtures. It validates hashes, native anchors, generated script
+syntax, CRLF handling, and rejection of tampered bundles. The real browser smoke
+test still requires the full game including its account/bootstrap files, assets
+and all modules; it has not been run for this package.

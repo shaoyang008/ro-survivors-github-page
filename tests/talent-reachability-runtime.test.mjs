@@ -64,7 +64,7 @@ test("proving a lower rank cannot substitute for proving the full talent", async
 });
 
 function historicalFixture() {
-  const cases = ["knight", "crusader"].flatMap(job => ["a", "b"].flatMap(first =>
+  const cases = ["crusader"].flatMap(job => ["a", "b"].flatMap(first =>
     ["a", "b"].map(second => ({ job, branch: 0, paths: [`first.${first}`, `second.${second}`] }))));
   const controls = cases.flatMap(c => [2, 5].map(row => ({ ...c, row, current: "sat", legacy: "unsat", passed: true })));
   return { cases, controls };

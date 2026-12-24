@@ -83,7 +83,7 @@ try {
   assert.equal(model.classes, catalog.classes.length);
   assert.equal(model.trees, catalog.trees.length);
   assert.equal(model.nodes, catalog.nodes.length);
-  assert(model.negativeControls >= 16, "Historical gate controls must not be skipped");
+  assert(model.negativeControls >= 8, "Historical gate controls must not be skipped");
   const controls = JSON.parse(await readFile(new URL("negative-controls.json", output), "utf8"));
   assert.equal(controls.length, model.negativeControls);
   assert(controls.every(control => control.passed), "A historical gate control did not detect the old bug");

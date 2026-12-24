@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { recoveryMultiplier, recordRecoveryDamage, recoverOnHit, updateRecovery } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/mechanics/recovery.js";
 import { damageNativeSweep, installEndureHook, installSwordsmanHooks } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/runtime.js";
 import { registerMagnum } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/skills/magnum.js";
-import { registerAutoBerserk, updateBerserk } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/skills/auto_berserk.js";
+import { basicAttackSpeed, berserkDamage, registerAutoBerserk, updateBerserk } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/skills/auto_berserk.js";
 import { createUltimateRules } from "../ro-survivors-frontend-2026-12-02/mochi-skills/rules/talents/ultimate.js";
 import { createTalentProgression } from "../ro-survivors-frontend-2026-12-02/mochi-skills/rules/talents/progression.js";
 import { createTalentMigration } from "../ro-survivors-frontend-2026-12-02/mochi-skills/rules/talents/migration.js";
@@ -30,7 +30,7 @@ test("berserk charges through expiry, stops at the floor and cannot heal incomin
   let cast;
   registerAutoBerserk({
     hooks: { start: [] },
-    translations: { "zh-TW": {} },
+    translations: { "zh-TW": {}, en: {}, "pt-BR": {}, ja: {}, es: null },
     referenceCooldowns: {}, targeting: {}, skillTags: {}, skillUpgrades: {}, deityEffects: {},
     sound: { play() {} }, constant: n => () => n,
     registerSkill(id, _name, _icon, _desc, create) { create(id); },
@@ -55,6 +55,20 @@ test("berserk charges through expiry, stops at the floor and cannot heal incomin
   updateBerserk(game);
   assert.equal(game.hp, 7);
   assert.equal(game.buffs.has("autoBerserk"), false);
+});
+
+test("berserk and adversity only affect physical damage, not attack speed", () => {
+  const game = gameFixture();
+  game.stats.ext.basicAttackSpeed = 0.1;
+  game.buffs.set("autoBerserk", { value: 1, until: 10 });
+  assert.equal(basicAttackSpeed(game), 1.1);
+  assert.equal(berserkDamage(game), 0.25);
+  game.stats.ext.adversity = 1;
+  assert.equal(basicAttackSpeed(game), 1.1);
+  assert.equal(berserkDamage(game), 0.375);
+  game.hp = 20;
+  assert.equal(basicAttackSpeed(game), 1.1);
+  assert.equal(berserkDamage(game), 0.5);
 });
 
 test("recovery multiplier is continuous at both thresholds", () => {
@@ -235,7 +249,7 @@ test("each swordsman branch can allocate both ultimates within fifty points", ()
     ["sword_mastery_ramp", 6, 1, "precise_sword"],
     ["berserk_advance", 0, 2, undefined], ["berserk_duration", 1, 2, "berserk_advance"],
     ["berserk_haste", 2, 2, "berserk_duration"], ["battle_frenzy", 3, 2, "berserk_haste"],
-    ["bloodthirst", 5, 3, "battle_frenzy"], ["adversity", 6, 2, "battle_frenzy"],
+    ["bloodthirst", 5, 3, "sweep"], ["adversity", 6, 2, "battle_frenzy"],
     ["basic_attack", 1, 3, undefined], ["sweep", 3, 3, "basic_attack"],
     ["tempered", 0, 4, undefined], ["deep_cut", 1, 4, "tempered"]
   ]) {
@@ -291,7 +305,7 @@ test("each swordsman branch can allocate both ultimates within fifty points", ()
       delete skipped.berserk_duration;
       const restoredWithoutPrerequisites = migration.restoreTalentPoints(Object.entries(skipped), "swordsman", 50);
       for (const id of ["continuous_sword", "precise_sword", "sword_mastery_ramp",
-        "berserk_haste", "battle_frenzy", "adversity", "bloodthirst"]) {
+        "berserk_haste", "battle_frenzy", "adversity"]) {
         assert.equal(restoredWithoutPrerequisites[id], undefined, id);
       }
       assert.equal(progression.validateTalentPoints(restoredWithoutPrerequisites), true);
