@@ -26,3 +26,5 @@
 }
 .stg-card.season:not(.locked):not(.soon){background:linear-gradient(100deg,#f1ebff,#d3c4f1);border-color:#b3a2de}.stg-card.season.locked,.stg-card.season.soon{background:linear-gradient(100deg,#f4f1fa,#e3dcef);border-color:#cfc5e3}.stg-card.season:hover{border-color:#8a78c0}.stg-card.season.sel{border-color:#6f5f9e;box-shadow:0 0 0 2px #6f5f9e59,inset 0 1px #fff;background:linear-gradient(100deg,#f8f4ff,#cbb8ee)}.stg-card.season .stg-face{background:radial-gradient(circle at 50% 60%,#fff,#d6c8f1)}.stg-card.season .stg-card-info b{color:#4b3d7d}.stg-card.season .stg-lv{background:#6f5f9e;text-shadow:1px 1px 0 #281e46;white-space:nowrap}.stg-card.season.open .stg-state{color:#5b4b8f;border-color:#cdbfeb}.stg-card.season.cleared .stg-state{background:#6f5f9e;border-color:#4b3d7d}.stg-banner-lv.season{background:#6f5f9e;text-shadow:1px 1px 0 #281e46}
 .go-loot img{cursor:pointer}
+
+.swordsman-tree-wrap{overflow-x:auto}.swordsman-tree-wrap .tree-board{width:calc(100% - 4px)}

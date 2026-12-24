@@ -4,8 +4,14 @@ import { preloadAutoBerserkFx, showAutoBerserkStatus, showBloodFissure } from ".
 
 const id = "auto_berserk";
 const key = "autoBerserk";
+const description = `Gain +${config.physicalDamage * 100}% physical damage and +${config.attackSpeed * 100}% attack speed for ${config.duration} s. Costs ${config.selfDamagePerSecondPct * 100}% Max HP per second.`;
+const deityDescription = "Blood Fissure: moving during Auto Berserk releases physical shockwaves.";
 
 export function registerAutoBerserk(native) {
+  Object.assign(native.translations["zh-TW"], {
+    [description]: `物理傷害提高 ${config.physicalDamage * 100}%、攻擊速度提高 ${config.attackSpeed * 100}%，持續 ${config.duration} 秒；每秒消耗最大生命值的 ${config.selfDamagePerSecondPct * 100}%。`,
+    [deityDescription]: "血色裂地：狂暴期間自主移動會產生物理衝擊波。"
+  });
   native.hooks.start.push(game => {
     if (native.getJobLineage(game.classDef.id).includes("swordsman")) preloadAutoBerserkFx(game, native);
   });
@@ -14,11 +20,11 @@ export function registerAutoBerserk(native) {
   native.skillTags[id] = ["buff"];
   native.skillUpgrades[id] = [];
   native.deityEffects[id] = [{
-    text: () => "Blood Fissure: moving during Auto Berserk releases physical shockwaves.",
+    text: () => deityDescription,
     mod() {}
   }];
   native.registerSkill(id, "Auto Berserk", "sm_autoberserk",
-    () => "Gain +25% physical damage and +20% attack speed for 8 s. Costs 2% Max HP per second.",
+    () => description,
     skillId => new native.BuffSkill(skillId, native.constant(config.cooldown), (game, _level, skill) => {
       if (game.hp <= game.stats.maxHp * config.stopHpPct || game.buffValue(key)) return false;
       const duration = config.duration * skill.dur(game) + (game.stats.ext.autoBerserkDuration ?? 0);

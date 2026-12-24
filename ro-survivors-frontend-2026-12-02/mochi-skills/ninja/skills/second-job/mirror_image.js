@@ -298,6 +298,10 @@ export const mirrorImageSkill = {
       en: "Clones approach nearby enemies and follow the player when no suitable target is available. Basic attacks require the Shadow Clone talent.",
       "zh-TW": "分身自動接近附近敵人，沒有合適目標時會跟隨玩家；普通攻擊需要習得影分身天賦。"
     },
+    texts: [{
+      en: () => "Autonomous Clone: clones approach enemies and follow the player when idle. Basic attacks require the Shadow Clone talent.",
+      "zh-TW": () => "自律分身：分身自動接近附近敵人，沒有合適目標時會跟隨玩家；普通攻擊需要習得影分身天賦。"
+    }],
     effects: () => [{
       text: () => "Autonomous Clone: clones approach enemies and follow the player when idle. Basic attacks require the Shadow Clone talent.",
       mod: () => {}

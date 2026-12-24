@@ -6,7 +6,10 @@ import { registerMagnum } from "../ro-survivors-frontend-2026-12-02/mochi-skills
 import { registerAutoBerserk, updateBerserk } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/skills/auto_berserk.js";
 import { createUltimateRules } from "../ro-survivors-frontend-2026-12-02/mochi-skills/rules/talents/ultimate.js";
 import { createTalentProgression } from "../ro-survivors-frontend-2026-12-02/mochi-skills/rules/talents/progression.js";
+import { createTalentMigration } from "../ro-survivors-frontend-2026-12-02/mochi-skills/rules/talents/migration.js";
 import { createTalentTree } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/talents.js";
+import { swordsmanTalentLocales } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/talent-locales.js";
+import { swordsmanText, translateSwordsmanMessage } from "../ro-survivors-frontend-2026-12-02/mochi-skills/swordsman/talent-i18n.js";
 
 function gameFixture() {
   const game = {
@@ -27,6 +30,7 @@ test("berserk charges through expiry, stops at the floor and cannot heal incomin
   let cast;
   registerAutoBerserk({
     hooks: { start: [] },
+    translations: { "zh-TW": {} },
     referenceCooldowns: {}, targeting: {}, skillTags: {}, skillUpgrades: {}, deityEffects: {},
     sound: { play() {} }, constant: n => () => n,
     registerSkill(id, _name, _icon, _desc, create) { create(id); },
@@ -189,7 +193,57 @@ test("each swordsman branch can allocate both ultimates within fifty points", ()
     basicAttackKey: "basic", bashConeSplashFactor: 0.35
   }, { get(target, key) { return key in target ? target[key] : stat; } });
   const branches = createTalentTree(native);
+  assert.deepEqual(branches.map(tree => Math.max(...tree.talents.map(node => node.col)) + 1), [5, 4, 5]);
+  const starts = branches.flatMap(tree => tree.talents.filter(node => node.start));
+  assert.deepEqual(starts.map(node => [node.key, node.start.skill]), [
+    ["sword_mastery_ramp", "sword_mastery"], ["adversity", "auto_berserk"],
+    ["bash_mastery", "bash"], ["inferno_magnum", "magnum"],
+    ["endure_mastery", "endure"], ["survival_instinct", "hp_recovery"]
+  ]);
+  assert.ok(starts.every(node => node.row === 6));
+  for (const [branch, columns] of [
+    [0, [
+      [1, ["sword_advance", "sword_haste", "continuous_sword", "precise_sword", "sword_mastery_ramp"]],
+      [2, ["berserk_advance", "berserk_duration", "berserk_haste", "battle_frenzy", "adversity"]]
+    ]],
+    [1, [
+      [1, ["bash_dmg", "bash_stun", "bash_haste", "bash_count", "bash_reach", "bash_mastery"]],
+      [2, ["magnum_dmg", "magnum_spread", "magnum_haste", "magnum_mark", "inferno_magnum"]]
+    ]],
+    [2, [
+      [1, ["endure_duration", "endure_heal", "endure_haste", "endure_mastery"]],
+      [2, ["hp_recovery_reinforce", "recovery_haste", "recovery_duration", "survival_instinct"]],
+      [3, ["war_cry", "provoke_dmg", "provoke_haste", "provoke_duration"]]
+    ]]
+  ]) {
+    const nodes = Object.fromEntries(branches[branch].talents.map(node => [node.key, node]));
+    for (const [col, keys] of columns) {
+      keys.forEach((key, index) => {
+        assert.equal(nodes[key].col, col, key);
+        assert.equal(nodes[key].req, index ? keys[index - 1] : undefined, key);
+      });
+    }
+  }
+  const sword = Object.fromEntries(branches[0].talents.map(node => [node.key, node]));
+  assert.equal(sword.swift_sword, undefined);
+  for (const [key, row, col, req] of [
+    ["march", 0, 0, undefined],
+    ["weapon_training", 2, 0, undefined], ["one_hand", 3, 0, "weapon_training"],
+    ["two_hand", 4, 0, "one_hand"], ["weapon_reach", 5, 0, "two_hand"],
+    ["sword_advance", 0, 1, undefined], ["sword_haste", 1, 1, "sword_advance"],
+    ["continuous_sword", 2, 1, "sword_haste"], ["precise_sword", 3, 1, "continuous_sword"],
+    ["sword_mastery_ramp", 6, 1, "precise_sword"],
+    ["berserk_advance", 0, 2, undefined], ["berserk_duration", 1, 2, "berserk_advance"],
+    ["berserk_haste", 2, 2, "berserk_duration"], ["battle_frenzy", 3, 2, "berserk_haste"],
+    ["bloodthirst", 5, 3, "battle_frenzy"], ["adversity", 6, 2, "battle_frenzy"],
+    ["basic_attack", 1, 3, undefined], ["sweep", 3, 3, "basic_attack"],
+    ["tempered", 0, 4, undefined], ["deep_cut", 1, 4, "tempered"]
+  ]) {
+    assert.deepEqual([sword[key].row, sword[key].col, sword[key].req], [row, col, req], key);
+  }
+  assert.equal(branches[0].talents.filter(node => node.row < 6).reduce((sum, node) => sum + node.maxRank, 0), 38);
   for (const [branch, tree] of branches.entries()) {
+    assert.equal(new Set(tree.talents.map(node => `${node.row}:${node.col}`)).size, tree.talents.length);
     const nodes = tree.talents.map(node => ({ ...node, id: node.key, job: "swordsman", branch, isUltimate: node.row === 6, ultimatePointRequirement: 30 }));
     const byId = Object.fromEntries(nodes.map(node => [node.id, node]));
     Object.assign(native, {
@@ -201,7 +255,8 @@ test("each swordsman branch can allocate both ultimates within fifty points", ()
       availableTalentPoints: (_job, _level, points) => 50 - Object.values(points).reduce((a, b) => a + b, 0),
       branchSpentPoints: (_job, _branch, points) => Object.values(points).reduce((a, b) => a + b, 0),
       pointsAtOrAboveTalentRow: (node, points) => nodes.filter(other => other.row >= node.row).reduce((sum, other) => sum + (points[other.id] ?? 0), 0),
-      meetsTalentPrerequisites: (node, points) => !node.req || (points[node.req] ?? 0) >= byId[node.req].maxRank
+      meetsTalentPrerequisites: (node, points) => !node.req || (points[node.req] ?? 0) >= byId[node.req].maxRank,
+      getClassDefinition: () => ({ rank: 1 })
     });
     const rules = createUltimateRules(native);
     const progression = createTalentProgression(native, rules);
@@ -216,5 +271,56 @@ test("each swordsman branch can allocate both ultimates within fifty points", ()
     const prerequisite = ultimates[0].req;
     assert.equal(progression.validateTalentPoints({ ...points, [prerequisite]: points[prerequisite] - 1 }), false);
     assert.equal(progression.validateTalentPoints({}), true);
+    if (branch === 0) {
+      const migration = createTalentMigration(native, progression, rules);
+      const restored = migration.restoreTalentPoints(Object.entries({
+        ...points, "swordsman.0.swift_sword": 3
+      }), "swordsman", 50);
+      assert.equal(restored["swordsman.0.swift_sword"], undefined);
+      assert.deepEqual(restored, points);
+      const oldBuild = { ...points, "swordsman.0.swift_sword": 3 };
+      delete oldBuild.one_hand;
+      delete oldBuild.battle_frenzy;
+      const adjusted = migration.restoreTalentPoints(Object.entries(oldBuild), "swordsman", 50);
+      assert.equal(adjusted.two_hand, undefined);
+      assert.equal(adjusted.weapon_reach, undefined);
+      assert.equal(adjusted.adversity, undefined);
+      assert.equal(progression.validateTalentPoints(adjusted), true);
+      const skipped = { ...points };
+      delete skipped.sword_haste;
+      delete skipped.berserk_duration;
+      const restoredWithoutPrerequisites = migration.restoreTalentPoints(Object.entries(skipped), "swordsman", 50);
+      for (const id of ["continuous_sword", "precise_sword", "sword_mastery_ramp",
+        "berserk_haste", "battle_frenzy", "adversity", "bloodthirst"]) {
+        assert.equal(restoredWithoutPrerequisites[id], undefined, id);
+      }
+      assert.equal(progression.validateTalentPoints(restoredWithoutPrerequisites), true);
+    } else {
+      const oldBuild = { ...points };
+      delete oldBuild[branch === 1 ? "bash_haste" : "endure_haste"];
+      const migration = createTalentMigration(native, progression, rules);
+      const adjusted = migration.restoreTalentPoints(Object.entries(oldBuild), "swordsman", 50);
+      assert.equal(adjusted[branch === 1 ? "bash_mastery" : "endure_mastery"], undefined);
+      assert.equal(progression.validateTalentPoints(adjusted), true);
+    }
+  }
+});
+
+test("swordsman translations are complete and scoped to their own keys", () => {
+  const expectedKeys = Object.keys(swordsmanTalentLocales.en.talentNamesByKey);
+  assert.equal(expectedKeys.length, 59);
+  for (const language of ["en", "zh-TW", "es", "pt-BR", "ja"]) {
+    const locale = swordsmanTalentLocales[language];
+    assert.deepEqual(Object.keys(locale.talentNamesByKey).sort(), [...expectedKeys].sort());
+    for (const key of expectedKeys) assert.ok(swordsmanText(language, `mochi.swordsman.talent.${key}`));
+    for (let index = 0; index < 3; index++) {
+      assert.ok(swordsmanText(language, `mochi.swordsman.branch.${index}`));
+      assert.ok(swordsmanText(language, `mochi.swordsman.branchDesc.${index}`));
+    }
+    for (const key of Object.keys(swordsmanTalentLocales.en.messages)) {
+      assert.ok(locale.messages[key], `${language}: ${key}`);
+      assert.doesNotMatch(translateSwordsmanMessage(language, key, { n: 2 }), /\{n\}/);
+    }
+    assert.equal(swordsmanText(language, "Defense"), undefined);
   }
 });

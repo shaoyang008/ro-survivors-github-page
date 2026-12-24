@@ -264,6 +264,10 @@ export const throwCoinsSkill = {
       en: "Each successful cast has a 20% chance to deal triple damage for twice the planned Zeny. Thrifty discounts the final payment by 1; if that cost is unaffordable, the normal cast is used.",
       "zh-TW": "每次成功施放有20%機率以兩倍原定投入造成三倍傷害；節儉會在加倍後折抵1點金錢，若最終金額無法支付則改為正常投擲。"
     },
+    texts: [{
+      en: () => `All or Nothing: ${Math.round(throwCoinsSkill.deity.triggerChance * 100)}% chance to deal ${throwCoinsSkill.deity.damageMultiplier}x damage for twice the planned Zeny; Thrifty discounts the final payment, and unaffordable deity casts fall back to normal.`,
+      "zh-TW": () => `孤注一擲：有${Math.round(throwCoinsSkill.deity.triggerChance * 100)}%機率以兩倍原定投入造成${throwCoinsSkill.deity.damageMultiplier}倍傷害；節儉會減少最終消耗，無法支付時改為正常投擲。`
+    }],
     effects: (_helpers, deity) => [{
       text: () => `All or Nothing: ${Math.round(deity.triggerChance * 100)}% chance to deal ${deity.damageMultiplier}x damage for twice the planned Zeny; Thrifty discounts the final payment, and unaffordable deity casts fall back to normal.`,
       mod: () => {}

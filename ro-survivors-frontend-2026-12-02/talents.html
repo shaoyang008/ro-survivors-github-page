@@ -59,12 +59,15 @@
 
       /* ficha del talento (o skill) señalado */
       /* ficha flotante del talento o la skill señalados (talentpage.ts point) */
-      #tip { position: fixed; z-index: 20; display: none; max-width: min(340px, calc(100vw - 16px)); padding: 9px 12px; border-radius: 12px; background: #fff; border: 1px solid var(--border); box-shadow: 0 10px 28px rgba(36, 65, 142, 0.25); font-size: 13px; line-height: 1.45; pointer-events: none; }
+      #tip { position: fixed; z-index: 20; display: none; max-width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 9px 12px; border-radius: 12px; background: #fff; border: 1px solid var(--border); box-shadow: 0 10px 28px rgba(36, 65, 142, 0.25); font-size: 13px; line-height: 1.45; }
       #tip.show { display: block; }
       #tip b.n { color: var(--blue-3); font-weight: 900; }
       #tip .muted, .muted { color: var(--muted); font-size: 13px; }
       #tip .req { color: #a0522d; }
       #tip .wpn { color: var(--blue-2); }
+      #tip .skill-stats { margin-top: 6px; }
+      #tip .skill-deity { margin-top: 8px; }
+      #tip .skill-deity > b { color: #c33636; }
 
       /* árboles */
       .trees { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }

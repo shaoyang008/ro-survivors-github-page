@@ -295,6 +295,10 @@ export const killingStrokeSkill = {
       en: "Convert 50% of the HP actually spent by Killing Stroke into a shield for 4 seconds. The shield does not stack; recasting preserves the greater remaining capacity and refreshes its duration.",
       "zh-TW": "將一閃實際消耗生命值的50%轉化為持續4秒的護盾。護盾容量不疊加；重新施放時保留較高的剩餘容量並刷新持續時間。"
     },
+    texts: [{
+      en: () => `Blood Aegis: ${Math.round(CHUNIN_TALENT_BALANCE.finalStrike.bloodAegisAbsorption * 100)}% of HP spent becomes a non-stacking shield for ${CHUNIN_TALENT_BALANCE.finalStrike.bloodAegisDuration} seconds.`,
+      "zh-TW": () => `血之護身：將一閃實際消耗生命值的${Math.round(CHUNIN_TALENT_BALANCE.finalStrike.bloodAegisAbsorption * 100)}%轉化為持續${CHUNIN_TALENT_BALANCE.finalStrike.bloodAegisDuration}秒的護盾；護盾不疊加，重新施放時保留較高的剩餘容量並刷新持續時間。`
+    }],
     effects: () => [{
       text: () => `Blood Aegis: ${Math.round(CHUNIN_TALENT_BALANCE.finalStrike.bloodAegisAbsorption * 100)}% of HP spent becomes a non-stacking shield for ${CHUNIN_TALENT_BALANCE.finalStrike.bloodAegisDuration} seconds.`,
       mod: () => {}

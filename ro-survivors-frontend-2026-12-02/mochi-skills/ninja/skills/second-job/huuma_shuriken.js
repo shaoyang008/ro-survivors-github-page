@@ -225,6 +225,10 @@ var huumaShurikenSkill = {
       en: "The inner blade deals full damage. Its cutting wind reaches 150% of the normal collision radius and deals 50% damage outside the inner area. Area modifiers scale both radii.",
       "zh-TW": "內圈刀刃造成完整傷害；外圈破空風刃延伸至正常碰撞半徑的150%，造成50%傷害。範圍修正會同步影響內外圈。"
     },
+    texts: ["legacy", "legacy", "legacy", {
+      en: () => `Rending Huuma: outer collision radius ${Math.round(huuma.windRadiusRatio * 100)}% of normal, dealing ${Math.round(huuma.windDamageRatio * 100)}% damage.`,
+      "zh-TW": () => `裂空風魔：外圈碰撞半徑為正常範圍的${Math.round(huuma.windRadiusRatio * 100)}%，造成${Math.round(huuma.windDamageRatio * 100)}%傷害。`
+    }],
     effects: (helpers, c2) => [
       helpers.damage(c2.damage),
       helpers.count("proyectil"),
