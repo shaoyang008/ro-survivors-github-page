@@ -1,4 +1,5 @@
 import { swordsmanTalentLocales } from "./talent-locales.js";
+import { knightText } from "../knight/i18n.js";
 
 const branchDescriptions = [
   "Sword Mastery and berserk specialization.",
@@ -31,9 +32,10 @@ export function translateSwordsmanSupplement(language, key, values) {
   return interpolate(text, values);
 }
 
+// The native translate function has one Mochi text entry point; Knight keys pass through it.
 export function swordsmanText(language, key) {
   const prefix = "mochi.swordsman.";
-  if (!key.startsWith(prefix)) return undefined;
+  if (!key.startsWith(prefix)) return knightText(language, key);
   const locale = swordsmanTalentLocales[language] ?? swordsmanTalentLocales.en;
   const [type, id] = key.slice(prefix.length).split(".");
   if (type === "talent") return locale.talentNamesByKey[id];

@@ -7,6 +7,7 @@ const onBerserkFxError = error => console.warn("[auto-berserk-fx]", error);
 const flamingFx = new WeakMap();
 const weaponGeometry = new WeakMap();
 const onFlamingFxError = error => console.warn("[flaming-weapon-fx]", error);
+const onCrashingBlowFxError = error => console.warn("[crashing-blow-fx]", error);
 
 function atlas(name, frameCount, scale) {
   return {
@@ -51,11 +52,30 @@ const flamingSweep = {
   layers: [{ row: 0, alpha: 1 }], onError: onFlamingFxError
 };
 
+// Crashing Blow atlas files: one upright uppercut and one pre-projected ground impact.
+const crashingBlowUppercut = {
+  texture: "assets/crashing-blow-fx/crashing_blow_uppercut.png",
+  frameWidth: 256, frameHeight: 256, columns: 4, rows: 6,
+  originX: 128, originY: 210, frameCount: 24, scale: 1,
+  layers: [{ row: 0, alpha: 1 }], onError: onCrashingBlowFxError
+};
+const crashingBlowLanding = {
+  texture: "assets/crashing-blow-fx/crashing_blow_landing.png",
+  frameWidth: 256, frameHeight: 256, columns: 4, rows: 4,
+  originX: 128, originY: 136, frameCount: 16, scale: 1,
+  layers: [{ row: 0, alpha: 1 }], onError: onCrashingBlowFxError
+};
+
 export function preloadSwordMasteryFx(game, native) {
   if (masteryFx.has(game) || typeof document === "undefined" || !canUseSharedFxAssets()) return;
   const fx = createSharedFxRuntime(game, native);
   masteryFx.set(game, { fx, lastSlash: -1 });
   for (const sheet of [...slashes, finisher, wave]) void fx.preloadGridAtlas(sheet).catch(onError);
+  // This preload already runs at the start of every Swordsman-line character,
+  // including Knights, regardless of whether Sword Mastery is equipped.
+  for (const sheet of [crashingBlowUppercut, crashingBlowLanding]) {
+    void Promise.resolve().then(() => fx.preloadGridAtlas(sheet)).catch(onCrashingBlowFxError);
+  }
 }
 
 export function showSwordMasteryCombo(game, { x, y, facingX, facingY, duration = 0.15 }) {
@@ -130,8 +150,54 @@ export function showBloodFissure(game, { x, y, radius, rank, duration = 0.25 }) 
     state.lastFissure = index;
   }
 }
+// Horizontal launch and collision hooks now serve Knight Bowling Bash.
 export function showBashLaunch(game, { x, y, facingX, facingY, distance, duration = 0.55 }) {}
 export function showBashCollision(game, { x, y, radius = 28, duration = 0.20 }) {}
+export function showBashMomentum(game, { stacks, max }) {}
+// Use the existing Swordsman shared atlas runtime. Visual problems must not
+// interrupt Bash's scheduled landing damage or the original sprite lift.
+function playCrashingBlowFx(game, sheet, x, y, duration, scale = 1) {
+  const state = masteryFx.get(game);
+  if (!state || !Number.isFinite(x) || !Number.isFinite(y) ||
+      !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(scale) || scale <= 0) return;
+  try {
+    const effect = state.fx.gridAtlas({
+      ...sheet, anchor: { x, y }, lift: 0, scale, fps: sheet.frameCount / duration
+    });
+    // The ground ellipse is already projected in the landing texture.
+    // Keep both atlases camera-facing instead of flattening it a second time.
+    if (effect) effect.upright = true;
+  } catch (error) {
+    onCrashingBlowFxError(error);
+  }
+}
+
+export function showBashCrash(game, { x, y, radius = 90, duration = 0.30 }) {
+  // The atlas was drawn to reach a nominal radius of 90 world units.
+  playCrashingBlowFx(game, crashingBlowLanding, x, y, duration, radius / 90);
+}
+
+// Keep the existing enemy-sprite lift: it is visual only and does not change XY.
+export function showBashUppercut(game, { enemy, x = enemy?.x, y = enemy?.y, duration, height }) {
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(height)) return;
+  playCrashingBlowFx(game, crashingBlowUppercut, x, y, duration);
+  const sprite = enemy?.sprite, View = enemy?.view?.constructor;
+  if (typeof game.addFx !== "function" || !sprite || typeof View !== "function" ||
+      !Number.isFinite(sprite.y)) return;
+  const base = sprite.y, total = duration * 1000;
+  let elapsed = 0;
+  game.addFx({
+    view: new View(),
+    update(deltaMs) {
+      // A vanished enemy destroys its sprite while the effect is still queued.
+      if (enemy.removed || sprite.destroyed) return true;
+      elapsed += deltaMs;
+      const progress = Math.min(1, elapsed / total);
+      sprite.y = base - 4 * height * progress * (1 - progress);
+      return progress >= 1;
+    }
+  });
+}
 
 export function preloadFlamingWeaponFx(game, native) {
   if (flamingFx.has(game) || typeof document === "undefined" || !canUseSharedFxAssets()) return;

@@ -19,7 +19,6 @@ export const autoBerserkConfig = Object.freeze({
   selfDamagePerSecondPct: 0.02,
   stopHpPct: 0.10,
   physicalDamage: 0.25,
-  attackSpeed: 0.20,
   lowHpPhysicalMaxMultiplier: 2,
   bloodFissureTriggerDistance: 2,
   bloodFissureRadius: 1.5,
@@ -29,14 +28,22 @@ export const autoBerserkConfig = Object.freeze({
   bloodFissureKnockback: 35
 });
 
-export const bashDeityConfig = Object.freeze({
-  splashDamage: 0.35,
-  launchDistance: 170,
-  launchDuration: 0.55,
-  collisionRadius: 28,
-  collisionDamage: 1.1,
-  collisionStun: 0.8,
-  immuneExtraDamage: 2.5
+// Provisional values.
+export const bashMomentumConfig = Object.freeze({
+  maxStacks: 8,
+  damagePerStack: 0.15
+});
+
+// Ratios of the Bash hit that triggered the launch. Provisional values.
+export const bashCrashConfig = Object.freeze({
+  airTime: 0.45,
+  liftHeight: 70,
+  landingDamage: 1,
+  landingDamagePerRank: 0.25,
+  splashDamage: 0.5,
+  splashDamagePerRank: 0.1,
+  splashRadius: 90,
+  splashKnock: 30
 });
 
 export const magnumInfernoConfig = Object.freeze({

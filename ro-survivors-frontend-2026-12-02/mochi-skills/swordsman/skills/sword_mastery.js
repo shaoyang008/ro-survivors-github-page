@@ -1,5 +1,5 @@
 import { swordMasteryConfig as config } from "../mechanics/config.js";
-import { basicAttackSpeed } from "./auto_berserk.js";
+import { basicAttackSpeed } from "../../engine/basic-attack.js";
 import { preloadSwordMasteryFx, showSwordMasteryCombo, showSwordMasteryFinisher, showSwordMasterySwordWave } from "../vfx-hooks.js";
 
 const id = "sword_mastery";

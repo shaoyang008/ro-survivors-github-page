@@ -1,7 +1,8 @@
 import { flamingWeaponConfig } from "./mechanics/config.js";
 import { recoverOnHit, updateRecovery } from "./mechanics/recovery.js";
-import { berserkDamage, updateBerserk } from "./skills/auto_berserk.js";
-import { onBashHit } from "./skills/bash.js";
+import { onPlayerMoved } from "../engine/movement.js";
+import { berserkDamage, moveBerserk, updateBerserk } from "./skills/auto_berserk.js";
+import { bashMomentumMultiplier, gainBashMomentum, onBashHit } from "./skills/bash.js";
 import { showFlamingWeaponEnchant, showFlamingWeaponHit } from "./vfx-hooks.js";
 export * from "./vfx-hooks.js";
 
@@ -49,7 +50,10 @@ export function installSwordsmanHooks(native) {
       x: game.player.x, y: game.player.y
     });
   });
-  hooks.hit.push(recoverOnHit, flamingWeaponHit, onBashHit);
+  onPlayerMoved(moveBerserk);
+  hooks.hit.push(recoverOnHit, flamingWeaponHit, onBashHit,
+    (game, enemy, damage, hit) => gainBashMomentum(native, game, enemy, damage, hit));
+  hooks.damageMult.push(bashMomentumMultiplier);
   hooks.damageMult.push((game, _enemy, hit) => {
     if (hit.final || !hit.src) return 1;
     const skillDamage = game.stats.ext.swordsmanPhysicalSkillDamage ?? 0;

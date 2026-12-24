@@ -1,4 +1,4 @@
-import { swordMasteryConfig } from "./mechanics/config.js";
+import { bashMomentumConfig, swordMasteryConfig } from "./mechanics/config.js";
 import { swordsmanText, translateSwordsmanMessage, translateSwordsmanSupplement } from "./talent-i18n.js";
 
 // Native talent declarations; compiled lazily at the original engine registration site.
@@ -46,10 +46,10 @@ export const createTalentTree = native => {
     p(3,2,"battle_frenzy",{...native.standardTalent("Battle Frenzy","lg_rageburst",native.lowHpDamageStat(0.08)),maxRank:1,gearStat:{weapons:["양손검"],stat:(t,e)=>{native.lowHpDamageStat(0.08).apply(t,e);native.meleeReachStat(0.25).apply(t,1);}},desc:()=>message("+8% damage at low HP. With a two-handed sword, another +8% and +25% melee reach.")},"berserk_haste"),
     p(3,3,"sweep",native.basicAttackConeTalent("Sweep","lg_cannonspear"),"basic_attack"),
     p(4,0,"two_hand",native.withWeaponRestriction(native.standardTalent("Two-Handed Weapon","sm_twohand",native.areaStat(0.04),2),["양손검","양손창"]),"one_hand"),
-    p(5,3,"bloodthirst",native.standardTalent("Bloodthirst","rk_deathbound",native.lowHpBleedStat(0.15),2),"battle_frenzy"),
+    p(5,3,"bloodthirst",native.standardTalent("Bloodthirst","rk_deathbound",native.lowHpBleedStat(0.15),2),"sweep"),
     p(5,0,"weapon_reach",native.compositeTalent("Weapon Reach","kn_spearstab",[native.meleeReachStat(0.10)],1),"two_hand"),
     p(6,1,"sword_mastery_ramp",start("sword_mastery",{name:"Sword Mastery Ramp","icon":"sm_sword",maxRank:1,stat:t=>t.ext.swordMasteryRamp=1,desc:()=>message("Each successful hit on the original target increases the next base Sword Mastery hit by 15%.")}),"precise_sword"),
-    p(6,2,"adversity",start("auto_berserk",{name:"Adversity","icon":"sm_autoberserk",maxRank:1,stat:t=>t.ext.adversity=1,desc:()=>message("Auto Berserk physical damage and attack speed scale with current HP.")}),"battle_frenzy")
+    p(6,2,"adversity",start("auto_berserk",{name:"Adversity","icon":"sm_autoberserk",maxRank:1,stat:t=>t.ext.adversity=1,desc:()=>message("Auto Berserk physical damage scales with current HP.")}),"battle_frenzy")
   ]},
   { name:"Combat Arts",icon:"sm_bash",desc:"Bash and Magnum Break combat techniques.",talents:[
     p(0,0,"combat_training",native.standardTalent("Combat Training","sm_bash",native.damageStat(0.02),4)),
@@ -68,7 +68,7 @@ export const createTalentTree = native => {
     p(4,3,"technique_reach",native.standardTalent("Combat Reach","kn_spearstab",native.areaStat(0.06),3)),
     p(5,1,"bash_reach",native.withIcon(native.rangeTalent("Bash Reach","bash",0.10,2),"sm_bash"),"bash_count"),
     p(5,2,"magnum_mark",native.withIcon(native.hitModifierTalent("Magnum Mark","magnum",(t)=>({mark:0.05*t,markTime:4}),t=>message("Enemies hit by Magnum Break receive +{n}% damage for 4 s.",{n:5*Math.max(1,t)}),2),"rk_enchantblade"),"magnum_haste"),
-    p(6,1,"bash_mastery",start("bash",native.withIcon({...native.comboTalent("Bash Mastery","bash",{reach:0.3,cone:native.bashConeSplashFactor}),desc:()=>message("Bash range +30% and deals 35% splash damage around the target.")},"sm_bash")),"bash_reach"),
+    p(6,1,"bash_mastery",start("bash",{name:"Bash Mastery",icon:"sm_bash",maxRank:1,stat:t=>t.ext.bashMomentum=1,desc:()=>message("Other direct physical attacks build Momentum, up to {max} stacks. The next Bash consumes all stacks for +{n}% damage per stack.",{max:bashMomentumConfig.maxStacks,n:Math.round(bashMomentumConfig.damagePerStack*100)})}),"bash_reach"),
     p(6,2,"inferno_magnum",start("magnum",{name:"Inferno Magnum","icon":"mh_magma_flow",maxRank:1,mod:{skill:"magnum",per:{area:0.5}},stat:t=>t.ext.magnumInferno=1,desc:()=>message("Magnum Break direct damage -75%, 250% burning damage over 5 s, and 50% more area.")}),"magnum_mark")
   ]},
   { name:"Defense",icon:"sm_endure",desc:"Health, armor, recovery and provoke.",talents:[

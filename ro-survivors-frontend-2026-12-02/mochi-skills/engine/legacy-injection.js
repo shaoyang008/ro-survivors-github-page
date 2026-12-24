@@ -8,18 +8,20 @@ import { createTalentTree as archerTree, createPool as archerPool, hasExtraVolle
 import { createTalentTree as acolyteTree, createPool as acolytePool, registerSignumCrucis as signum_crucis, installAcolyteHooks } from "../acolyte/index.js";
 import { createTalentTree as merchantTree, createPool as merchantPool, vendingMastery } from "../merchant/index.js";
 import { createPool as thiefPool } from "../thief/pool.js";
+import { createTalentTree as knightTree, registerKnight, KNIGHT_SKILL_IDS } from "../knight/index.js";
 
 export { thiefContent };
 export { classMetadata, createThiefIntegration, registerThiefTree } from "../thief/runtime.js";
-export { installEndureHook, installSwordsmanHooks, installAcolyteHooks, hasExtraVolley };
-export { basicAttackSpeed } from "../swordsman/skills/auto_berserk.js";
+export { installEndureHook, installSwordsmanHooks, installAcolyteHooks, hasExtraVolley, registerKnight };
+export { basicAttackSpeed } from "../engine/basic-attack.js";
 export { doubleAttackMasteryBuff, doubleAttackMasteryChance, consumeDoubleAttackMastery } from "../thief/mechanics/double_attack_mastery.js";
 
 export const trees=Object.freeze({
   "swordsman": swordsmanTree,
   "archer": archerTree,
   "acolyte": acolyteTree,
-  "merchant": merchantTree
+  "merchant": merchantTree,
+  "knight": knightTree
 });
 export const pools=Object.freeze({
   "swordsman": swordsmanPool,
@@ -40,7 +42,8 @@ export const legacySkills=Object.freeze({
 });
 
 export const hasTree=id=>Object.hasOwn(trees,id);
-export const isCustomSkill=id=>Object.hasOwn(thiefContent.skillsById,id);
+// Custom skills carry their own numbers and skip the native per-skill damage tuning.
+export const isCustomSkill=id=>Object.hasOwn(thiefContent.skillsById,id)||KNIGHT_SKILL_IDS.includes(id);
 
 // Native metadata table prefixes come from the same binding map as native reads.
 // Keep ordered object keys and lazy builder functions; do not execute builders here.

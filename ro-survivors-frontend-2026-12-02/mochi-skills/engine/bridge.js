@@ -3,8 +3,10 @@
 import * as skillOverrides from "../overrides.js";
 import {
   registerMochiNinjaSkills as registerNinjaSkills,
-  registerMochiNinjaTalents as registerNinjaTalents
+  registerMochiNinjaTalents as registerNinjaTalents,
+  applyMochiNinjaStats as applyNinjaStats
 } from "../ninja/runtime.js";
+import { applyKnightStats } from "../knight/index.js";
 import { createNinjaSkillContext, createNinjaTalentContext } from "./adapter.js";
 export {
   registerMochiSpecialistWeapons,
@@ -14,8 +16,14 @@ export {
 export { skillOverrides };
 export { createEngineBindings } from "./bindings.js";
 export {
-  ninjaSkillPool, ninjaMarkVisualTint, applyMochiNinjaStats, mochiNinjaMovementMultiplier
+  ninjaSkillPool, ninjaMarkVisualTint, mochiNinjaMovementMultiplier
 } from "../ninja/runtime.js";
+
+// The native stat recalculation has one Mochi call site; every job hooks in here.
+export function applyMochiNinjaStats(game, stats) {
+  applyNinjaStats(game, stats);
+  applyKnightStats(game, stats);
+}
 
 export function registerMochiNinjaSkills(native) {
   return registerNinjaSkills(createNinjaSkillContext(native));

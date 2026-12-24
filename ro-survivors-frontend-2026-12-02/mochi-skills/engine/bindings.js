@@ -144,7 +144,8 @@ export const NATIVE_BINDING_SYMBOLS = Object.freeze({
   "steppedCount": "um",
   "spriteEffect": "Ea",
   "liftEffect": "Mi",
-  "ringBurstEffect": "E1"
+  "ringBurstEffect": "E1",
+  "learnableSkills": "Dp"
 });
 export function createEngineBindings(raw) {
   const bindings = {};

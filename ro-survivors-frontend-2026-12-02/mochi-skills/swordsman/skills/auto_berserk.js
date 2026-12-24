@@ -4,14 +4,17 @@ import { preloadAutoBerserkFx, showAutoBerserkStatus, showBloodFissure } from ".
 
 const id = "auto_berserk";
 const key = "autoBerserk";
-const description = `Gain +${config.physicalDamage * 100}% physical damage and +${config.attackSpeed * 100}% attack speed for ${config.duration} s. Costs ${config.selfDamagePerSecondPct * 100}% Max HP per second.`;
+const description = `Aumenta el daño físico un ${config.physicalDamage * 100}% durante ${config.duration} s. Consume un ${config.selfDamagePerSecondPct * 100}% de la vida máxima por segundo.`;
 const deityDescription = "Blood Fissure: moving during Auto Berserk releases physical shockwaves.";
 
 export function registerAutoBerserk(native) {
   Object.assign(native.translations["zh-TW"], {
-    [description]: `物理傷害提高 ${config.physicalDamage * 100}%、攻擊速度提高 ${config.attackSpeed * 100}%，持續 ${config.duration} 秒；每秒消耗最大生命值的 ${config.selfDamagePerSecondPct * 100}%。`,
+    [description]: `物理傷害提高 ${config.physicalDamage * 100}%，持續 ${config.duration} 秒；每秒消耗最大生命值的 ${config.selfDamagePerSecondPct * 100}%。`,
     [deityDescription]: "血色裂地：狂暴期間自主移動會產生物理衝擊波。"
   });
+  native.translations.en[description] = `Gain +${config.physicalDamage * 100}% physical damage for ${config.duration} s. Costs ${config.selfDamagePerSecondPct * 100}% Max HP per second.`;
+  native.translations["pt-BR"][description] = `Aumenta o dano físico em ${config.physicalDamage * 100}% por ${config.duration} s. Consome ${config.selfDamagePerSecondPct * 100}% do HP máximo por segundo.`;
+  native.translations.ja[description] = `${config.duration}秒間、物理ダメージが${config.physicalDamage * 100}%上昇する。毎秒、最大HPの${config.selfDamagePerSecondPct * 100}%を消費する。`;
   native.hooks.start.push(game => {
     if (native.getJobLineage(game.classDef.id).includes("swordsman")) preloadAutoBerserkFx(game, native);
   });
@@ -45,9 +48,7 @@ function multiplier(game) {
   return game.stats.ext.adversity ? recoveryMultiplier(game.hp / game.stats.maxHp) : 1;
 }
 
-export function basicAttackSpeed(game) {
-  return 1 + (game.stats.ext.basicAttackSpeed ?? 0) + config.attackSpeed * multiplier(game);
-}
+export { basicAttackSpeed } from "../../engine/basic-attack.js";
 
 export function berserkDamage(game) {
   return (config.physicalDamage + (game.stats.ext.autoBerserkDamage ?? 0)) * multiplier(game);
