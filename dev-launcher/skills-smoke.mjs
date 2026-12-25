@@ -41,7 +41,7 @@ globalThis.__devSkillTest = {
       .map(node => ({ id: node.id, skill: node.path.split(".")[0] }));
   },
   async firstJobPoints() {
-    const engine = await import("./soul_linker-JI7_ZzFw.js");
+    const engine = await import(".${bundle.engine.path.replace(/^\/build/, "")}");
     return engine.gS(Ht.job, Ht.jobLevel, Ht.talents, "ninja");
   }
 };`

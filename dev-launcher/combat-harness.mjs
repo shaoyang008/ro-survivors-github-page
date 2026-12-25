@@ -1,16 +1,19 @@
-// Shared Dev Mode harness for scripted Knight combat checks. It appends a small
-// test API to the validated main bundle of an isolated session, freezes the real-time
-// loop and advances the native game with its own fixed step.
+// Generic Dev Mode combat test harness for any job.
+// Appends a small test API to the validated main bundle of an isolated session,
+// freezes the real-time loop, and advances the native game with a fixed step.
 import { chromium } from "playwright";
 import { validatedBundle } from "./bundle.mjs";
 import { launchDevSession } from "./launcher.mjs";
 
 const harness = `
-globalThis.__knightTest = (() => {
+globalThis.__devCombatTest = (() => {
   const api = {
     hits: [],
-    async begin() {
-      await Zi(st(Tn()[0].id), undefined, An, "prontera");
+    jobIndex(id) {
+      return [...Wt, ...za].findIndex(job => job.id === id);
+    },
+    async begin(stage = "prontera") {
+      await Zi(st(Tn()[0].id), undefined, An, stage);
       await W.world3d.whenReady();
     },
     start() {
@@ -125,9 +128,10 @@ globalThis.__knightTest = (() => {
     }
   };
   return api;
-})();`;
+})();
+globalThis.__knightTest = globalThis.__devCombatTest;`;
 
-export async function launchKnightSession() {
+export async function launchJobSession({ job = "knight", name = `Dev_${job}`, stage = "prontera", headless = true } = {}) {
   const bundle = await validatedBundle("ro-survivors-frontend-2026-12-02");
   const launch = chromium.launch;
   const errors = [];
@@ -141,7 +145,8 @@ export async function launchKnightSession() {
         const page = await newPage(...pageArgs);
         page.on("pageerror", error => errors.push(String(error.stack ?? error)));
         await page.route(`**${bundle.path}`, route => route.fulfill({
-          contentType: "text/javascript", body: `${bundle.body}\n${harness}`
+          contentType: "text/javascript", body: `${bundle.body}
+${harness}`
         }));
         return page;
       };
@@ -151,22 +156,21 @@ export async function launchKnightSession() {
   };
   let session;
   try {
-    session = await launchDevSession({ headless: true });
+    session = await launchDevSession({ headless });
   } finally {
     chromium.launch = launch;
   }
   const page = session.page;
   await page.locator("#btn-create").click();
-  const jobs = await page.locator("#cc-jobs .job-btn").allTextContents();
-  const index = jobs.findIndex(name => /Knight|騎士/i.test(name));
-  if (index < 0) throw new Error(`Knight job button not found: ${jobs.join(", ")}`);
+  const index = await page.evaluate(id => globalThis.__devCombatTest.jobIndex(id), job);
+  if (index < 0) throw new Error(`Job "${job}" not found in character creation list`);
   await page.locator("#cc-jobs .job-btn").nth(index).click();
-  await page.locator("#cc-name").fill("DevKnight");
+  await page.locator("#cc-name").fill(name);
   await page.locator("#cc-ok").click();
   await page.locator("#charselect:not(.hidden)").waitFor();
-  await page.evaluate(() => globalThis.__knightTest.begin());
+  await page.evaluate(targetStage => globalThis.__devCombatTest.begin(targetStage), stage);
   // The Dev panel binds the world and turns off natural spawning and leveling.
   await page.locator("#mochi-dev-toggle").waitFor({ state: "visible", timeout: 30000 });
-  await page.evaluate(() => globalThis.__knightTest.start());
+  await page.evaluate(() => globalThis.__devCombatTest.start());
   return { session, page, errors };
 }

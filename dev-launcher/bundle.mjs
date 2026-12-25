@@ -1,11 +1,5 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-
-const MAIN_PATH = "build/main-B5fPZH1M.js";
-const MAIN_SHA256 = "775d7328dad948ef43a25bb3bb999904e67101e4ede6af9ab5773404bf8af43e";
-const ENGINE_PATH = "build/soul_linker-JI7_ZzFw.js";
-const ENGINE_SHA256 = "8b1bdf8eba43fca360340fadd464aa6a59b31c5343b693711d7dc43572afbc84";
 
 function requireOnce(source, anchor, description) {
   const first = source.indexOf(anchor);
@@ -14,24 +8,62 @@ function requireOnce(source, anchor, description) {
   }
 }
 
+function requirePatternOnce(source, pattern, description) {
+  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+  const matches = [...source.matchAll(new RegExp(pattern.source, flags))];
+  if (matches.length !== 1) {
+    throw new Error(`Dev launcher: expected exactly one ${description} (found ${matches.length})`);
+  }
+  return matches[0];
+}
+
+async function resolveBundlePaths(gameRoot, account) {
+  // 1. Discover main bundle from private-account.js, fallback to build/ directory scan.
+  let mainPath = null;
+  const mainMatch = account.match(/import\(\s*["']\.\/(build\/main-[^"']+\.js)["']\s*\)/);
+  if (mainMatch) {
+    mainPath = mainMatch[1];
+  } else {
+    const files = await readdir(join(gameRoot, "build"));
+    const mains = files.filter(name => /^main-[^/]+\.js$/.test(name));
+    if (mains.length !== 1) {
+      throw new Error(`Dev launcher: expected exactly one build/main-*.js bundle (found ${mains.length})`);
+    }
+    mainPath = `build/${mains[0]}`;
+  }
+
+  const main = await readFile(join(gameRoot, ...mainPath.split("/")), "utf8");
+
+  // 2. Discover engine bundle (soul_linker-*.js) referenced by main, fallback to build/ scan.
+  let enginePath = null;
+  const engineRefs = [...new Set([...main.matchAll(/["']\.\/(soul_linker-[^"']+\.js)["']/g)].map(m => m[1]))];
+  if (engineRefs.length === 1) {
+    enginePath = `build/${engineRefs[0]}`;
+  } else {
+    const files = await readdir(join(gameRoot, "build"));
+    const engines = files.filter(name => /^soul_linker-[^/]+\.js$/.test(name));
+    if (engines.length !== 1) {
+      throw new Error(`Dev launcher: expected exactly one build/soul_linker-*.js bundle (found ${engines.length})`);
+    }
+    enginePath = `build/${engines[0]}`;
+  }
+
+  const engine = await readFile(join(gameRoot, ...enginePath.split("/")), "utf8");
+  return { mainPath, main, enginePath, engine };
+}
+
 export async function validatedBundle(gameRoot) {
-  const [main, engine, account, html, bridge] = await Promise.all([
-    readFile(join(gameRoot, ...MAIN_PATH.split("/")), "utf8"),
-    readFile(join(gameRoot, ...ENGINE_PATH.split("/")), "utf8"),
+  const [account, html, bridge] = await Promise.all([
     readFile(join(gameRoot, "private-account.js"), "utf8"),
     readFile(join(gameRoot, "index.html"), "utf8"),
     readFile(new URL("./panel.js", import.meta.url), "utf8"),
   ]);
-  const actualHash = createHash("sha256").update(main.replace(/\r\n/g, "\n")).digest("hex");
-  if (actualHash !== MAIN_SHA256) {
-    throw new Error(`Dev launcher: unsupported main bundle SHA-256 ${actualHash}`);
-  }
-  const engineHash = createHash("sha256").update(engine.replace(/\r\n/g, "\n")).digest("hex");
-  if (engineHash !== ENGINE_SHA256) {
-    throw new Error(`Dev launcher: unsupported engine bundle SHA-256 ${engineHash}`);
-  }
-  requireOnce(account, `await import("./${MAIN_PATH}")`, "game bootstrap import");
-  requireOnce(html, 'src="./private-account.js?v=13"', "account bootstrap");
+
+  const { mainPath, main, enginePath, engine } = await resolveBundlePaths(gameRoot, account);
+
+  // Structural anchor checks (no hardcoded SHA-256 so pulling updated bundles works cleanly).
+  requireOnce(account, `await import("./${mainPath}")`, "game bootstrap import");
+  requirePatternOnce(html, /src="\.\/private-account\.js(?:\?v=\d+)?"/, "account bootstrap");
   requireOnce(html, 'id="private-login-form"', "login form");
   requireOnce(html, 'id="charcreate"', "native character creation screen");
   requireOnce(html, 'id="hud"', "native gameplay HUD");
@@ -64,10 +96,12 @@ export async function validatedBundle(gameRoot) {
   requireOnce(main, creationEquipment, "native test character equipment assignment");
   requireOnce(main, creationEquipmentNote, "native test character equipment description");
   return {
-    path: `/${MAIN_PATH}`, body: `${main
+    path: `/${mainPath}`,
+    body: `${main
       .replace(creationJobs, "s=[...Wt,...za]")
       .replace(creationEquipment, "io(p)")
-      .replace(creationEquipmentNote, 'G=""')}\n${bridge}`,
-    engine: { path: `/${ENGINE_PATH}`, body: engine },
+      .replace(creationEquipmentNote, 'G=""')}
+${bridge}`,
+    engine: { path: `/${enginePath}`, body: engine },
   };
 }
