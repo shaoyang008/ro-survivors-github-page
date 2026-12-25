@@ -2,11 +2,28 @@ import { brandishSpearConfig as config } from "../config.js";
 import { enemiesInCone, facing, rotate } from "../mechanics/geometry.js";
 import { knightState } from "../mechanics/state.js";
 import { deityRank, derivedHit, stillFighting, withDynamicCards } from "../mechanics/skill.js";
-import { showBrandishSwing, showSkirmishZone, showWingRiderSwing } from "../vfx-hooks.js";
+import {
+  showBrandishSlam,
+  showLanceDanceSwing,
+  showSkirmishZone,
+  showWingRiderSwing
+} from "../vfx-hooks.js";
 import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 export const BRANDISH_ID = "brandish_spear";
 const wingRatio = rank => config.wingDamage + config.wingDamagePerRank * (rank - 1);
+
+// Skirmish burst wave interval (seconds): resets `seen` so bosses / stationary targets
+// can take repeated burst waves within a single cast as duration scales up.
+const skirmishHitInterval = () => config.skirmishHitInterval ?? 0.4;
+// Caps duration card scaling so duration cards do not overflow infinitely past cooldown.
+const DURATION_CARD_CAP = config.durationCardCap ?? 4;
+const MAX_DURATION_BONUS = config.maxDurationBonus ?? 1.2;
+
+// 幻影騎兵（Wing Rider）站位：位於玩家左右後方，側向間隔約 1.5 個角色寬度
+const WING_CHAR_WIDTH = config.wingCharWidth ?? 48;
+const WING_LATERAL_OFFSET = config.wingLateralOffset ?? WING_CHAR_WIDTH * 1.5;
+const WING_REAR_OFFSET = config.wingRearOffset ?? WING_CHAR_WIDTH * 0.85;
 
 function sweep(game, origin, direction, radius, damage, options, seen) {
   for (const enemy of enemiesInCone(game, origin.x, origin.y, direction, radius, config.halfAngle, false)) {
@@ -17,11 +34,12 @@ function sweep(game, origin, direction, radius, damage, options, seen) {
 }
 
 // One attack pass: the rider, then the Wing Riders repeating the same pattern from
-// both flanks. Phantom hits are plain damage events and never cast the skill, so they
-// cannot summon more phantoms. `seen` limits each origin to one hit per enemy per cycle.
-function attack(game, skill, heading, direction, ratio, knock, seen, show) {
+// both rear flanks (1.5 character widths to each side, slightly behind).
+// Phantom hits are plain damage events and never cast the skill, so they cannot
+// summon more phantoms. `seen` limits each origin to one hit per enemy per cycle.
+function attack(game, skill, heading, direction, ratio, knock, seen, show, { mirror = false, variant = "slam", sideSign = 0 } = {}) {
   const player = game.player, radius = skill.reach(game), damage = skill.hitDamage(game) * ratio;
-  const shape = { direction, radius, halfAngle: config.halfAngle };
+  const shape = { direction, radius, halfAngle: config.halfAngle, mirror, heading, sideSign };
   if (show) show(game, { x: player.x, y: player.y, ...shape });
   sweep(game, player, direction, radius, damage,
     { ...skill.hitOpts(game), fromX: player.x, fromY: player.y, knock }, seen?.main);
@@ -29,10 +47,20 @@ function attack(game, skill, heading, direction, ratio, knock, seen, show) {
   if (!rank) return;
   [1, -1].forEach((flank, index) => {
     const origin = {
-      x: player.x - heading.y * config.wingOffset * flank,
-      y: player.y + heading.x * config.wingOffset * flank
+      x: player.x - heading.x * WING_REAR_OFFSET - heading.y * WING_LATERAL_OFFSET * flank,
+      y: player.y - heading.y * WING_REAR_OFFSET + heading.x * WING_LATERAL_OFFSET * flank
     };
-    if (show) showWingRiderSwing(game, { ...origin, ...shape });
+    if (show) {
+      showWingRiderSwing(game, {
+        ...origin,
+        ...shape,
+        variant,
+        flank,
+        heading,
+        lateralOffset: WING_LATERAL_OFFSET,
+        rearOffset: WING_REAR_OFFSET
+      });
+    }
     sweep(game, origin, direction, radius, damage * wingRatio(rank),
       derivedHit(skill.hitOpts(game), "Wing Rider", origin.x, origin.y, { knock: 0 }), seen?.wings[index]);
   });
@@ -56,6 +84,7 @@ export function registerBrandishSpear(native, coneEffect) {
     sustained() { return this.formTalent("knightLanceDance") > 0 || this.formTalent("knightSkirmish") > 0; }
     // An instant sweep has no duration to extend.
     aspects() { return this.sustained() ? ["dmg", "cd", "area", "duration"] : ["dmg", "cd", "area"]; }
+    durationCardCap() { return DURATION_CARD_CAP; }
     targetInfo() { return "area"; }
     ready(game) {
       const player = game.player, ext = game.stats.ext;
@@ -72,16 +101,17 @@ export function registerBrandishSpear(native, coneEffect) {
       native.animateAttack(game, this);
       native.sound.play("hit_sword", 0.45);
       if (dance || skirmish) {
-        const duration = (dance ? config.danceDuration : config.skirmishDuration) * (1 + (this.mod(game).duration ?? 0));
+        const durBonus = Math.min(MAX_DURATION_BONUS, this.mod(game).duration ?? 0);
+        const duration = (dance ? config.danceDuration : config.skirmishDuration) * (1 + durBonus);
         const run = knightState(game), current = run.brandish;
         // Both final talents share this one state; a second cast only extends it.
         if (current && current.skill === this && current.mode === mode && current.stage === stage && current.until > game.time) {
           current.until = Math.max(current.until, game.time + duration);
-          // A new cast refreshes one Skirmish zone, never creates another tick loop.
-          // Targets can be struck once again by that cast even at permanent uptime.
+          // A new cast refreshes one Skirmish burst wave immediately, never creates another tick loop.
           if (skirmish) {
             current.cycle = 0;
             current.seen = null;
+            current.nextSwing = 0;
             current.nextCheck = 0;
           }
         } else {
@@ -90,11 +120,14 @@ export function registerBrandishSpear(native, coneEffect) {
         return true;
       }
       const dual = ext.knightDualSweep > 0;
+      const showFn = dual ? showLanceDanceSwing : showBrandishSlam;
+      const variant = dual ? "dance" : "slam";
       sectors(facing(player), dual).forEach((_direction, index) => {
         const swing = () => {
           const heading = facing(player);
+          const sideSign = dual ? (index % 2 === 0 ? 1 : -1) : 0;
           attack(game, this, heading, sectors(heading, dual)[index],
-            dual ? config.dualDamage : 1, config.knock, null, showBrandishSwing);
+            dual ? config.dualDamage : 1, config.knock, null, showFn, { mirror: false, variant, sideSign });
         };
         if (index === 0) swing();
         else game.schedule(index * config.dualGap, () => {
@@ -123,8 +156,9 @@ export function registerBrandishSpear(native, coneEffect) {
   });
 }
 
-// Lance Dance alternates left/right at movement-speed-scaled intervals.
-// Skirmish stays strictly forward and hits each target once per active zone per origin.
+// Lance Dance alternates left/right at movement-speed-scaled intervals (grass-cutting forward scoop).
+// Skirmish stays strictly forward and fires repeated burst waves every `skirmishHitInterval`
+// so longer duration translates into more burst hits against bosses and tanky targets.
 export function brandishTick(game) {
   const run = knightState(game), state = run.brandish;
   if (!state) return;
@@ -134,23 +168,26 @@ export function brandishTick(game) {
     run.brandish = null;
     return;
   }
-  const fresh = state.cycle === 0 || (dance && game.time >= state.nextSwing);
+  const fresh = state.cycle === 0 || game.time >= state.nextSwing;
   if (fresh) {
     state.cycle++;
     state.seen = { main: new Set(), wings: [new Set(), new Set()] };
-    if (dance) state.nextSwing = game.time + danceInterval(game);
+    state.nextSwing = game.time + (dance ? danceInterval(game) : skirmishHitInterval());
   } else if (!skirmish || game.time < state.nextCheck) {
     return;
   }
   state.nextCheck = game.time + config.skirmishTick;
   const heading = facing(game.player);
+  const sideIndex = state.cycle % 2 ? 0 : 1;
   const directions = dance
-    ? [sectors(heading, true)[state.cycle % 2 ? 0 : 1]]
+    ? [sectors(heading, true)[sideIndex]]
     : [heading];
-  const show = fresh ? (dance ? showBrandishSwing : showSkirmishZone) : null;
+  const sideSign = dance ? (sideIndex === 0 ? 1 : -1) : 0;
+  const variant = dance ? "dance" : "skirmish";
+  const show = fresh ? (dance ? showLanceDanceSwing : showSkirmishZone) : null;
   for (const direction of directions) {
     attack(game, state.skill, heading, direction,
       dance ? config.danceDamage : config.skirmishDamage,
-      dance ? config.danceKnock : config.skirmishKnock, state.seen, show);
+      dance ? config.danceKnock : config.skirmishKnock, state.seen, show, { mirror: false, variant, sideSign });
   }
 }

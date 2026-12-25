@@ -11,8 +11,15 @@ const atlasState = new WeakMap();
 const installed = new WeakSet();
 const quickenTint = new WeakMap();
 const ridingAuraState = new WeakMap();
+const wingPhantomSlots = new WeakMap();
 const lineImageCache = new Map();
 let telegraphTexCache = null;
+const boundaryTexCache = new Map();
+let rangeBoundaryEnabled = true;
+
+export function setKnightRangeBoundary(enabled) {
+  rangeBoundaryEnabled = Boolean(enabled);
+}
 const onError = error => console.warn("[knight-fx]", error);
 
 // 測試用開關：true 時不限制雙手劍，任何武器都可顯示金色加速與殘影。
@@ -60,6 +67,12 @@ const lanceCharge = sheet("lancing_charge", 12, 64, 128);
 const ironQuake = sheet("iron_quake", 12, 128, 128);
 const wingCurrent = sheet("wing_current", 12, 48, 128);
 
+// Brandish Spear RO-style VFX atlases (4x3, 256x256 per cell -> 1024x768 transparent PNG)
+const brandishSlam = sheet("brandish_slam", 12, 36, 128);
+const brandishDance = sheet("brandish_dance", 12, 82, 152);
+const brandishSkirmish = sheet("brandish_skirmish", 12, 32, 128);
+const wingRiderSwing = sheet("wing_rider_swing", 12, 64, 128);
+
 const CLASH_ART_RADIUS = 80 * 1.48;
 // Slowed playback durations for readable RO-style pacing.
 const CLASH_DURATION = 0.65;
@@ -83,9 +96,16 @@ const RIDING_AURA_LOOP_DURATION = 0.90;
 const LANCE_CHARGE_DURATION = 0.36;
 const IRON_QUAKE_DURATION = 0.58;
 const WING_CURRENT_DURATION = 0.45;
+const BRANDISH_SLAM_DURATION = 0.38;
+const BRANDISH_DANCE_DURATION = 0.34;
+const BRANDISH_SKIRMISH_DURATION = 0.38;
+const WING_RIDER_SWING_DURATION = 0.38;
 
 const QUICKEN_AFTERIMAGE_INTERVAL_MS = 65;
 const QUICKEN_AFTERIMAGE_LIFE_MS = 260;
+const WING_PHANTOM_TINT = 0x8fe6ff;
+const WING_PHANTOM_LIFE_MS = 480;
+const WING_PHANTOM_ALPHA = 0.62;
 
 function getLineTexture(url) {
   if (typeof document === "undefined" || !visualNative?.Sprite) return null;
@@ -122,6 +142,169 @@ function liftGroundSurface(surface, heightOffset) {
   if (heightOffset > 0 && typeof surface?.mesh?.geometry?.translate === "function") {
     surface.mesh.geometry.translate(0, heightOffset, 0);
   }
+}
+
+// Unified lightweight ground-boundary visual layer shared by all Knight skills.
+// Uses cached procedural Canvas textures projected onto the ground plane via `game.groundSprite`
+// so players can read exact hitbox edges (circle / line / cone) without overpowering RO-style VFX.
+function hexToRgb(hex) {
+  const n = typeof hex === "number" ? hex : parseInt(String(hex).replace("#", ""), 16) || 0xffe082;
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
+
+function getBoundaryTexture(kind, color, halfAngleRad = 0) {
+  if (typeof document === "undefined" || !visualNative?.Sprite) return null;
+  const deg = kind === "cone" ? Math.max(5, Math.min(180, Math.round(halfAngleRad * 180 / Math.PI))) : 0;
+  const key = `${kind}:${color}:${deg}`;
+  if (boundaryTexCache.has(key)) return boundaryTexCache.get(key);
+
+  const rgb = hexToRgb(color);
+  const canvas = document.createElement("canvas");
+  if (kind === "line") {
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const pad = 4;
+      const w = canvas.width - pad * 2;
+      const h = canvas.height - pad * 2;
+      const r = Math.min(22, h / 2);
+      ctx.beginPath();
+      ctx.roundRect(pad, pad, w, h, r);
+      ctx.fillStyle = `rgba(${rgb}, 0.14)`;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = `rgba(${rgb}, 0.88)`;
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.stroke();
+    }
+  } else {
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const cx = 128, cy = 128, rad = 122;
+      ctx.beginPath();
+      if (kind === "circle") {
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      } else {
+        const half = deg * Math.PI / 180;
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, rad, -half, half);
+        ctx.closePath();
+      }
+      const grad = ctx.createRadialGradient(cx, cy, rad * 0.15, cx, cy, rad);
+      grad.addColorStop(0.0, `rgba(${rgb}, 0.04)`);
+      grad.addColorStop(0.78, `rgba(${rgb}, 0.12)`);
+      grad.addColorStop(1.0, `rgba(${rgb}, 0.24)`);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = `rgba(${rgb}, 0.9)`;
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.stroke();
+    }
+  }
+
+  try {
+    const tex = makeCanvasTexture(canvas);
+    boundaryTexCache.set(key, tex);
+    return tex;
+  } catch (error) {
+    onError(error);
+    return null;
+  }
+}
+
+function showGroundBoundary(game, spec) {
+  if (!rangeBoundaryEnabled || game.mochiVisualOnly) return;
+  if (typeof game.groundSprite !== "function" || typeof game.addFx !== "function" || !visualNative?.Container) return;
+
+  const {
+    kind,
+    x,
+    y,
+    radius = 120,
+    length = 160,
+    halfWidth = 36,
+    halfAngle = Math.PI / 4,
+    direction = null,
+    color = 0xffe082,
+    alpha = 0.28,
+    duration = 0.34
+  } = spec ?? {};
+
+  const tex = getBoundaryTexture(kind, color, halfAngle);
+  if (!tex) return;
+
+  let cx = x, cy = y, sizeX = radius * 2, sizeY = radius * 2, rot = 0;
+  if (kind === "line") {
+    const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
+    const dx = (direction?.x ?? 1) / dLen;
+    const dy = (direction?.y ?? 0) / dLen;
+    cx = x + dx * (length / 2);
+    cy = y + dy * (length / 2);
+    sizeX = Math.max(8, length);
+    sizeY = Math.max(8, halfWidth * 2);
+    rot = Math.atan2(dy, dx);
+  } else if (kind === "cone") {
+    const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
+    const dx = (direction?.x ?? 1) / dLen;
+    const dy = (direction?.y ?? 0) / dLen;
+    rot = Math.atan2(dy, dx);
+  }
+
+  let surface;
+  try {
+    surface = game.groundSprite(tex, false);
+    if (!surface) return;
+    liftGroundSurface(surface, 1.4);
+    surface.x = cx;
+    surface.y = cy;
+    surface.size = sizeX;
+    surface.sizeY = sizeY;
+    surface.rotation = rot;
+    surface.alpha = 0;
+    surface.visible = true;
+  } catch (error) {
+    try { surface?.dispose?.(); } catch {}
+    onError(error);
+    return;
+  }
+
+  const totalSec = Math.max(0.14, duration);
+  const stage = game.stageId;
+  let elapsedSec = 0;
+  let disposed = false;
+  const view = new visualNative.Container();
+  game.addFx({
+    view,
+    __mochiNinjaFx: true,
+    upright: false,
+    lift: 0,
+    anchor: { x: cx, y: cy },
+    update(delta) {
+      if (disposed || game.state === "over" || (stage && game.stageId !== stage)) return true;
+      elapsedSec += Math.max(0, Number(delta) || 0) / 1000;
+      if (elapsedSec >= totalSec) return true;
+      const t = elapsedSec / totalSec;
+      const fadeIn = Math.min(1, t / 0.14);
+      const fadeOut = t <= 0.38 ? 1 : 1 - Math.pow((t - 0.38) / 0.62, 1.4);
+      surface.alpha = Math.max(0, Math.min(1, alpha * fadeIn * fadeOut));
+      return false;
+    },
+    destroy() {
+      if (disposed) return;
+      disposed = true;
+      try { surface?.dispose?.(); } catch {}
+      view.destroy({ children: true });
+    }
+  });
 }
 
 function getTelegraphTextures() {
@@ -192,7 +375,8 @@ function preloadKnightFx(game) {
     spearFlight, spearGrowth, spearMarker, spearFlag, spearLine, spearBurst, spearPillarBurst,
     spearStabBase, spearStabLight, spearStabHeavy, spearStabSweep,
     spearStabBlast, spearStabBlastRed, spearStabSweepRed, spearStabOrb, spearStabScatterRed,
-    ridingAura, lanceCharge, ironQuake, wingCurrent
+    ridingAura, lanceCharge, ironQuake, wingCurrent,
+    brandishSlam, brandishDance, brandishSkirmish, wingRiderSwing
   ]) {
     void Promise.resolve().then(() => fx.preloadGridAtlas(atlas)).catch(onError);
   }
@@ -418,6 +602,9 @@ function orientProjectedAtlas(game, effect, x, y, targetX, targetY, artAngle) {
 export function showRiposte(game, { x, y, targetX, targetY, radius }) {
   if (game.mochiVisualOnly) return;
   const aoeRadius = Math.max(80, radius || 120);
+  showGroundBoundary(game, {
+    kind: "circle", x, y, radius: aoeRadius, color: 0xffdf78, alpha: 0.26, duration: RIPOSTE_AOE_DURATION
+  });
   // 優先播放 360° 必爆範圍斬擊特效（以玩家為中心覆蓋反擊範圍）
   if (playAtlas(game, riposteAoe, {
     anchor: { x, y }, lift: 24, scale: aoeRadius / 96,
@@ -437,13 +624,22 @@ export function showRiposte(game, { x, y, targetX, targetY, radius }) {
 export function showFocusSlash(game, { x, y, index }) {}
 export function showRiftScar(game, { x, y, direction, radius, halfAngle, lifetime }) {}
 export function showRiftBurst(game, scar) {
-  if (scar.kind === "point") ring(game, scar, 0x9fd0ff);
-  else cone(game, scar);
+  if (scar.kind === "point") {
+    showGroundBoundary(game, { kind: "circle", x: scar.x, y: scar.y, radius: scar.radius, color: 0x9fd0ff, alpha: 0.28, duration: 0.35 });
+    ring(game, scar, 0x9fd0ff);
+  } else {
+    showGroundBoundary(game, { kind: "cone", x: scar.x, y: scar.y, direction: scar.direction, radius: scar.radius, halfAngle: scar.halfAngle, color: 0x9fd0ff, alpha: 0.26, duration: 0.35 });
+    cone(game, scar);
+  }
 }
 
 // Bowling Bash
 export function showBowlingBashSwing(game, swing) {
   if (game.mochiVisualOnly) return;
+  showGroundBoundary(game, {
+    kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
+    radius: swing.radius, halfAngle: swing.halfAngle, color: 0xffe082, alpha: 0.24, duration: SLASH_DURATION * 0.72
+  });
   let hasClash = false;
   try { hasClash = (game.runItems?.deityLevel?.("bowling_bash") ?? 0) > 0; }
   catch (error) { onError(error); }
@@ -466,6 +662,9 @@ export function showBowlingBashLaunch(game, { x, y, direction, distance, duratio
 }
 export function showBowlingBashCollision(game, { x, y, radius }) {
   if (game.mochiVisualOnly) return;
+  showGroundBoundary(game, {
+    kind: "circle", x, y, radius, color: 0xffe6c7, alpha: 0.24, duration: BOWLING_IMPACT_DURATION
+  });
   if (!playAtlas(game, bowlingImpact, {
     anchor: { x, y }, lift: 25, scale: radius / 30, fps: bowlingImpact.frameCount / BOWLING_IMPACT_DURATION
   })) ring(game, { x, y, radius }, 0xffe6c7);
@@ -556,6 +755,10 @@ export function showClashShockwave(game, burst) {
 // Spear Stab
 export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, index }) {
   if (game.mochiVisualOnly) return;
+  showGroundBoundary(game, {
+    kind: "line", x, y, direction, length: length || 190, halfWidth: halfWidth || 28,
+    color: 0xf4f7ff, alpha: 0.24, duration: SPEAR_STAB_BASE_DURATION
+  });
   const multi = (game.stats?.ext?.knightMultiPierce ?? 0) > 0;
   let atlas = spearStabBase;
   let duration = SPEAR_STAB_BASE_DURATION;
@@ -580,7 +783,11 @@ export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, 
 
 export function showSpearSweep(game, sweep) {
   if (game.mochiVisualOnly) return;
-  const { x, y, direction, radius } = sweep;
+  const { x, y, direction, radius, halfAngle } = sweep;
+  showGroundBoundary(game, {
+    kind: "cone", x, y, direction, radius: radius || 142, halfAngle: halfAngle ?? Math.PI / 2,
+    color: 0xf4f7ff, alpha: 0.24, duration: SPEAR_STAB_SWEEP_DURATION
+  });
   const dx = direction?.x ?? 1, dy = direction?.y ?? 0;
   const scale = Math.max(0.75, (radius || 142) / 110);
   if (!playAtlas(game, spearStabSweep, {
@@ -598,11 +805,25 @@ export function showSpearSweep(game, sweep) {
 
 export function showPiercingBlast(game, burst) {
   if (game.mochiVisualOnly) return;
-  const { x, y, radius, direction, length } = burst;
+  const { x, y, radius, direction, length, halfWidth, halfAngle } = burst;
   const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
   const dx = (direction?.x ?? 1) / dLen;
   const dy = (direction?.y ?? 0) / dLen;
   const isSweepBlast = !length;
+  if (isSweepBlast) {
+    showGroundBoundary(game, {
+      kind: "cone", x, y, direction: { x: dx, y: dy }, radius: radius || 178,
+      halfAngle: halfAngle ?? Math.PI / 2, color: 0xff6b6b, alpha: 0.26, duration: SPEAR_STAB_BLAST_DURATION
+    });
+  } else {
+    showGroundBoundary(game, {
+      kind: "circle", x, y, radius: radius || 70, color: 0xff6b6b, alpha: 0.24, duration: SPEAR_STAB_BLAST_DURATION
+    });
+    showGroundBoundary(game, {
+      kind: "line", x, y, direction: { x: dx, y: dy }, length: length || 120,
+      halfWidth: halfWidth || Math.max(24, (radius || 70) * 0.45), color: 0xff6b6b, alpha: 0.22, duration: SPEAR_STAB_BLAST_DURATION
+    });
+  }
   const spawn = () => {
     if (isSweepBlast) {
       const sweepR = radius || 178;
@@ -669,6 +890,10 @@ export function showSpearStabOrb(game, { x, y, hitIndex, totalHits, duration = 0
 
 export function showSpearStabScatter(game, { x, y, direction, radius, totalHits = 3 }) {
   if (game.mochiVisualOnly) return;
+  showGroundBoundary(game, {
+    kind: "cone", x, y, direction, radius: radius || 160, halfAngle: Math.PI / 4,
+    color: 0xff6b6b, alpha: 0.26, duration: SPEAR_STAB_SCATTER_DURATION
+  });
   const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
   const dx = (direction?.x ?? 1) / dLen;
   const dy = (direction?.y ?? 0) / dLen;
@@ -1271,6 +1496,10 @@ export function showRidingCollision(game, { x, y }) {}
 
 export function showLanceCharge(game, { x, y, direction, length, halfWidth }) {
   if (game.mochiVisualOnly) return;
+  showGroundBoundary(game, {
+    kind: "line", x, y, direction, length: length || 180, halfWidth: halfWidth || 44,
+    color: 0xf4f7ff, alpha: 0.26, duration: LANCE_CHARGE_DURATION
+  });
   const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
   const dx = (direction?.x ?? 1) / dLen;
   const dy = (direction?.y ?? 0) / dLen;
@@ -1292,6 +1521,9 @@ export function showLanceCharge(game, { x, y, direction, length, halfWidth }) {
 export function showIronQuake(game, burst) {
   if (game.mochiVisualOnly) return;
   const radius = burst?.radius || 110;
+  showGroundBoundary(game, {
+    kind: "circle", x: burst.x, y: burst.y, radius, color: 0xe6c28b, alpha: 0.28, duration: IRON_QUAKE_DURATION
+  });
   const scale = Math.max(0.75, radius / 96);
   if (!playAtlas(game, ironQuake, {
     anchor: { x: burst.x, y: burst.y },
@@ -1324,6 +1556,283 @@ export function showWingCurrent(game, { x, y, direction, range }) {
 }
 
 // Brandish Spear
-export function showBrandishSwing(game, swing) { cone(game, swing); }
-export function showWingRiderSwing(game, swing) { cone(game, swing); }
-export function showSkirmishZone(game, zone) { cone(game, zone); }
+function applyViewTintAndAlpha(view, tint, alpha) {
+  if (!view || view.destroyed) return;
+  if (typeof alpha === "number") view.alpha = alpha;
+  if (typeof tint !== "number") return;
+  if ("tint" in view) view.tint = tint;
+  for (const child of view.children ?? []) {
+    if (!child || child.destroyed) continue;
+    if ("tint" in child) child.tint = tint;
+  }
+}
+
+function playBrandishAtlas(game, atlas, shape, duration, scaleDivisor, { allowMirror = false, tint = null, alpha = 1 } = {}) {
+  if (game.mochiVisualOnly) return false;
+  const { x, y, direction, radius, mirror } = shape;
+  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
+  const dx = (direction?.x ?? 1) / dLen;
+  const dy = (direction?.y ?? 0) / dLen;
+  const span = radius || 145;
+  const scale = Math.max(0.75, span / scaleDivisor);
+  const flipY = Boolean(allowMirror && mirror);
+  return playAtlas(game, atlas, {
+    anchor: { x, y },
+    lift: 0,
+    scale,
+    fps: atlas.frameCount / duration
+  }, effect => {
+    effect.upright = false;
+    orientProjectedAtlas(game, effect, x, y, x + dx * span, y + dy * span, 0);
+    const applyStyle = () => {
+      if (!effect.view || effect.view.destroyed) return;
+      if (flipY) {
+        const plane = effect.view.children?.[0];
+        if (plane?.scale) plane.scale.y = -Math.abs(plane.scale.y || 1);
+        else if (effect.view.scale) effect.view.scale.y = -Math.abs(effect.view.scale.y || 1);
+      }
+      applyViewTintAndAlpha(effect.view, tint, alpha);
+    };
+    applyStyle();
+    if (typeof effect.update === "function") {
+      const original = effect.update.bind(effect);
+      effect.update = delta => {
+        const done = original(delta);
+        if (!done) {
+          try { applyStyle(); } catch (error) { onError(error); }
+        }
+        return done;
+      };
+    }
+  }, true);
+}
+
+// 在玩家左右後方生成「自己的幻影騎兵」（複製當下座騎與騎士貼圖，並隨移動與動作同步更新）
+function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset = 72, rearOffset = 41, durationMs = WING_PHANTOM_LIFE_MS }) {
+  if (game.mochiVisualOnly || !visualNative?.Container || !visualNative?.Sprite || typeof game.addFx !== "function") return;
+  const player = game.player;
+  if (!player || player.dead) return;
+
+  let slots = wingPhantomSlots.get(game);
+  if (!slots) {
+    slots = new Map();
+    wingPhantomSlots.set(game, slots);
+  }
+  const existing = slots.get(flank);
+  if (existing && !existing.destroyed) {
+    existing.life = durationMs;
+    existing.totalLife = durationMs;
+    existing.lateralOffset = lateralOffset;
+    existing.rearOffset = rearOffset;
+    if (heading) existing.heading = heading;
+    return;
+  }
+
+  const view = new visualNative.Container();
+  const pairs = [];
+  const syncSprites = () => {
+    const sprites = player?.sprite?.sprites;
+    const sources = typeof sprites?.values === "function" ? [...sprites.values()] : [];
+    const visibleSources = sources.filter(s => s && !s.destroyed && s.texture && s.visible !== false);
+    if (visibleSources.length !== pairs.length) {
+      while (pairs.length) {
+        const old = pairs.pop();
+        try { old.ghost.destroy(); } catch {}
+      }
+      view.removeChildren();
+      for (const src of visibleSources) {
+        try {
+          const ghost = new visualNative.Sprite(src.texture);
+          view.addChild(ghost);
+          pairs.push({ src, ghost });
+        } catch { /* 略過單一圖層 */ }
+      }
+    }
+    for (let i = 0; i < pairs.length; i++) {
+      const src = visibleSources[i];
+      const ghost = pairs[i].ghost;
+      if (!src || src.destroyed || ghost.destroyed) continue;
+      if (ghost.texture !== src.texture) ghost.texture = src.texture;
+      if (src.anchor && ghost.anchor?.set) ghost.anchor.set(src.anchor.x ?? 0.5, src.anchor.y ?? 1);
+      if (src.scale && ghost.scale?.set) ghost.scale.set(src.scale.x, src.scale.y);
+      ghost.x = src.x ?? 0;
+      ghost.y = src.y ?? 0;
+      ghost.rotation = src.rotation ?? 0;
+      ghost.tint = WING_PHANTOM_TINT;
+      ghost.alpha = typeof src.alpha === "number" ? src.alpha : 1;
+    }
+  };
+
+  syncSprites();
+  if (!pairs.length) {
+    view.destroy({ children: true });
+    return;
+  }
+
+  const record = {
+    life: durationMs,
+    totalLife: durationMs,
+    elapsed: 0,
+    lateralOffset,
+    rearOffset,
+    heading: heading ?? { x: player.facingX || 1, y: player.facingY || 0 },
+    destroyed: false
+  };
+  slots.set(flank, record);
+
+  const effect = {
+    view,
+    __mochiNinjaFx: true,
+    upright: true,
+    anchor: { x, y },
+    lift: 0,
+    update(delta) {
+      try {
+        const dt = Math.max(0, Number(delta) || 0);
+        record.elapsed += dt;
+        record.life -= dt;
+        if (record.life <= 0 || game.state === "over" || player.dead) return true;
+
+        // 持續跟隨玩家左右後方的箭矢陣站位
+        const fx = Number.isFinite(player.facingX) ? player.facingX : record.heading.x;
+        const fy = Number.isFinite(player.facingY) ? player.facingY : record.heading.y;
+        const flen = Math.hypot(fx, fy);
+        const hx = flen > 1e-6 ? fx / flen : record.heading.x;
+        const hy = flen > 1e-6 ? fy / flen : record.heading.y;
+        effect.anchor.x = player.x - hx * record.rearOffset - hy * record.lateralOffset * flank;
+        effect.anchor.y = player.y - hy * record.rearOffset + hx * record.lateralOffset * flank;
+
+        syncSprites();
+        const fadeIn = Math.min(1, record.elapsed / 60);
+        const fadeOut = Math.min(1, record.life / 160);
+        view.alpha = WING_PHANTOM_ALPHA * fadeIn * fadeOut;
+        return false;
+      } catch (error) {
+        onError(error);
+        return true;
+      }
+    },
+    destroy() {
+      record.destroyed = true;
+      if (slots.get(flank) === record) slots.delete(flank);
+      view.destroy({ children: true });
+    }
+  };
+  game.addFx(effect);
+}
+
+// 「從下面由後往前撈」的立體掃擊播放器（upright: true）：
+// 依畫面投影角度自動決定是否垂直翻轉（Math.cos(rot) < 0），確保無論角色面朝上下左右，
+// 槍刃弧肚永遠貼近下方地面、由身後下方往前上方撈起，絕不會翻到上方變成下劈。
+function playLanceScoopAtlas(game, shape, { tint = null, alpha = 1 } = {}) {
+  if (game.mochiVisualOnly) return false;
+  const { x, y, direction, radius, heading, sideSign = 0 } = shape;
+  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
+  const dx = (direction?.x ?? 1) / dLen;
+  const dy = (direction?.y ?? 0) / dLen;
+  const span = radius || 145;
+  const scale = Math.max(0.75, span / 145);
+
+  // 依左右揮擊略為往座騎對應側偏移，讓左右輪流撈怪更有無雙騎戰感
+  const hLen = Math.hypot(heading?.x ?? dx, heading?.y ?? dy) || 1;
+  const hx = (heading?.x ?? dx) / hLen;
+  const hy = (heading?.y ?? dy) / hLen;
+  const flankOffset = sideSign ? 16 * sideSign : 0;
+  const ax = x - hy * flankOffset;
+  const ay = y + hx * flankOffset;
+
+  return playAtlas(game, brandishDance, {
+    anchor: { x: ax, y: ay },
+    lift: 18,
+    scale,
+    fps: brandishDance.frameCount / BRANDISH_DANCE_DURATION
+  }, effect => {
+    effect.upright = true;
+    const applyScoop = () => {
+      if (!effect.view || effect.view.destroyed) return;
+      const rot = projectedAtlasHeading(game, ax, ay, ax + dx * span, ay + dy * span, 0);
+      effect.view.rotation = rot;
+      const plane = effect.view.children?.[0];
+      if (plane) plane.rotation = 0;
+      const flipY = Math.cos(rot) < 0;
+      const target = plane?.scale ? plane : effect.view;
+      if (target?.scale) {
+        const mag = Math.abs(target.scale.y || 1);
+        target.scale.y = flipY ? -mag : mag;
+      }
+      applyViewTintAndAlpha(effect.view, tint, alpha);
+    };
+    applyScoop();
+    if (typeof effect.update === "function") {
+      const original = effect.update.bind(effect);
+      effect.update = delta => {
+        const done = original(delta);
+        if (!done) {
+          try { applyScoop(); } catch (error) { onError(error); }
+        }
+        return done;
+      };
+    }
+  }, true);
+}
+
+export function showBrandishSlam(game, slam) {
+  showGroundBoundary(game, {
+    kind: "cone", x: slam.x, y: slam.y, direction: slam.direction,
+    radius: slam.radius, halfAngle: slam.halfAngle, color: 0xffe082, alpha: 0.25, duration: BRANDISH_SLAM_DURATION
+  });
+  if (!playBrandishAtlas(game, brandishSlam, slam, BRANDISH_SLAM_DURATION, 155, { allowMirror: false })) {
+    cone(game, slam);
+  }
+}
+
+export function showLanceDanceSwing(game, swing) {
+  showGroundBoundary(game, {
+    kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
+    radius: swing.radius, halfAngle: swing.halfAngle, color: 0xffe082, alpha: 0.22, duration: BRANDISH_DANCE_DURATION
+  });
+  if (!playLanceScoopAtlas(game, swing)) {
+    cone(game, swing);
+  }
+}
+
+// Keep showBrandishSwing as an alias so any external caller still works cleanly.
+export const showBrandishSwing = showBrandishSlam;
+
+export function showWingRiderSwing(game, swing) {
+  if (game.mochiVisualOnly) return;
+  try { spawnWingRiderPhantom(game, swing); } catch (error) { onError(error); }
+
+  showGroundBoundary(game, {
+    kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
+    radius: swing.radius, halfAngle: swing.halfAngle, color: WING_PHANTOM_TINT, alpha: 0.16, duration: WING_RIDER_SWING_DURATION
+  });
+
+  const variant = swing?.variant;
+  if (variant === "slam") {
+    if (playBrandishAtlas(game, brandishSlam, swing, BRANDISH_SLAM_DURATION, 155, {
+      allowMirror: false, tint: WING_PHANTOM_TINT, alpha: 0.72
+    })) return;
+  } else if (variant === "dance") {
+    if (playLanceScoopAtlas(game, swing, { tint: WING_PHANTOM_TINT, alpha: 0.72 })) return;
+  } else if (variant === "skirmish") {
+    if (playBrandishAtlas(game, brandishSkirmish, swing, BRANDISH_SKIRMISH_DURATION, 165, {
+      allowMirror: false, tint: WING_PHANTOM_TINT, alpha: 0.72
+    })) return;
+  }
+  if (!playBrandishAtlas(game, wingRiderSwing, swing, WING_RIDER_SWING_DURATION, 145, {
+    allowMirror: false, alpha: 0.85
+  })) {
+    cone(game, swing);
+  }
+}
+
+export function showSkirmishZone(game, zone) {
+  showGroundBoundary(game, {
+    kind: "cone", x: zone.x, y: zone.y, direction: zone.direction,
+    radius: zone.radius, halfAngle: zone.halfAngle, color: 0xffe082, alpha: 0.26, duration: BRANDISH_SKIRMISH_DURATION
+  });
+  if (!playBrandishAtlas(game, brandishSkirmish, zone, BRANDISH_SKIRMISH_DURATION, 165, { allowMirror: false })) {
+    cone(game, zone);
+  }
+}

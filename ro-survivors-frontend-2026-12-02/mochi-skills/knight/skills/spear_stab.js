@@ -10,7 +10,7 @@ import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 export const SPEAR_STAB_ID = "pierce";
 const ALLOW_ANY_WEAPON_FOR_TEST = false;
 export const wieldsSpear = game =>
-  ALLOW_ANY_WEAPON_FOR_TEST || game.loadout?.weapon?.wtype === SPEAR;
+  ALLOW_ANY_WEAPON_FOR_TEST || SPEAR.includes(game.loadout?.weapon?.wtype);
 const blastRatio = rank => config.blastDamage + config.blastDamagePerRank * (rank - 1);
 const BLAST_DELAY = config.blastDelay ?? 0.7;
 
@@ -194,6 +194,6 @@ export function registerSpearStab(native, coneEffect) {
     })
   });
   if (!ALLOW_ANY_WEAPON_FOR_TEST) {
-    native.skills[SPEAR_STAB_ID].weapons = [SPEAR];
+    native.skills[SPEAR_STAB_ID].weapons = SPEAR;
   }
 }

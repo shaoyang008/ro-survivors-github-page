@@ -15,7 +15,7 @@ import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 export const BOOMERANG_ID = "spear_boomerang";
 const ALLOW_ANY_WEAPON_FOR_TEST = false;
 export const wieldsSpear = game =>
-  ALLOW_ANY_WEAPON_FOR_TEST || game.loadout?.weapon?.wtype === SPEAR;
+  ALLOW_ANY_WEAPON_FOR_TEST || SPEAR.includes(game.loadout?.weapon?.wtype);
 const burstRatio = rank => config.triangleDamage + config.triangleDamagePerRank * (rank - 1);
 
 function pointInTriangle(px, py, a, b, c) {
@@ -104,7 +104,7 @@ export function registerSpearBoomerang(native, nativeSpear) {
     create: skillId => new SpearBoomerang(skillId)
   });
   if (!ALLOW_ANY_WEAPON_FOR_TEST) {
-    native.skills[BOOMERANG_ID].weapons = [SPEAR];
+    native.skills[BOOMERANG_ID].weapons = SPEAR;
   }
 }
 

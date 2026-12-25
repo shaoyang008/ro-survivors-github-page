@@ -70,7 +70,8 @@ function collide(game, skill, enemy, base) {
 }
 
 function collisionBase(game, skill) {
-  const speed = Math.max(0, game.stats.speedMult - 1) * talent(game, "knightLightSpeedDamage");
+  const effectiveSpeed = game.stats.speedMult * (1 + game.buffValue("speed"));
+  const speed = Math.max(0, effectiveSpeed - 1) * talent(game, "knightLightSpeedDamage");
   const impact = talent(game, "knightHeavyImpact");
   const armor = impact > 0
     ? Math.min(config.heavyArmorDamageCap,
@@ -159,7 +160,7 @@ export function ridingMoved(game, fromX, fromY, unitsPerMeter) {
     showIronQuake(game, { ...impact, radius: config.ironRadius });
     const hit = derivedHit(skill.hitOpts(game), "Iron Cavalry", impact.x, impact.y, { src: RIDING_ID, knock: 0 });
     for (const enemy of enemiesInCircle(game, impact.x, impact.y, config.ironRadius)) {
-      if (!struck.includes(enemy)) game.damageEnemy(enemy, base * config.ironDamage, hit);
+      if (alive(enemy)) game.damageEnemy(enemy, base * config.ironDamage, hit);
       // Native stun skips bosses, which still take the damage above.
       if (alive(enemy)) game.applyStatus(enemy, { stun: config.ironStun });
     }

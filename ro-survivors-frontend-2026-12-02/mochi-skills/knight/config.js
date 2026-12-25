@@ -4,7 +4,7 @@ const degrees = value => value * Math.PI / 180;
 
 export const KNIGHT_JOB = "knight";
 export const TWO_HAND_SWORD = "양손검";
-export const SPEAR = "창";
+export const SPEAR = ["한손창", "양손창", "창"]
 export const KNIGHT_SKILL_IDS = Object.freeze([
   "riding", "brandish_spear", "pierce", "spear_boomerang", "two_hand_quicken", "bowling_bash"
 ]);
