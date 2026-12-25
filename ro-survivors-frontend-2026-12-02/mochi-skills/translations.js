@@ -99,3 +99,47 @@ export const translations = {
     "Rayos sobre enemigos aleatorios. Cada nivel añade un bolt más (uno cada 4 mejoras, y sin cartas de daño).": "ランダムな敵に雷を落とします。Lvごとにボルトが1本増えます（強化4回ごとに1本）。"
   }
 };
+
+// MOCHI_I18N_FIX_V2
+export const localizationFixesV2 = {
+  "en": {
+    "pilar": "pillar",
+    "+{0} pilar": "+{0} pillar",
+    "pilares": "pillars",
+    "+{0} pilares": "+{0} pillars",
+    "oleada": "wave",
+    "+{0} oleada": "+{0} wave",
+    "oleadas": "waves",
+    "+{0} oleadas": "+{0} waves"
+  },
+  "zh-TW": {
+    "pilar": "座火柱",
+    "+{0} pilar": "+{0} 座火柱",
+    "pilares": "座火柱",
+    "+{0} pilares": "+{0} 座火柱",
+    "oleada": "波",
+    "+{0} oleada": "+{0} 波",
+    "oleadas": "波",
+    "+{0} oleadas": "+{0} 波"
+  },
+  "pt-BR": {
+    "pilar": "pilar",
+    "+{0} pilar": "+{0} pilar",
+    "pilares": "pilares",
+    "+{0} pilares": "+{0} pilares",
+    "oleada": "onda",
+    "+{0} oleada": "+{0} onda",
+    "oleadas": "ondas",
+    "+{0} oleadas": "+{0} ondas"
+  },
+  "ja": {
+    "pilar": "本の火柱",
+    "+{0} pilar": "+{0} 本の火柱",
+    "pilares": "本の火柱",
+    "+{0} pilares": "+{0} 本の火柱",
+    "oleada": "波",
+    "+{0} oleada": "+{0} 波",
+    "oleadas": "波",
+    "+{0} oleadas": "+{0} 波"
+  }
+};
