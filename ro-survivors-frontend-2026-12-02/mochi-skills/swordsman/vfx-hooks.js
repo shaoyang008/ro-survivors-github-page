@@ -18,8 +18,10 @@ function atlas(name, frameCount, scale) {
 }
 
 const slashes = [1, 2, 3, 4, 5].map(n => atlas(`slash_0${n}`, 10, 0.65));
-const finisher = atlas("finisher", 15, 0.9);
-const wave = atlas("wave", 18, 1);
+const finisher = { ...atlas("finisher", 15, 0.9), frameWidth: 336, frameHeight: 336, originX: 168, originY: 189 };
+// The visible foot of the standing crescent is at (188, 239), not the
+// geometric center of its 336px frame. Anchor the cutting edge to the ground.
+const wave = { ...atlas("wave", 18, 1), frameWidth: 336, frameHeight: 336, originX: 188, originY: 239 };
 
 const berserkAura = {
   texture: "assets/auto-berserk-fx/auto_berserk_back.png",
@@ -100,10 +102,87 @@ export function showSwordMasteryFinisher(game, { x, y, facingX = 1, facingY = 0,
   });
 }
 
-export function showSwordMasterySwordWave(game, { x, y, projectile, duration = 0.90 }) {
-  masteryFx.get(game)?.fx.gridAtlas({
-    ...wave, anchor: { x, y }, projectile, fps: wave.frameCount / duration
+export function showSwordMasterySwordWave(game, {
+  x, y, projectile, facingX = 1, facingY = 0, duration = 0.90
+}) {
+  const state = masteryFx.get(game);
+  if (!state || !Number.isFinite(duration) || duration <= 0) return;
+
+  // Native projectiles are positioned 30 world units above their ground
+  // collision point. Keep the actual ground position as the atlas anchor.
+  const ground = { x, y };
+  if (Number.isFinite(projectile?.x) && Number.isFinite(projectile?.y)) {
+    ground.x = projectile.x;
+    ground.y = projectile.y + 30;
+  }
+  const effect = state.fx.gridAtlas({
+    ...wave, anchor: ground, lift: 0, projectile, fps: wave.frameCount / duration
   });
+  if (!effect) return;
+  const plane = effect.view?.children?.[0];
+  const originalUpdate = effect.update.bind(effect);
+  let side = facingX < 0 ? -1 : 1;
+
+  function orientUpright() {
+    if (Number.isFinite(projectile?.x) && Number.isFinite(projectile?.y)) {
+      ground.x = projectile.x;
+      ground.y = projectile.y + 30;
+    }
+    effect.anchor = ground;
+    effect.lift = 0;
+    effect.upright = true;
+    // The shared projectile atlas may rotate its parent or child to the
+    // flight direction. Neither may rotate the blade's vertical axis.
+    effect.view.rotation = 0;
+    if (!plane) return;
+    plane.rotation = 0;
+
+    let vx = projectile?.vx ?? facingX, vy = projectile?.vy ?? facingY;
+    const length = Math.hypot(vx, vy);
+    if (!Number.isFinite(length) || length <= 0) { vx = facingX; vy = facingY; }
+    const speed = Math.hypot(vx, vy);
+    let horizontal = side, vertical = 0;
+    if (speed > 0 && typeof game.screenPos === "function" && typeof game.pixelScale === "function") {
+      // Project a short horizontal world-space vector at the wave's feet.
+      // This accounts for the isometric camera, not just raw world atan2.
+      const step = 32;
+      const start = game.screenPos(ground.x, ground.y, 0);
+      const end = game.screenPos(ground.x + vx / speed * step, ground.y + vy / speed * step, 0);
+      const unit = game.pixelScale(ground.x, ground.y) * step;
+      if (unit > 0 && Number.isFinite(unit)) {
+        const dx = (end.x - start.x) / unit, dy = (end.y - start.y) / unit;
+        if (Number.isFinite(dx) && Number.isFinite(dy)) {
+          if (Math.abs(dx) > 0.04) side = Math.sign(dx);
+          // Preserve minimum silhouette width for almost edge-on directions.
+          horizontal = side * Math.max(0.28, Math.min(1.5, Math.abs(dx)));
+          vertical = Math.max(-1, Math.min(1, dy));
+        }
+      }
+    } else if (Number.isFinite(vx) && Math.abs(vx) > 0.04) {
+      side = Math.sign(vx);
+      horizontal = side;
+    }
+
+    // PIXI skew.y changes the projected X basis only. skew.x = 0 and
+    // rotation = 0 preserve a truly vertical Y basis, unlike atan2 rotation.
+    // Positive X or negative X naturally gives the correct left/right mirror.
+    if (plane.skew?.set && plane.scale?.set) {
+      plane.skew.set(0, Math.atan2(vertical, horizontal));
+      plane.scale.set(Math.hypot(horizontal, vertical), 1);
+    } else {
+      // Fallback for renderers without skew: upright horizontal mirror.
+      plane.scale?.set?.(side, 1);
+    }
+  }
+
+  // Apply once immediately, and again after each native atlas update since
+  // projectile-following animation handlers may rewrite rotation or anchors.
+  orientUpright();
+  effect.update = deltaMs => {
+    if (originalUpdate(deltaMs)) return true;
+    orientUpright();
+    return false;
+  };
 }
 
 export function preloadAutoBerserkFx(game, native) {
