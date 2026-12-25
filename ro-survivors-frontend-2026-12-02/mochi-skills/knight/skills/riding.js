@@ -132,11 +132,27 @@ export function ridingMoved(game, fromX, fromY, unitsPerMeter) {
       x: player.x, y: player.y, direction: heading,
       length: config.chargeLength, halfWidth: config.chargeHalfWidth
     });
+    // Part enemies cleanly to both left & right flanks instead of straight-back knockback.
     const hit = derivedHit(skill.hitOpts(game), "Lance Charge", player.x, player.y,
-      { src: RIDING_ID, knock: config.chargeKnock });
-    for (const enemy of enemiesInLine(game, player.x, player.y, heading, config.chargeLength, config.chargeHalfWidth)) {
+      { src: RIDING_ID, knock: 0 });
+    const victims = enemiesInLine(game, player.x, player.y, heading, config.chargeLength, config.chargeHalfWidth);
+    const sidePush = Math.max(95, config.chargeHalfWidth * 1.45);
+    const forwardPush = 24;
+    victims.forEach((enemy, index) => {
       game.damageEnemy(enemy, base * config.chargeDamage, hit);
-    }
+      if (!alive(enemy) || !canLaunch(enemy)) return;
+      const lateral = side(heading, enemy.x - player.x, enemy.y - player.y);
+      const dirSign = Math.abs(lateral) < 4 ? (index % 2 === 0 ? 1 : -1) : (lateral > 0 ? 1 : -1);
+      game.pulls = (game.pulls ?? []).filter(pull => pull.e !== enemy);
+      game.pulls.push({
+        e: enemy,
+        fx: enemy.x,
+        fy: enemy.y,
+        t: 0,
+        tx: enemy.x - heading.y * (dirSign * sidePush) + heading.x * forwardPush,
+        ty: enemy.y + heading.x * (dirSign * sidePush) + heading.y * forwardPush
+      });
+    });
   }
   if (talent(game, "knightIronCavalry") > 0 && game.time >= state.ironAt) {
     state.ironAt = game.time + config.ironInterval;

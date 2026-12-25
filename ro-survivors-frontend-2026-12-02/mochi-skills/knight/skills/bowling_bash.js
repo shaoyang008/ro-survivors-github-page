@@ -11,6 +11,7 @@ import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 export const BOWLING_ID = "bowling_bash";
 const shockRatio = rank => config.clashShockDamage + config.clashShockDamagePerRank * (rank - 1);
+const shockRadiusRatio = config.clashShockRadiusMultiplier ?? 1.3;
 
 // Collision-class damage (a collision or a Clash shockwave) lands on an enemy at
 // most once per cast, so damage grows linearly with the number of enemies.
@@ -53,12 +54,18 @@ function onCollide(game, flyer, other, flight, step) {
   }
   const fresh = collisionDamage(cast, flyer, other, damage * cast.collision, "Collision");
   if (fresh) showBowlingBashCollision(game, { x: other.x, y: other.y, radius: config.collisionRadius });
-  // Only an unresolved actual collision creates a shock. The shared damage set
-  // makes the number of these radius queries at most the count of distinct targets.
-  if (cast.rank && fresh) {
+  // The first valid, damaging collision consumes the deity wave for this cast.
+  // Set the flag before rendering or applying damage to guard re-entry.
+  if (cast.rank && fresh && !cast.shockTriggered) {
+    cast.shockTriggered = true;
     const x = (flyer.x + other.x) / 2, y = (flyer.y + other.y) / 2;
-    showClashShockwave(game, { x, y, radius: config.clashShockRadius });
-    for (const enemy of enemiesInCircle(game, x, y, config.clashShockRadius)) {
+    const radius = cast.shockRadius;
+    showClashShockwave(game, { x, y, radius });
+    for (const enemy of enemiesInCircle(game, x, y, radius)) {
+      // Native enemiesInRadius also includes a monster's body-radius margin.
+      // For this shockwave use the exact visible circle (enemy ground center).
+      const dx = enemy.x - x, dy = enemy.y - y;
+      if (dx * dx + dy * dy > radius * radius) continue;
       collisionDamage(cast, { x, y }, enemy, damage * shockRatio(cast.rank), "Clash");
     }
   }
@@ -135,6 +142,8 @@ export function registerBowlingBash(native, coneEffect) {
       const cast = {
         game, x: player.x, y: player.y, direction,
         rank: deityRank(game, BOWLING_ID),
+        shockTriggered: false,
+        shockRadius: radius * shockRadiusRatio,
         transfer: talent(game, "knightInertia") > 0,
         distance: config.launchDistance * (1 + talent(game, "knightBowlingLaunch")),
         collision: config.collisionDamage * (1 + talent(game, "knightBowlingCollision")),
@@ -159,7 +168,7 @@ export function registerBowlingBash(native, coneEffect) {
     id: BOWLING_ID, icon: "kn_bowlingbash", type: "aoe",
     tags: ["melee", "area", "physical", "neutral"], cooldown: config.cooldown,
     deity: [native.deityDamage(0.15), native.deityArea(0.15, 0.03),
-      deityText(native, BOWLING_ID, rank => ({ p: percent(shockRatio(rank)) }))],
+      deityText(native, BOWLING_ID, rank => ({ p: percent(shockRatio(rank)), r: percent(shockRadiusRatio) }))],
     describe: rank => rank === 1
       ? message(native, "skill.bowling_bash", { n: percent(config.collisionDamage) })
       : message(native, "level.damage", { n: percent(config.damagePerLevel) }),

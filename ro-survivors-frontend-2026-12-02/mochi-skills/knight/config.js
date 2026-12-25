@@ -4,6 +4,7 @@ const degrees = value => value * Math.PI / 180;
 
 export const KNIGHT_JOB = "knight";
 export const TWO_HAND_SWORD = "양손검";
+export const SPEAR = "창";
 export const KNIGHT_SKILL_IDS = Object.freeze([
   "riding", "brandish_spear", "pierce", "spear_boomerang", "two_hand_quicken", "bowling_bash"
 ]);
@@ -52,7 +53,8 @@ export const bowlingBashConfig = Object.freeze({
   maxTransfers: 3,
   // Clash (deity)
   clashAxisWidth: 12,
-  clashShockRadius: 80,
+  // Shockwave radius scales with the actual Bowling Bash reach, including area cards.
+  clashShockRadiusMultiplier: 1.3,
   clashShockDamage: 0.5,
   clashShockDamagePerRank: 0.1
 });
@@ -91,16 +93,23 @@ export const spearBoomerangConfig = Object.freeze({
   speed: 520,
   flightTime: 0.8,
   radius: 22,
-  // Cloud Piercer
+  // Cloud Piercer (kept for existing talent text compatibility)
   cloudDamagePerEnemy: 0.08,
   cloudDamageCap: 0.8,
   cloudSizePerEnemy: 0.06,
   cloudSizeCap: 0.6,
-  // Battlefield Spear (deity)
+  // Distance-based scaling (Cloud Piercer rework)
+  cloudDamagePerMaxDist: 0.8,
+  cloudSizePerMaxDist: 0.6,
+  // Battlefield Spear (deity) - fast line draw -> pause -> triangle burst
   markerLifetime: 20,
   lineHalfWidth: 45,
   lineDamage: 1.2,
-  lineDamagePerRank: 0.2
+  lineDamagePerRank: 0.2,
+  triangleLineDrawDuration: 0.22,
+  trianglePauseDuration: 0.75,
+  triangleDamage: 1.5,
+  triangleDamagePerRank: 0.25
 });
 
 export const ridingConfig = Object.freeze({
@@ -141,7 +150,7 @@ export const ridingConfig = Object.freeze({
   ironStun: 0.8,
   ironInterval: 0.6,
   // Wing Current (deity)
-  wingInterval: 2.5,
+  wingInterval: 0.5,
   wingRange: 260,
   wingInnerOffset: 40,
   wingOuterOffset: 200,

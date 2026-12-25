@@ -1,12 +1,38 @@
-import { spearBoomerangConfig as config } from "../config.js";
+import { spearBoomerangConfig as config, SPEAR } from "../config.js";
 import { alive } from "../mechanics/geometry.js";
 import { knightState } from "../mechanics/state.js";
-import { deityRank, talent } from "../mechanics/skill.js";
-import { showBattlefieldLine, showCloudPiercerGrowth, showSpearMarker, showSpearRecall } from "../vfx-hooks.js";
+import { deityRank, stillFighting, talent } from "../mechanics/skill.js";
+import {
+  showCloudPiercerGrowth,
+  showSpearFlight,
+  showSpearMarker,
+  showSpearRecall,
+  showTriangleBurst,
+  showTriangleTelegraph
+} from "../vfx-hooks.js";
 import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 export const BOOMERANG_ID = "spear_boomerang";
-const lineRatio = rank => config.lineDamage + config.lineDamagePerRank * (rank - 1);
+const ALLOW_ANY_WEAPON_FOR_TEST = false;
+export const wieldsSpear = game =>
+  ALLOW_ANY_WEAPON_FOR_TEST || game.loadout?.weapon?.wtype === SPEAR;
+const burstRatio = rank => config.triangleDamage + config.triangleDamagePerRank * (rank - 1);
+
+function pointInTriangle(px, py, a, b, c) {
+  const cross = (o, u, v) => (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x);
+  const d1 = cross(a, b, { x: px, y: py });
+  const d2 = cross(b, c, { x: px, y: py });
+  const d3 = cross(c, a, { x: px, y: py });
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+}
+
+function hideNativeView(projectile) {
+  const v = projectile?.view;
+  if (!v || v.destroyed) return;
+  v.visible = false;
+  v.alpha = 0;
+  v.renderable = false;
+}
 
 export function registerSpearBoomerang(native, nativeSpear) {
   class SpearBoomerang extends native.ProjectileSkill {
@@ -18,14 +44,13 @@ export function registerSpearBoomerang(native, nativeSpear) {
         pierce: native.constant(99), returns: false, radius: config.radius, life: config.flightTime,
         spin: 0, orient: 0, view: nativeSpear.view, hit: nativeSpear.hit, sound: nativeSpear.sound,
         mochiProjectileCreate: (game, context) => this.created(game, context),
-        mochiProjectileHit: (game, context) => this.pierced(game, context),
         mochiProjectileTurnaround: (game, { projectile }) => boomerangLanding(game, projectile)
       });
       this.landing = null;
     }
 
     fire(game, aim) {
-      if (game.mochiVisualOnly) return false;
+      if (game.mochiVisualOnly || !wieldsSpear(game)) return false;
       // The native return starts at half life: doubling it keeps the outbound range.
       const recall = talent(game, "knightSpearRecall") > 0;
       this.cfg.returns = recall;
@@ -38,28 +63,33 @@ export function registerSpearBoomerang(native, nativeSpear) {
     created(game, { projectile, metadata }) {
       metadata.damage = projectile.damage;
       metadata.radius = projectile.radius;
-      metadata.scaleX = projectile.view.scale.x;
-      metadata.scaleY = projectile.view.scale.y;
-      metadata.pierced = 0;
+      metadata.scaleX = projectile.view?.scale?.x ?? 1;
+      metadata.scaleY = projectile.view?.scale?.y ?? 1;
+      metadata.startX = projectile.x;
+      metadata.startY = projectile.y;
+      metadata.maxDist = config.speed * config.flightTime;
+      metadata.lastGrowthScale = 1;
+
+      metadata.hasFlightFx = Boolean(showSpearFlight(game, projectile));
+      if (metadata.hasFlightFx) hideNativeView(projectile);
+
       const landing = this.landing;
-      if (!landing?.rank || landing.claimed) return;
-      landing.claimed = true;
+      const landable = Boolean(landing?.rank && !landing.claimed);
+      if (landable) landing.claimed = true;
+
+      const trackForDistance = talent(game, "knightCloudPiercer") > 0;
+      if (!landable && !trackForDistance && !metadata.hasFlightFx) return;
+
       knightState(game).boomerang.tracked.push({
-        projectile, damage: projectile.damage, rank: landing.rank, stage: game.stageId,
+        projectile,
+        metadata,
+        damage: projectile.damage,
+        rank: landing?.rank ?? 0,
+        landable,
+        landed: false,
+        stage: game.stageId,
         expires: game.time + this.cfg.life + 1
       });
-    }
-
-    // Cloud Piercer grows on the way out only, for the rest of the flight.
-    pierced(game, { projectile, metadata }) {
-      if (projectile.returning || !talent(game, "knightCloudPiercer")) return;
-      metadata.pierced++;
-      const scale = 1 + Math.min(config.cloudSizeCap, metadata.pierced * config.cloudSizePerEnemy);
-      projectile.damage = metadata.damage *
-        (1 + Math.min(config.cloudDamageCap, metadata.pierced * config.cloudDamagePerEnemy));
-      projectile.radius = metadata.radius * scale;
-      projectile.view.scale.set(metadata.scaleX * scale, metadata.scaleY * scale);
-      showCloudPiercerGrowth(game, { projectile, scale });
     }
   }
 
@@ -67,54 +97,124 @@ export function registerSpearBoomerang(native, nativeSpear) {
     id: BOOMERANG_ID, icon: "kn_spearboomerang", type: "projectile",
     tags: ["melee", "projectile", "pierce", "physical", "neutral"], cooldown: config.cooldown,
     deity: [native.deityDamage(0.15), native.deityArea(0.1, 0.02),
-      deityText(native, BOOMERANG_ID, rank => ({ p: percent(lineRatio(rank)), t: config.markerLifetime }))],
+      deityText(native, BOOMERANG_ID, rank => ({ p: percent(burstRatio(rank)), t: config.markerLifetime }))],
     describe: rank => rank === 1
       ? message(native, "skill.spear_boomerang")
       : message(native, "level.damage", { n: percent(config.damagePerLevel) }),
     create: skillId => new SpearBoomerang(skillId)
   });
+  if (!ALLOW_ANY_WEAPON_FOR_TEST) {
+    native.skills[BOOMERANG_ID].weapons = [SPEAR];
+  }
 }
 
-function land(game, state, { projectile, damage, rank }) {
+function land(game, state, spear) {
+  if (!spear.landable || spear.landed) return;
+  spear.landed = true;
+  const { projectile, damage, rank } = spear;
   // Projectiles fly 30 units above the ground position used for collisions.
   const x = projectile.x, y = projectile.y + 30;
-  const marker = state.marker;
-  if (marker && marker.until > game.time && marker.stage === game.stageId) {
-    showBattlefieldLine(game, { fromX: marker.x, fromY: marker.y, toX: x, toY: y, halfWidth: config.lineHalfWidth });
-    for (const enemy of game.enemiesOnSegment(marker.x, marker.y, x, y, config.lineHalfWidth)) {
+  const stage = game.stageId;
+  state.markers = (state.markers ?? []).filter(m => m.until > game.time && m.stage === stage && !m.consumed);
+  const marker = { x, y, until: game.time + config.markerLifetime, stage, consumed: false };
+  state.markers.push(marker);
+  showSpearMarker(game, marker);
+  if (projectile.returning) showSpearRecall(game, { x, y });
+
+  // Accumulate 2 markers, then rapidly draw the ground triangle -> pause -> detonate.
+  if (state.markers.length < 2) return;
+  const [m1, m2] = state.markers.splice(0, 2);
+  const p = { x: game.player.x, y: game.player.y };
+  const center = { x: (m1.x + m2.x + p.x) / 3, y: (m1.y + m2.y + p.y) / 3 };
+  const radius = Math.max(
+    Math.hypot(m1.x - center.x, m1.y - center.y),
+    Math.hypot(m2.x - center.x, m2.y - center.y),
+    Math.hypot(p.x - center.x, p.y - center.y)
+  );
+
+  const drawDuration = config.triangleLineDrawDuration ?? 0.16;
+  const pauseDuration = config.trianglePauseDuration ?? 0.75;
+  const totalDelay = drawDuration + pauseDuration;
+
+  // Keep both phantom spear-flags visible through the telegraph pause.
+  m1.until = Math.max(m1.until, game.time + totalDelay + 0.05);
+  m2.until = Math.max(m2.until, game.time + totalDelay + 0.05);
+
+  showTriangleTelegraph(game, {
+    points: [m1, m2, p],
+    drawDuration,
+    pauseDuration,
+    stage
+  });
+
+  const burstDamage = damage * burstRatio(rank);
+  game.schedule(totalDelay, () => {
+    m1.consumed = true;
+    m2.consumed = true;
+    if (!stillFighting(game, stage)) return;
+
+    showTriangleBurst(game, { points: [m1, m2, p], center, radius });
+
+    for (const enemy of game.enemiesInRadius(center.x, center.y, radius)) {
       if (!alive(enemy)) continue;
-      game.damageEnemy(enemy, damage * lineRatio(rank), {
-        src: BOOMERANG_ID, part: "Battlefield Spear", mochiDerived: true, fromX: marker.x, fromY: marker.y
+      if (!pointInTriangle(enemy.x, enemy.y, m1, m2, p)) continue;
+      game.damageEnemy(enemy, burstDamage, {
+        src: BOOMERANG_ID, part: "Battlefield Spear", mochiDerived: true, fromX: center.x, fromY: center.y
       });
     }
-  }
-  // Only the latest landing point is kept: lines can never accumulate.
-  state.marker = { x, y, until: game.time + config.markerLifetime, stage: game.stageId };
-  showSpearMarker(game, state.marker);
-  if (projectile.returning) showSpearRecall(game, { x, y });
+  });
 }
 
-// Called at the actual outbound-to-return transition or removal in the native
-// projectile loop. The tick fallback below also supports older integrations.
+// Called at the actual outbound-to-return transition or removal in the native projectile loop.
 export function boomerangLanding(game, projectile) {
   const state = knightState(game).boomerang;
   const index = state.tracked.findIndex(entry => entry.projectile === projectile);
   if (index < 0) return;
-  const [spear] = state.tracked.splice(index, 1);
-  if (spear.stage === game.stageId && game.time <= spear.expires) land(game, state, spear);
+  const spear = state.tracked[index];
+  if (spear.stage === game.stageId && game.time <= spear.expires) {
+    land(game, state, spear);
+  }
+  // Keep tracking distance-free flightFX hidden until the projectile finishes returning/exits.
+  if (!spear.metadata?.hasFlightFx || projectile.dead || projectile.life <= 0) {
+    state.tracked.splice(index, 1);
+  }
 }
 
-// The outbound flight ends when the spear turns around or expires.
+// Distance scaling runs each outbound tick; fallback landing runs if turnaround wasn't fired.
 export function boomerangTick(game) {
   const state = knightState(game).boomerang;
   if (!state.tracked.length) return;
+  const cloudEnabled = talent(game, "knightCloudPiercer") > 0;
   const flying = [];
   for (const spear of state.tracked) {
     const projectile = spear.projectile;
-    // A spear removed by a scene change never lands.
     if (spear.stage !== game.stageId || game.time > spear.expires) continue;
-    if (projectile.returning || projectile.dead || projectile.life <= 0) land(game, state, spear);
-    else flying.push(spear);
+
+    if (spear.metadata?.hasFlightFx) hideNativeView(projectile);
+
+    if (cloudEnabled && !projectile.returning && spear.metadata) {
+      const meta = spear.metadata;
+      const dist = Math.hypot(projectile.x - meta.startX, projectile.y - meta.startY);
+      const t = meta.maxDist > 0 ? Math.min(1, dist / meta.maxDist) : 0;
+      const scale = 1 + t * config.cloudSizePerMaxDist;
+      projectile.damage = meta.damage * (1 + t * config.cloudDamagePerMaxDist);
+      projectile.radius = meta.radius * scale;
+      if (projectile.view && !projectile.view.destroyed) {
+        projectile.view.scale.set(meta.scaleX * scale, meta.scaleY * scale);
+      }
+      if (scale - (meta.lastGrowthScale ?? 1) >= 0.15) {
+        meta.lastGrowthScale = scale;
+        showCloudPiercerGrowth(game, { projectile, scale });
+      }
+    }
+
+    if (!spear.landed && (projectile.returning || projectile.dead || projectile.life <= 0)) {
+      land(game, state, spear);
+    }
+
+    if (!(projectile.dead || projectile.life <= 0) && (!spear.landed || spear.metadata?.hasFlightFx)) {
+      flying.push(spear);
+    }
   }
   state.tracked = flying;
 }

@@ -9,9 +9,13 @@ export const QUICKEN_ID = "two_hand_quicken";
 const buff = "twoHandQuicken";
 const riftRatio = rank => config.riftDamage + config.riftDamagePerRank * (rank - 1);
 
-export const wieldsTwoHandSword = game => game.loadout?.weapon?.wtype === TWO_HAND_SWORD;
+// 測試用開關：設為 true 時暫時解除「必須裝備雙手劍」的限制；測完改回 false 即可。
+const ALLOW_ANY_WEAPON_FOR_TEST = false;
+
+export const wieldsTwoHandSword = game =>
+  ALLOW_ANY_WEAPON_FOR_TEST || game.loadout?.weapon?.wtype === TWO_HAND_SWORD;
 export const quickenActive = game => wieldsTwoHandSword(game) && game.buffValue(buff) > 0;
-// Spears and one-handed swords never receive the bonus, even while the buff is up.
+// Spears and one-handed swords never receive the bonus, even while the buff is up (unless testing).
 export const quickenAttackSpeed = game => quickenActive(game) ? game.buffValue(buff) : 0;
 
 export function registerTwoHandQuicken(native) {
@@ -37,24 +41,46 @@ export function registerTwoHandQuicken(native) {
       return true;
     })
   });
-  // The buff only affects two-handed swords, so it is only offered with one.
-  native.skills[QUICKEN_ID].weapons = [TWO_HAND_SWORD];
+  // The buff only affects two-handed swords, so it is only offered with one (unless testing).
+  if (!ALLOW_ANY_WEAPON_FOR_TEST) {
+    native.skills[QUICKEN_ID].weapons = [TWO_HAND_SWORD];
+  }
 }
 
+// 範圍技＋必定爆擊的反擊（Riposte）
 function riposte(game, attacker, stage) {
-  if (!stillFighting(game, stage) || !alive(attacker) || !quickenActive(game)) return;
+  if (!stillFighting(game, stage) || !quickenActive(game)) return;
   const basic = meleeBasic(game);
   if (!basic) return;
-  // Native melee fire on a clone: no cooldown, cast event or echo roll, so the
-  // counter can neither leave slash marks nor trigger another counter.
-  const strike = Object.create(basic);
-  strike.pick = () => [attacker];
-  strike.mod = run => {
-    const mod = basic.mod(run);
-    return { ...mod, hit: { ...mod.hit, sourceCast: QUICKEN_ID, mochiDerived: true } };
-  };
-  showRiposte(game, { x: game.player.x, y: game.player.y, targetX: attacker.x, targetY: attacker.y });
-  strike.fire(game, { kind: "enemy", e: attacker, all: [attacker], only: true });
+  const player = game.player;
+  const radius = Math.max(96, basic.reach(game) * config.riposteReach);
+  const victims = enemiesInCircle(game, player.x, player.y, radius).filter(alive);
+  if (!victims.length && alive(attacker)) victims.push(attacker);
+  if (!victims.length) return;
+
+  showRiposte(game, {
+    x: player.x,
+    y: player.y,
+    targetX: attacker?.x ?? player.x,
+    targetY: attacker?.y ?? player.y,
+    radius
+  });
+
+  // 計算必定爆擊傷害（保留原本技能傷害來源與衍生標記）
+  const baseDamage = basic.hitDamage(game);
+  const hitOpts = derivedHit(basic.hitOpts(game), "Riposte", player.x, player.y, {
+    sourceCast: QUICKEN_ID
+  });
+  const prevCritChance = game.stats.critChance;
+  game.stats.critChance = 1; // 100% 爆擊率，交給遊戲原生計算爆擊與顯示
+  try {
+    for (const enemy of victims) {
+      if (!alive(enemy)) continue;
+      game.damageEnemy(enemy, baseDamage, hitOpts);
+    }
+  } finally {
+    game.stats.critChance = prevCritChance;
+  }
 }
 
 export function quickenHurt(game, damage, attacker) {

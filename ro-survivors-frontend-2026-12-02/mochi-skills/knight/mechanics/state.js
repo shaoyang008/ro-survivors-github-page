@@ -5,7 +5,7 @@ function createState() {
   return {
     quicken: { riposteAt: 0, scars: [] },
     bowling: { rhythmAt: -1 },
-    boomerang: { tracked: [], marker: null },
+    boomerang: { tracked: [], markers: [] },
     riding: {
       active: false, stepped: false, movedAt: -Infinity, heading: { x: 1, y: 0 },
       touching: new Set(), records: new WeakMap(),

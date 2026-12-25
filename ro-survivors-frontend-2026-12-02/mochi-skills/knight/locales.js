@@ -297,11 +297,11 @@ export const messages = {
     "時空断斬：ツーハンドクイッケン中、通常攻撃のたびにその場に斬撃痕を残す。{n}回振ると、すべての斬撃痕がその場で同時に炸裂し、それぞれ通常攻撃ダメージの{p}%を与える。斬撃痕は{t}秒で消える。"
   ],
   "deity.bowling_bash": [
-    "Clash: enemies on the left are launched to the right and enemies on the right to the left. Each new damaging collision releases a shockwave for {p}% of the launching hit. An enemy takes collision damage at most once per cast.",
-    "對撞：左半邊的敵人向右飛、右半邊的敵人向左飛。每次對尚未受到碰撞類傷害的敵人造成碰撞時產生衝擊波，造成擊飛傷害的 {p}%。每隻敵人在同一次施放中最多承受一次碰撞類傷害。",
-    "Choque: los enemigos de la izquierda salen hacia la derecha y los de la derecha hacia la izquierda. Cada nuevo choque que inflige daño libera una onda con el {p}% del golpe que los lanzó. Un enemigo recibe daño de choque como mucho una vez por lanzamiento.",
-    "Colisão: os inimigos à esquerda são lançados para a direita e os da direita para a esquerda. Cada nova colisão que causa dano libera uma onda de choque com {p}% do golpe que os lançou. Um inimigo sofre dano de colisão no máximo uma vez por uso.",
-    "激突：左側の敵は右へ、右側の敵は左へ吹き飛ぶ。新たに衝突ダメージを与えるたびに、吹き飛ばした一撃の{p}%の衝撃波が発生する。敵が衝突系ダメージを受けるのは1回の使用につき最大1回。"
+    "Clash: enemies on the left are launched to the right and enemies on the right to the left. Only the first damaging collision per cast releases a circular shockwave, with a radius of {r}% of Bowling Bash's attack range and {p}% of the launching hit's damage. Each enemy takes collision-class damage at most once per cast.",
+    "對撞：左半邊的敵人向右飛、右半邊的敵人向左飛。每次施放只有首次造成傷害的碰撞會產生圓形震波，半徑為怪物互擊攻擊距離的 {r}%，造成擊飛傷害的 {p}%。每隻敵人在同一次施放中最多承受一次碰撞類傷害。",
+    "Choque: los enemigos de la izquierda salen hacia la derecha y los de la derecha hacia la izquierda. Solo la primera colisión que inflige daño por lanzamiento libera una onda circular con un radio del {r}% del alcance de Bowling Bash y el {p}% del daño del golpe que los lanzó. Un enemigo recibe daño de choque como mucho una vez por lanzamiento.",
+    "Colisão: os inimigos à esquerda são lançados para a direita e os da direita para a esquerda. Apenas a primeira colisão que causa dano por uso libera uma onda circular com raio de {r}% do alcance de Bowling Bash e {p}% do dano do golpe que os lançou. Um inimigo sofre dano de colisão no máximo uma vez por uso.",
+    "激突：左側の敵は右へ、右側の敵は左へ吹き飛ぶ。1回の使用につき、最初に衝突ダメージを与えた衝突だけで円形の衝撃波が発生し、半径は攻撃射程の{r}%、ダメージは吹き飛ばした一撃の{p}%。敵が衝突系ダメージを受けるのは1回の使用につき最大1回。"
   ],
   "deity.pierce": [
     "Piercing Blast: each thrust erupts at the farthest enemy it hits and sends a shockwave on behind it, for {p}% of the thrust. A Spear Sweep adds a half-circle blast.",
