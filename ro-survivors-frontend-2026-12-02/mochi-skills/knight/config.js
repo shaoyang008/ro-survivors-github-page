@@ -4,7 +4,10 @@ const degrees = value => value * Math.PI / 180;
 
 export const KNIGHT_JOB = "knight";
 export const TWO_HAND_SWORD = "양손검";
-export const SPEAR = ["한손창", "양손창", "창"]
+export const ONE_HAND_SPEAR = "한손창";
+export const TWO_HAND_SPEAR = "양손창";
+export const SPEAR_WEAPONS = Object.freeze([ONE_HAND_SPEAR, TWO_HAND_SPEAR, "창"]);
+export const SPEAR = SPEAR_WEAPONS;
 export const KNIGHT_SKILL_IDS = Object.freeze([
   "riding", "brandish_spear", "pierce", "spear_boomerang", "two_hand_quicken", "bowling_bash"
 ]);
@@ -71,10 +74,12 @@ export const spearStabConfig = Object.freeze({
   multiCardThrusts: 2,
   multiDamage: 0.5,
   multiInterval: 0.12,
+  // Extra windup gap between the last light thrust and the final heavy thrust (both damage & VFX).
+  multiFinalDelay: 0.26,
   // Spear Sweep
   sweepDamage: 0.8,
   sweepRadius: 0.75,
-  sweepDelay: 0.14,
+  sweepDelay: 0.6,
   sweepKnock: 90,
   // Piercing Blast (deity)
   blastRadius: 70,
@@ -90,8 +95,8 @@ export const spearBoomerangConfig = Object.freeze({
   cooldown: 7,
   damage: 30,
   damagePerLevel: 0.2,
-  speed: 520,
-  flightTime: 0.8,
+  speed: 560,
+  flightTime: 1.15,
   radius: 22,
   // Cloud Piercer (kept for existing talent text compatibility)
   cloudDamagePerEnemy: 0.08,
@@ -99,8 +104,8 @@ export const spearBoomerangConfig = Object.freeze({
   cloudSizePerEnemy: 0.06,
   cloudSizeCap: 0.6,
   // Distance-based scaling (Cloud Piercer rework)
-  cloudDamagePerMaxDist: 0.8,
-  cloudSizePerMaxDist: 0.6,
+  cloudDamagePerMaxDist: 1.0,
+  cloudSizePerMaxDist: 1.4,
   // Battlefield Spear (deity) - fast line draw -> pause -> triangle burst
   markerLifetime: 20,
   lineHalfWidth: 45,
@@ -163,11 +168,16 @@ export const brandishSpearConfig = Object.freeze({
   damagePerLevel: 0.2,
   range: 165,
   halfAngle: degrees(65),
+  slamHalfAngle: degrees(38),
   knock: 150,
-  // Left and Right Sweep
+  // Left and Right Sweep (twin right-angle triangles flanking the rider)
   dualDamage: 0.7,
   dualAngle: degrees(50),
   dualGap: 0.15,
+  triangleInnerGap: 14,
+  triangleRearRatio: 0.28,
+  triangleFrontRatio: 1.12,
+  triangleWidthRatio: 0.72,
   // Galloping Lance Dance
   danceDuration: 3,
   danceInterval: 0.5,
@@ -181,6 +191,8 @@ export const brandishSpearConfig = Object.freeze({
   skirmishKnock: 60,
   // Wing Riders (deity)
   wingOffset: 90,
+  wingLateralOffset: 115,
+  wingRearOffset: 58,
   wingDamage: 0.4,
   wingDamagePerRank: 0.1
 });

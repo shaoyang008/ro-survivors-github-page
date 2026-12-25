@@ -13,7 +13,7 @@ import {
 import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 export const BOOMERANG_ID = "spear_boomerang";
-const ALLOW_ANY_WEAPON_FOR_TEST = false;
+const ALLOW_ANY_WEAPON_FOR_TEST = true;
 export const wieldsSpear = game =>
   ALLOW_ANY_WEAPON_FOR_TEST || SPEAR.includes(game.loadout?.weapon?.wtype);
 const burstRatio = rank => config.triangleDamage + config.triangleDamagePerRank * (rank - 1);
@@ -47,30 +47,52 @@ export function registerSpearBoomerang(native, nativeSpear) {
         mochiProjectileTurnaround: (game, { projectile }) => boomerangLanding(game, projectile)
       });
       this.landing = null;
+      this.castAreaScale = 1;
+      this.castOutboundLife = config.flightTime;
+    }
+
+    areaScale(game) {
+      return game.stats.areaMult * (1 + (this.mod(game).area ?? 0));
     }
 
     fire(game, aim) {
       if (game.mochiVisualOnly || !wieldsSpear(game)) return false;
-      // The native return starts at half life: doubling it keeps the outbound range.
+      // Area upgrades extend both projectile width (radius) and flight length (life).
+      const areaScale = this.areaScale(game);
       const recall = talent(game, "knightSpearRecall") > 0;
+      const outboundLife = config.flightTime * areaScale;
+      this.castAreaScale = areaScale;
+      this.castOutboundLife = outboundLife;
       this.cfg.returns = recall;
-      this.cfg.life = config.flightTime * (recall ? 2 : 1);
+      this.cfg.life = outboundLife * (recall ? 2 : 1);
       // One landing point per cast, whatever the number of spears thrown.
       this.landing = { claimed: false, rank: deityRank(game, BOOMERANG_ID) };
       return super.fire(game, aim);
     }
 
     created(game, { projectile, metadata }) {
+      const areaScale = this.castAreaScale ?? this.areaScale(game);
+      const expectedRadius = config.radius * areaScale;
+      if (projectile.radius < expectedRadius * 0.99) {
+        projectile.radius = expectedRadius;
+      }
+
+      const speed = Math.hypot(projectile.vx ?? 0, projectile.vy ?? 0) || config.speed;
+      const outboundLife = this.castOutboundLife ?? (config.flightTime * areaScale);
+
       metadata.damage = projectile.damage;
       metadata.radius = projectile.radius;
+      metadata.areaScale = areaScale;
       metadata.scaleX = projectile.view?.scale?.x ?? 1;
       metadata.scaleY = projectile.view?.scale?.y ?? 1;
       metadata.startX = projectile.x;
       metadata.startY = projectile.y;
-      metadata.maxDist = config.speed * config.flightTime;
+      metadata.maxDist = speed * outboundLife;
       metadata.lastGrowthScale = 1;
 
-      metadata.hasFlightFx = Boolean(showSpearFlight(game, projectile));
+      // Pass unscaled config.radius so aura VFX reflects BOTH area upgrades and Cloud Piercer growth,
+      // while the flying spear sprite itself stays at its normal size.
+      metadata.hasFlightFx = Boolean(showSpearFlight(game, projectile, config.radius));
       if (metadata.hasFlightFx) hideNativeView(projectile);
 
       const landing = this.landing;
@@ -198,6 +220,7 @@ export function boomerangTick(game) {
       const t = meta.maxDist > 0 ? Math.min(1, dist / meta.maxDist) : 0;
       const scale = 1 + t * config.cloudSizePerMaxDist;
       projectile.damage = meta.damage * (1 + t * config.cloudDamagePerMaxDist);
+      // meta.radius already includes areaScale, so Cloud Piercer scales multiplicatively with area upgrades.
       projectile.radius = meta.radius * scale;
       if (projectile.view && !projectile.view.destroyed) {
         projectile.view.scale.set(meta.scaleX * scale, meta.scaleY * scale);

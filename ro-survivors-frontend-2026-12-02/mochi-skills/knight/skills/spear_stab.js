@@ -3,16 +3,34 @@ import { knightMessage } from "../i18n.js";
 import { KNIGHT_LANGUAGES } from "../locales.js";
 import { alive, enemiesInCircle, enemiesInCone, enemiesInLine, unit } from "../mechanics/geometry.js";
 import { deityRank, derivedHit, stillFighting, withDynamicCards } from "../mechanics/skill.js";
-import {showPiercingBlast, showSpearStabOrb, showSpearStabScatter, showSpearStabThrust, showSpearSweep} from "../vfx-hooks.js";
+import {
+  showPiercingBlast,
+  showSpearStabOrb,
+  showSpearStabScatter,
+  showSpearStabThrust,
+  showSpearSweep
+} from "../vfx-hooks.js";
 import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 // The persistent ID is still "pierce": Pierce is now the multi-thrust final talent.
 export const SPEAR_STAB_ID = "pierce";
-const ALLOW_ANY_WEAPON_FOR_TEST = false;
+const ALLOW_ANY_WEAPON_FOR_TEST = true;
 export const wieldsSpear = game =>
   ALLOW_ANY_WEAPON_FOR_TEST || SPEAR.includes(game.loadout?.weapon?.wtype);
 const blastRatio = rank => config.blastDamage + config.blastDamagePerRank * (rank - 1);
-const BLAST_DELAY = config.blastDelay ?? 0.7;
+const BLAST_DELAY = config.blastDelay ?? 0.5;
+
+// Compute exact scheduled timestamp for each thrust so damage & VFX share the same pacing,
+// including the longer windup gap between the light thrusts and the final heavy thrust.
+function thrustScheduleTime(index, totalHits) {
+  if (index <= 0) return 0;
+  const interval = config.multiInterval;
+  if (totalHits > 1 && index === totalHits - 1) {
+    const finalDelay = config.multiFinalDelay ?? interval;
+    return (totalHits - 2) * interval + finalDelay;
+  }
+  return index * interval;
+}
 
 export function registerSpearStab(native, coneEffect) {
   class SpearStab extends withDynamicCards(native.MeleeSkill) {
@@ -22,42 +40,49 @@ export function registerSpearStab(native, coneEffect) {
     countUnit() { return "estocada"; }
     countCardCap() { return config.multiCardThrusts; }
     targetInfo() { return "area"; }
-    halfWidth(game) { return config.halfWidth * game.stats.areaMult * (1 + this.mod(game).area); }
+    areaScale(game) { return game.stats.areaMult * (1 + (this.mod(game).area ?? 0)); }
+    halfWidth(game) { return config.halfWidth * this.areaScale(game); }
     aim(game) {
       const target = this.pick(game, 1)[0];
       return target ? { kind: "enemy", e: target, all: [target] } : null;
     }
 
-    // Single-thrust delayed crimson blast (non-multi mode).
-    blast(game, rank, damage, x, y, direction, scale) {
-      const radius = config.blastRadius * scale;
-      const length = config.blastTrailLength * scale;
+    // Executes the single-thrust crimson blast immediately (called directly or via schedule).
+    executeThrustBlast(game, rank, damage, x, y, direction, scale, areaMult) {
+      const radius = config.blastRadius * scale * areaMult;
+      const length = config.blastTrailLength * scale * areaMult;
+      const halfWidth = config.blastTrailHalfWidth * scale * areaMult;
       const outerOffset = radius * 0.75;
       const bx = x + direction.x * outerOffset;
       const by = y + direction.y * outerOffset;
+      const victims = new Set(enemiesInCircle(game, bx, by, radius));
+      for (const enemy of enemiesInLine(game, bx, by, direction, length, halfWidth)) {
+        victims.add(enemy);
+      }
+      showPiercingBlast(game, { x: bx, y: by, radius, direction, length, halfWidth });
+      for (const enemy of victims) {
+        game.damageEnemy(enemy, damage * blastRatio(rank),
+          derivedHit(this.hitOpts(game), "Piercing Blast", bx, by, { knock: 0 }));
+      }
+    }
+
+    // Single-thrust delayed crimson blast (non-multi, non-sweep mode).
+    blast(game, rank, damage, x, y, direction, scale, areaMult) {
       const stage = game.stageId;
       const fire = () => {
         if (!stillFighting(game, stage) || !game.weapons.includes(this)) return;
-        const victims = new Set(enemiesInCircle(game, bx, by, radius));
-        for (const enemy of enemiesInLine(game, bx, by, direction, length, config.blastTrailHalfWidth * scale)) {
-          victims.add(enemy);
-        }
-        showPiercingBlast(game, { x: bx, y: by, radius, direction, length });
-        for (const enemy of victims) {
-          game.damageEnemy(enemy, damage * blastRatio(rank),
-            derivedHit(this.hitOpts(game), "Piercing Blast", bx, by, { knock: 0 }));
-        }
+        this.executeThrustBlast(game, rank, damage, x, y, direction, scale, areaMult);
       };
       if (typeof game.schedule === "function") game.schedule(BLAST_DELAY, fire);
       else fire();
     }
 
-    // Multi-thrust charged scatter burst: scales radius & damage with totalHits.
-    scatterBlast(game, rank, damage, x, y, direction, totalHits) {
+    // Multi-thrust charged scatter burst: scales radius with both totalHits and area upgrades.
+    scatterBlast(game, rank, damage, x, y, direction, totalHits, areaMult) {
       const stage = game.stageId;
       const hitMult = 1 + (totalHits - 1) * 0.2;
       const rangeMult = 1 + (totalHits - 1) * 0.18;
-      const scatterRadius = config.blastTrailLength * rangeMult;
+      const scatterRadius = config.blastTrailLength * rangeMult * areaMult;
       const halfAngle = Math.PI / 4; // 90-degree forward fan matching spear_stab_scatter_red.png
       const fire = () => {
         if (!stillFighting(game, stage) || !game.weapons.includes(this)) return;
@@ -73,18 +98,20 @@ export function registerSpearStab(native, coneEffect) {
       else fire();
     }
 
-    thrust(game, direction, damage, knock, index, totalHits, scale, rank, multi) {
+    thrust(game, direction, damage, knock, index, totalHits, scale, rank, multi, deferredBlasts = null) {
       const player = game.player, length = this.reach(game), halfWidth = this.halfWidth(game);
+      const areaMult = this.areaScale(game);
       const along = enemy => (enemy.x - player.x) * direction.x + (enemy.y - player.y) * direction.y;
       const victims = enemiesInLine(game, player.x, player.y, direction, length, halfWidth);
       const farthest = victims.reduce((best, enemy) => !best || along(enemy) > along(best) ? enemy : best, null);
       const impact = farthest && { x: farthest.x, y: farthest.y };
-      const tipPos = impact ?? {
-        x: player.x + direction.x * length * 0.85,
-        y: player.y + direction.y * length * 0.85
+      // Always place the multi-thrust charging orb at the actual spear tip.
+      const tipPos = {
+        x: player.x + direction.x * length,
+        y: player.y + direction.y * length
       };
 
-      showSpearStabThrust(game, { x: player.x, y: player.y, direction, length, halfWidth, index });
+      showSpearStabThrust(game, { x: player.x, y: player.y, direction, length, halfWidth, index, totalHits });
       native.sound.play("hit_sword", 0.4);
       const hit = this.hitOpts(game);
       for (const enemy of victims) {
@@ -93,24 +120,31 @@ export function registerSpearStab(native, coneEffect) {
 
       if (!rank) return;
       if (multi) {
-        // Every thrust charges a growing crimson-gold energy orb at the tip.
+        const nextGap = index < totalHits - 1
+          ? thrustScheduleTime(index + 1, totalHits) - thrustScheduleTime(index, totalHits)
+          : config.multiInterval;
         showSpearStabOrb(game, {
           x: tipPos.x,
           y: tipPos.y,
           hitIndex: index,
           totalHits,
-          duration: config.multiInterval * 1.4
+          duration: Math.max(0.22, nextGap * 1.15)
         });
-        // Final thrust releases the charged orb into a wide fan scatter burst.
+        // Final thrust releases the charged orb into a wide fan scatter burst from the spear tip.
         if (index === totalHits - 1) {
-          this.scatterBlast(game, rank, damage, tipPos.x, tipPos.y, direction, totalHits);
+          this.scatterBlast(game, rank, damage, tipPos.x, tipPos.y, direction, totalHits, areaMult);
         }
       } else if (impact) {
-        this.blast(game, rank, damage, impact.x, impact.y, direction, scale);
+        if (deferredBlasts) {
+          // Sweep talent active: hold the thrust deity blast so thrust + sweep detonate together at the end.
+          deferredBlasts.push({ x: impact.x, y: impact.y, damage, scale, areaMult });
+        } else {
+          this.blast(game, rank, damage, impact.x, impact.y, direction, scale, areaMult);
+        }
       }
     }
 
-    sweep(game, direction, rank) {
+    sweep(game, direction, rank, deferredBlasts = null) {
       const player = game.player, radius = this.reach(game) * config.sweepRadius;
       const damage = this.hitDamage(game) * config.sweepDamage;
       showSpearSweep(game, { x: player.x, y: player.y, direction, radius, halfAngle: Math.PI / 2 });
@@ -119,7 +153,7 @@ export function registerSpearStab(native, coneEffect) {
         game.damageEnemy(enemy, damage, hit);
       }
       if (!rank) return;
-      // Match the outer crimson semicircle VFX origin & radius exactly, delayed by 0.7s.
+      // Match the outer crimson semicircle VFX origin & radius (already scaled by reach/area).
       const baseBlastRadius = radius * config.sweepBlastScale;
       const outerOffset = baseBlastRadius * 0.14;
       const bx = player.x + direction.x * outerOffset;
@@ -128,7 +162,11 @@ export function registerSpearStab(native, coneEffect) {
       const stage = game.stageId;
       const fire = () => {
         if (!stillFighting(game, stage) || !game.weapons.includes(this)) return;
-        showPiercingBlast(game, { x: bx, y: by, radius: outerRadius, direction, length: 0 });
+        // Detonate both the held thrust blast(s) and the sweep semicircle blast together: 刺 -> 揮 -> 同時炸.
+        for (const pending of deferredBlasts ?? []) {
+          this.executeThrustBlast(game, rank, pending.damage, pending.x, pending.y, direction, pending.scale, pending.areaMult);
+        }
+        showPiercingBlast(game, { x: bx, y: by, radius: outerRadius, direction, length: 0, halfAngle: Math.PI / 2 });
         for (const enemy of enemiesInCone(game, bx, by, direction, outerRadius, Math.PI / 2, false)) {
           game.damageEnemy(enemy, damage * blastRatio(rank),
             derivedHit(this.hitOpts(game), "Piercing Blast", bx, by, { knock: 0 }));
@@ -149,21 +187,25 @@ export function registerSpearStab(native, coneEffect) {
       native.animateAttack(game, this);
       const ext = game.stats.ext, rank = deityRank(game, SPEAR_STAB_ID);
       const multi = ext.knightMultiPierce > 0;
+      const hasSweep = ext.knightSpearSweep > 0;
       const thrusts = multi
         ? config.multiThrusts + Math.min(config.multiCardThrusts, Math.max(0, Math.round(this.mod(game).count)))
         : 1;
       const ratio = multi ? config.multiDamage : 1, scale = multi ? config.multiBlastScale : 1;
       const active = () => stillFighting(game, stage) && game.weapons.includes(this);
+      const deferredBlasts = hasSweep && !multi && rank > 0 ? [] : null;
       for (let index = 0; index < thrusts; index++) {
         // Knockback only on the final thrust keeps enemies inside the earlier ones.
         const knock = index === thrusts - 1 ? config.knock : 0;
-        const strike = () => this.thrust(game, direction, this.hitDamage(game) * ratio, knock, index, thrusts, scale, rank, multi);
-        if (index === 0) strike();
-        else game.schedule(index * config.multiInterval, () => { if (active()) strike(); });
+        const strike = () => this.thrust(game, direction, this.hitDamage(game) * ratio, knock, index, thrusts, scale, rank, multi, deferredBlasts);
+        const delay = thrustScheduleTime(index, thrusts);
+        if (delay <= 0) strike();
+        else game.schedule(delay, () => { if (active()) strike(); });
       }
-      if (ext.knightSpearSweep > 0) {
-        game.schedule((thrusts - 1) * config.multiInterval + config.sweepDelay,
-          () => { if (active()) this.sweep(game, direction, rank); });
+      if (hasSweep) {
+        const lastThrustAt = thrustScheduleTime(thrusts - 1, thrusts);
+        game.schedule(lastThrustAt + config.sweepDelay,
+          () => { if (active()) this.sweep(game, direction, rank, deferredBlasts); });
       }
       return true;
     }

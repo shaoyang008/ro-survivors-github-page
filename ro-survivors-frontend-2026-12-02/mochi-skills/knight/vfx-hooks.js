@@ -68,9 +68,9 @@ const ironQuake = sheet("iron_quake", 12, 128, 128);
 const wingCurrent = sheet("wing_current", 12, 48, 128);
 
 // Brandish Spear RO-style VFX atlases (4x3, 256x256 per cell -> 1024x768 transparent PNG)
-const brandishSlam = sheet("brandish_slam", 12, 36, 128);
-const brandishDance = sheet("brandish_dance", 12, 82, 152);
-const brandishSkirmish = sheet("brandish_skirmish", 12, 32, 128);
+const brandishSlam = sheet("brandish_slam", 12, 30, 128);
+const brandishDance = sheet("brandish_dance", 12, 56, 156);
+const brandishSkirmish = sheet("brandish_skirmish", 12, 24, 128);
 const wingRiderSwing = sheet("wing_rider_swing", 12, 64, 128);
 
 const CLASH_ART_RADIUS = 80 * 1.48;
@@ -85,10 +85,10 @@ const SPEAR_MARKER_LOOP_DURATION = 1.20;
 const SPEAR_FLAG_LOOP_DURATION = 1.10;
 const SPEAR_BURST_DURATION = 0.55;
 const SPEAR_PILLAR_DURATION = 0.62;
-const SPEAR_STAB_BASE_DURATION = 0.34;
-const SPEAR_STAB_LIGHT_DURATION = 0.24;
-const SPEAR_STAB_HEAVY_DURATION = 0.42;
-const SPEAR_STAB_SWEEP_DURATION = 0.38;
+const SPEAR_STAB_BASE_DURATION = 0.8;
+const SPEAR_STAB_LIGHT_DURATION = 0.38;
+const SPEAR_STAB_HEAVY_DURATION = 0.65;
+const SPEAR_STAB_SWEEP_DURATION = 0.6;
 const SPEAR_STAB_BLAST_DURATION = 0.46;
 const SPEAR_STAB_ORB_DURATION = 0.45;
 const SPEAR_STAB_SCATTER_DURATION = 0.52;
@@ -171,13 +171,13 @@ function getBoundaryTexture(kind, color, halfAngleRad = 0) {
       const r = Math.min(22, h / 2);
       ctx.beginPath();
       ctx.roundRect(pad, pad, w, h, r);
-      ctx.fillStyle = `rgba(${rgb}, 0.14)`;
+      ctx.fillStyle = `rgba(${rgb}, 0.22)`;
       ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = `rgba(${rgb}, 0.88)`;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = `rgba(${rgb}, 0.96)`;
       ctx.stroke();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
       ctx.stroke();
     }
   } else {
@@ -229,6 +229,7 @@ function showGroundBoundary(game, spec) {
     kind,
     x,
     y,
+    points = null,
     radius = 120,
     length = 160,
     halfWidth = 36,
@@ -239,10 +240,69 @@ function showGroundBoundary(game, spec) {
     duration = 0.34
   } = spec ?? {};
 
-  const tex = getBoundaryTexture(kind, color, halfAngle);
+  let tex = null;
+  let ownsTex = false;
+  let cx = x, cy = y, sizeX = radius * 2, sizeY = radius * 2, rot = 0;
+
+  if ((kind === "triangle" || kind === "polygon") && Array.isArray(points) && points.length >= 3 && typeof document !== "undefined") {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const pt of points) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    const pad = 16;
+    minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+    cx = (minX + maxX) / 2;
+    cy = (minY + maxY) / 2;
+    const boxSize = Math.max(8, maxX - minX, maxY - minY);
+    sizeX = sizeY = boxSize;
+    rot = 0;
+    const originX = cx - boxSize / 2;
+    const originY = cy - boxSize / 2;
+    const cw = 256, ch = 256;
+    const pxScale = cw / boxSize;
+    // Match groundSprite UV Y-orientation (same as showTriangleTelegraph).
+    const toCanvas = pt => ({
+      x: (pt.x - originX) * pxScale,
+      y: ch - (pt.y - originY) * pxScale
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const rgb = hexToRgb(color);
+      ctx.beginPath();
+      points.forEach((pt, idx) => {
+        const c = toCanvas(pt);
+        if (idx === 0) ctx.moveTo(c.x, c.y);
+        else ctx.lineTo(c.x, c.y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${rgb}, 0.20)`;
+      ctx.fill();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = `rgba(${rgb}, 0.94)`;
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.80)";
+      ctx.stroke();
+    }
+    try {
+      tex = makeCanvasTexture(canvas);
+      ownsTex = true;
+    } catch (error) {
+      onError(error);
+      return;
+    }
+  } else {
+    tex = getBoundaryTexture(kind, color, halfAngle);
+  }
   if (!tex) return;
 
-  let cx = x, cy = y, sizeX = radius * 2, sizeY = radius * 2, rot = 0;
   if (kind === "line") {
     const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
     const dx = (direction?.x ?? 1) / dLen;
@@ -302,6 +362,7 @@ function showGroundBoundary(game, spec) {
       if (disposed) return;
       disposed = true;
       try { surface?.dispose?.(); } catch {}
+      if (ownsTex) { try { tex?.destroy?.(true); } catch {} }
       view.destroy({ children: true });
     }
   });
@@ -580,6 +641,24 @@ function projectedAtlasHeading(game, x, y, targetX, targetY, artAngle) {
   return Number.isFinite(dx) && Number.isFinite(dy) && Math.hypot(dx, dy) > 1e-6
     ? Math.atan2(dy, dx) - artAngle : 0;
 }
+// Computes screen-space foreshortening ratio for upright billboard atlases so a
+// directional spear VFX's visual tip lands on the exact world endpoint (x + dx*len, y + dy*len)
+// in every direction (including vertical north/south where the 3D camera foreshortens Y).
+function projectedLengthRatio(game, x, y, dx, dy, dist, lift = 26) {
+  if (typeof game.screenPos !== "function" || !(dist > 1e-3)) return 1;
+  try {
+    const o = game.screenPos(x, y, lift);
+    const t = game.screenPos(x + dx * dist, y + dy * dist, lift);
+    const ref = game.screenPos(x + dist, y, lift);
+    const refLen = Math.hypot(ref.x - o.x, ref.y - o.y);
+    const projLen = Math.hypot(t.x - o.x, t.y - o.y);
+    if (Number.isFinite(refLen) && refLen > 1e-3 && Number.isFinite(projLen) && projLen > 1e-3) {
+      return Math.max(0.55, Math.min(1.15, projLen / refLen));
+    }
+  } catch {}
+  return 1;
+}
+
 function orientProjectedAtlas(game, effect, x, y, targetX, targetY, artAngle) {
   const apply = () => {
     if (!effect.view) return;
@@ -753,23 +832,32 @@ export function showClashShockwave(game, burst) {
 }
 
 // Spear Stab
-export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, index }) {
+// Art tip distance (pixels from originX=24 in a 256px cell) for base/light/heavy thrust sheets.
+const SPEAR_STAB_ART_TIP = 216;
+
+export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, index, totalHits = 3 }) {
   if (game.mochiVisualOnly) return;
-  showGroundBoundary(game, {
-    kind: "line", x, y, direction, length: length || 190, halfWidth: halfWidth || 28,
-    color: 0xf4f7ff, alpha: 0.24, duration: SPEAR_STAB_BASE_DURATION
-  });
+  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
+  const dx = (direction?.x ?? 1) / dLen;
+  const dy = (direction?.y ?? 0) / dLen;
+  const len = length || 190;
   const multi = (game.stats?.ext?.knightMultiPierce ?? 0) > 0;
   let atlas = spearStabBase;
   let duration = SPEAR_STAB_BASE_DURATION;
-  let scale = Math.max(0.75, (length || 190) / 190);
   if (multi) {
-    const isHeavy = index >= 2;
+    const isHeavy = index >= Math.max(1, totalHits - 1);
     atlas = isHeavy ? spearStabHeavy : spearStabLight;
     duration = isHeavy ? SPEAR_STAB_HEAVY_DURATION : SPEAR_STAB_LIGHT_DURATION;
-    scale = Math.max(0.75, (length || 190) / (isHeavy ? 185 : 195));
   }
-  const dx = direction?.x ?? 1, dy = direction?.y ?? 0;
+  // Exact 1:1 visual-to-hitbox length match across all 360 degrees (accounts for camera foreshortening),
+  // so the spear tip lands directly on `tipPos` where the charging orb spawns.
+  const projRatio = projectedLengthRatio(game, x, y, dx, dy, len, 26);
+  const scale = Math.max(0.55, (len / SPEAR_STAB_ART_TIP) * projRatio);
+
+  showGroundBoundary(game, {
+    kind: "line", x, y, direction: { x: dx, y: dy }, length: len, halfWidth: halfWidth || 34,
+    color: 0xfff0b3, alpha: 0.44, duration: Math.max(0.55, duration)
+  });
   playAtlas(game, atlas, {
     anchor: { x, y },
     lift: 26,
@@ -777,19 +865,22 @@ export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, 
     fps: atlas.frameCount / duration
   }, effect => {
     effect.upright = true;
-    orientProjectedAtlas(game, effect, x, y, x + dx * (length || 190), y + dy * (length || 190), 0);
+    orientProjectedAtlas(game, effect, x, y, x + dx * len, y + dy * len, 0);
   }, true);
 }
 
 export function showSpearSweep(game, sweep) {
   if (game.mochiVisualOnly) return;
   const { x, y, direction, radius, halfAngle } = sweep;
+  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
+  const dx = (direction?.x ?? 1) / dLen;
+  const dy = (direction?.y ?? 0) / dLen;
+  const r = radius || 142;
   showGroundBoundary(game, {
-    kind: "cone", x, y, direction, radius: radius || 142, halfAngle: halfAngle ?? Math.PI / 2,
+    kind: "cone", x, y, direction: { x: dx, y: dy }, radius: r, halfAngle: halfAngle ?? Math.PI / 2,
     color: 0xf4f7ff, alpha: 0.24, duration: SPEAR_STAB_SWEEP_DURATION
   });
-  const dx = direction?.x ?? 1, dy = direction?.y ?? 0;
-  const scale = Math.max(0.75, (radius || 142) / 110);
+  const scale = Math.max(0.75, r / 112);
   if (!playAtlas(game, spearStabSweep, {
     anchor: { x, y },
     lift: 0,
@@ -797,7 +888,7 @@ export function showSpearSweep(game, sweep) {
     fps: spearStabSweep.frameCount / SPEAR_STAB_SWEEP_DURATION
   }, effect => {
     effect.upright = false;
-    orientProjectedAtlas(game, effect, x, y, x + dx * (radius || 142), y + dy * (radius || 142), 0);
+    orientProjectedAtlas(game, effect, x, y, x + dx * r, y + dy * r, 0);
   }, true)) {
     cone(game, sweep);
   }
@@ -827,7 +918,7 @@ export function showPiercingBlast(game, burst) {
   const spawn = () => {
     if (isSweepBlast) {
       const sweepR = radius || 178;
-      const scale = Math.max(1.05, sweepR / 110);
+      const scale = Math.max(0.95, sweepR / 112);
       if (!playAtlas(game, spearStabSweepRed, {
         anchor: { x, y },
         lift: 0,
@@ -843,16 +934,20 @@ export function showPiercingBlast(game, burst) {
     }
     const blastR = radius || 70;
     const trailL = length || 120;
-    const scale = Math.max(0.8, blastR / 62);
-    const trailScale = Math.max(0.95, trailL / 105);
+    const projRatio = projectedLengthRatio(game, x, y, dx, dy, trailL, 26);
+    const scale = Math.max(0.8, (blastR / 62) * projRatio);
+    // Center the red blast trail along the actual line hitbox [x..x+dx*trailL].
+    const midX = x + dx * (trailL * 0.42);
+    const midY = y + dy * (trailL * 0.42);
+    const trailScale = Math.max(0.85, (trailL / 180) * projRatio);
     if (!playAtlas(game, spearStabBlastRed, {
-      anchor: { x, y },
+      anchor: { x: midX, y: midY },
       lift: 26,
       scale: trailScale,
       fps: spearStabBlastRed.frameCount / SPEAR_STAB_BLAST_DURATION
     }, effect => {
       effect.upright = true;
-      orientProjectedAtlas(game, effect, x, y, x + dx * trailL, y + dy * trailL, 0);
+      orientProjectedAtlas(game, effect, midX, midY, midX + dx * trailL, midY + dy * trailL, 0);
     }, true)) {
       if (!playAtlas(game, spearStabBlast, {
         anchor: { x, y },
@@ -890,14 +985,16 @@ export function showSpearStabOrb(game, { x, y, hitIndex, totalHits, duration = 0
 
 export function showSpearStabScatter(game, { x, y, direction, radius, totalHits = 3 }) {
   if (game.mochiVisualOnly) return;
-  showGroundBoundary(game, {
-    kind: "cone", x, y, direction, radius: radius || 160, halfAngle: Math.PI / 4,
-    color: 0xff6b6b, alpha: 0.26, duration: SPEAR_STAB_SCATTER_DURATION
-  });
+  const r = radius || 160;
   const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
   const dx = (direction?.x ?? 1) / dLen;
   const dy = (direction?.y ?? 0) / dLen;
-  const scale = Math.max(1.0, (radius || 160) / 110);
+  showGroundBoundary(game, {
+    kind: "cone", x, y, direction: { x: dx, y: dy }, radius: r, halfAngle: Math.PI / 4,
+    color: 0xff6b6b, alpha: 0.26, duration: SPEAR_STAB_SCATTER_DURATION
+  });
+  const projRatio = projectedLengthRatio(game, x, y, dx, dy, r, 26);
+  const scale = Math.max(0.75, (r / 204) * projRatio);
   if (!playAtlas(game, spearStabScatterRed, {
     anchor: { x, y },
     lift: 26,
@@ -905,9 +1002,9 @@ export function showSpearStabScatter(game, { x, y, direction, radius, totalHits 
     fps: spearStabScatterRed.frameCount / SPEAR_STAB_SCATTER_DURATION
   }, effect => {
     effect.upright = true;
-    orientProjectedAtlas(game, effect, x, y, x + dx * (radius || 160), y + dy * (radius || 160), 0);
+    orientProjectedAtlas(game, effect, x, y, x + dx * r, y + dy * r, 0);
   }, true)) {
-    ring(game, { x, y, radius: radius || 160 }, 0xff5a5a);
+    ring(game, { x, y, radius: r }, 0xff5a5a);
   }
 }
 
@@ -1010,10 +1107,11 @@ export function showSpearGrowthAura(game, projectile, baseRadiusOverride) {
       effect.anchor.x = projectile.x;
       effect.anchor.y = projectile.y + 30;
       const ratio = Math.max(0.5, (projectile.radius || baseRadius) / baseRadius);
-      const auraScale = ratio <= 1.01 ? 0.55 : 0.7 + (ratio - 1) * 1.45;
+      const growing = ratio > 1.02;
+      const auraScale = growing ? Math.max(0.9, ratio * 1.15) : 0.45;
       if (view && !view.destroyed) {
         view.scale.set(initScaleX * auraScale, initScaleY * auraScale);
-        view.alpha = Math.min(1, 0.35 + (ratio - 1) * 1.1);
+        view.alpha = growing ? Math.min(1, 0.58 + (ratio - 1) * 0.55) : 0.22;
         view.rotation = projectedAtlasHeading(
           game, projectile.x, projectile.y + 30,
           projectile.x + projectile.vx, projectile.y + 30 + projectile.vy, 0
@@ -1033,7 +1131,18 @@ export function showSpearGrowthAura(game, projectile, baseRadiusOverride) {
 }
 
 export function showSpearRecall(game, { x, y }) {}
-export function showCloudPiercerGrowth(game, { projectile, scale }) {}
+export function showCloudPiercerGrowth(game, { projectile, scale }) {
+  if (game.mochiVisualOnly || !projectile) return;
+  showGroundBoundary(game, {
+    kind: "circle",
+    x: projectile.x,
+    y: projectile.y + 30,
+    radius: Math.max(24, (projectile.radius || 22) * 1.15),
+    color: 0xffe49c,
+    alpha: 0.36,
+    duration: 0.24
+  });
+}
 
 function attachLoopingMarkerAtlas(game, atlas, marker, { lift, scale, loopDuration, upright }) {
   return playAtlas(game, atlas, {
@@ -1607,12 +1716,16 @@ function playBrandishAtlas(game, atlas, shape, duration, scaleDivisor, { allowMi
   }, true);
 }
 
-// 在玩家左右後方生成「自己的幻影騎兵」（複製當下座騎與騎士貼圖，並隨移動與動作同步更新）
-function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset = 72, rearOffset = 41, durationMs = WING_PHANTOM_LIFE_MS }) {
+// 在玩家左右後方維持「自己的幻影騎兵」：
+// 技能作用期間（until 到期前）持續跟隨不閃滅，技能結束後平滑淡出消失。
+const WING_PHANTOM_FADEOUT_MS = 180;
+
+function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset = 115, rearOffset = 58, until = null }) {
   if (game.mochiVisualOnly || !visualNative?.Container || !visualNative?.Sprite || typeof game.addFx !== "function") return;
   const player = game.player;
   if (!player || player.dead) return;
 
+  const targetUntil = Number.isFinite(until) ? until : (game.time + WING_PHANTOM_LIFE_MS / 1000);
   let slots = wingPhantomSlots.get(game);
   if (!slots) {
     slots = new Map();
@@ -1620,8 +1733,8 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
   }
   const existing = slots.get(flank);
   if (existing && !existing.destroyed) {
-    existing.life = durationMs;
-    existing.totalLife = durationMs;
+    existing.until = Math.max(existing.until, targetUntil);
+    existing.fadeOutLeft = WING_PHANTOM_FADEOUT_MS;
     existing.lateralOffset = lateralOffset;
     existing.rearOffset = rearOffset;
     if (heading) existing.heading = heading;
@@ -1669,16 +1782,24 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
     return;
   }
 
+  const stage = game.stageId;
   const record = {
-    life: durationMs,
-    totalLife: durationMs,
     elapsed: 0,
+    until: targetUntil,
+    fadeOutLeft: WING_PHANTOM_FADEOUT_MS,
     lateralOffset,
     rearOffset,
     heading: heading ?? { x: player.facingX || 1, y: player.facingY || 0 },
     destroyed: false
   };
   slots.set(flank, record);
+
+  const isContextValid = () => {
+    if (game.state === "over" || player.dead || game.stageId !== stage) return false;
+    const hasDeity = (game.runItems?.deityLevel?.("brandish_spear") ?? 0) > 0;
+    const hasSkill = Array.isArray(game.weapons) && game.weapons.some(w => w.id === "brandish_spear");
+    return hasDeity && hasSkill;
+  };
 
   const effect = {
     view,
@@ -1688,10 +1809,9 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
     lift: 0,
     update(delta) {
       try {
+        if (!isContextValid()) return true;
         const dt = Math.max(0, Number(delta) || 0);
         record.elapsed += dt;
-        record.life -= dt;
-        if (record.life <= 0 || game.state === "over" || player.dead) return true;
 
         // 持續跟隨玩家左右後方的箭矢陣站位
         const fx = Number.isFinite(player.facingX) ? player.facingX : record.heading.x;
@@ -1703,9 +1823,15 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
         effect.anchor.y = player.y - hy * record.rearOffset + hx * record.lateralOffset * flank;
 
         syncSprites();
-        const fadeIn = Math.min(1, record.elapsed / 60);
-        const fadeOut = Math.min(1, record.life / 160);
-        view.alpha = WING_PHANTOM_ALPHA * fadeIn * fadeOut;
+        const fadeIn = Math.min(1, record.elapsed / 90);
+        if (game.time < record.until) {
+          record.fadeOutLeft = WING_PHANTOM_FADEOUT_MS;
+          view.alpha = WING_PHANTOM_ALPHA * fadeIn;
+          return false;
+        }
+        record.fadeOutLeft -= dt;
+        if (record.fadeOutLeft <= 0) return true;
+        view.alpha = WING_PHANTOM_ALPHA * fadeIn * (record.fadeOutLeft / WING_PHANTOM_FADEOUT_MS);
         return false;
       } catch (error) {
         onError(error);
@@ -1721,40 +1847,95 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
   game.addFx(effect);
 }
 
-// 「從下面由後往前撈」的立體掃擊播放器（upright: true）：
-// 依畫面投影角度自動決定是否垂直翻轉（Math.cos(rot) < 0），確保無論角色面朝上下左右，
-// 槍刃弧肚永遠貼近下方地面、由身後下方往前上方撈起，絕不會翻到上方變成下劈。
+export function ensureWingRiderPhantoms(game, { lateralOffset = 115, rearOffset = 58, until = null } = {}) {
+  if (game.mochiVisualOnly || !game.player || game.player.dead) return;
+  const player = game.player;
+  const fx = Number.isFinite(player.facingX) ? player.facingX : 1;
+  const fy = Number.isFinite(player.facingY) ? player.facingY : 0;
+  const flen = Math.hypot(fx, fy) || 1;
+  const heading = { x: fx / flen, y: fy / flen };
+  for (const flank of [1, -1]) {
+    const x = player.x - heading.x * rearOffset - heading.y * lateralOffset * flank;
+    const y = player.y - heading.y * rearOffset + heading.x * lateralOffset * flank;
+    try {
+      spawnWingRiderPhantom(game, { x, y, flank, heading, lateralOffset, rearOffset, until });
+    } catch (error) {
+      onError(error);
+    }
+  }
+}
+
+export function dismissWingRiderPhantoms(game) {
+  const slots = wingPhantomSlots.get(game);
+  if (!slots) return;
+  const now = game?.time ?? 0;
+  for (const record of slots.values()) {
+    if (record && !record.destroyed) {
+      record.until = Math.min(record.until, now);
+    }
+  }
+}
+
+// 貼合左右三角形（A=後內、B=前尖、C=後外）的「由後外往前尖撈擊」特效播放器：
+// 起點放在三角形後緣靠近外側（0.35*A + 0.65*C），沿斜邊掃向前尖端 B，
+// 並用螢幕空間外積自動判定鏡像翻轉，確保左右兩側槍弧永遠貼合三角形外斜邊往前撈。
 function playLanceScoopAtlas(game, shape, { tint = null, alpha = 1 } = {}) {
   if (game.mochiVisualOnly) return false;
-  const { x, y, direction, radius, heading, sideSign = 0 } = shape;
-  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
-  const dx = (direction?.x ?? 1) / dLen;
-  const dy = (direction?.y ?? 0) / dLen;
-  const span = radius || 145;
-  const scale = Math.max(0.75, span / 145);
+  const { x, y, direction, radius, points } = shape;
+  const span = radius || 165;
 
-  // 依左右揮擊略為往座騎對應側偏移，讓左右輪流撈怪更有無雙騎戰感
-  const hLen = Math.hypot(heading?.x ?? dx, heading?.y ?? dy) || 1;
-  const hx = (heading?.x ?? dx) / hLen;
-  const hy = (heading?.y ?? dy) / hLen;
-  const flankOffset = sideSign ? 16 * sideSign : 0;
-  const ax = x - hy * flankOffset;
-  const ay = y + hx * flankOffset;
+  let startX = x, startY = y;
+  let tipX = x + (direction?.x ?? 1) * span;
+  let tipY = y + (direction?.y ?? 0) * span;
+  let outerX = startX, outerY = startY;
+  let hasTriangle = Array.isArray(points) && points.length === 3;
+
+  if (hasTriangle) {
+    const [a, b, c] = points;
+    startX = a.x * 0.35 + c.x * 0.65;
+    startY = a.y * 0.35 + c.y * 0.65;
+    tipX = b.x;
+    tipY = b.y;
+    outerX = c.x;
+    outerY = c.y;
+  }
+
+  const sweepLen = Math.hypot(tipX - startX, tipY - startY) || span;
+  const scale = Math.max(0.85, sweepLen / 172);
 
   return playAtlas(game, brandishDance, {
-    anchor: { x: ax, y: ay },
-    lift: 18,
+    anchor: { x: startX, y: startY },
+    lift: 0,
     scale,
     fps: brandishDance.frameCount / BRANDISH_DANCE_DURATION
   }, effect => {
-    effect.upright = true;
+    effect.upright = false;
     const applyScoop = () => {
       if (!effect.view || effect.view.destroyed) return;
-      const rot = projectedAtlasHeading(game, ax, ay, ax + dx * span, ay + dy * span, 0);
+      const rot = projectedAtlasHeading(game, startX, startY, tipX, tipY, 0);
       effect.view.rotation = rot;
       const plane = effect.view.children?.[0];
       if (plane) plane.rotation = 0;
-      const flipY = Math.cos(rot) < 0;
+
+      let flipY = false;
+      if (hasTriangle) {
+        let vx = tipX - startX, vy = tipY - startY;
+        let ox = outerX - startX, oy = outerY - startY;
+        if (typeof game.screenPos === "function") {
+          try {
+            const spS = game.screenPos(startX, startY, 0);
+            const spT = game.screenPos(tipX, tipY, 0);
+            const spO = game.screenPos(outerX, outerY, 0);
+            vx = spT.x - spS.x; vy = spT.y - spS.y;
+            ox = spO.x - spS.x; oy = spO.y - spS.y;
+          } catch {}
+        }
+        // In brandish_dance.png, the convex belly bows toward +Y (cross > 0 in screen coords).
+        flipY = (vx * oy - vy * ox) < 0;
+      } else {
+        flipY = Math.cos(rot) < 0;
+      }
+
       const target = plane?.scale ? plane : effect.view;
       if (target?.scale) {
         const mag = Math.abs(target.scale.y || 1);
@@ -1779,18 +1960,25 @@ function playLanceScoopAtlas(game, shape, { tint = null, alpha = 1 } = {}) {
 export function showBrandishSlam(game, slam) {
   showGroundBoundary(game, {
     kind: "cone", x: slam.x, y: slam.y, direction: slam.direction,
-    radius: slam.radius, halfAngle: slam.halfAngle, color: 0xffe082, alpha: 0.25, duration: BRANDISH_SLAM_DURATION
+    radius: slam.radius, halfAngle: slam.halfAngle, color: 0xffe082, alpha: 0.28, duration: BRANDISH_SLAM_DURATION
   });
-  if (!playBrandishAtlas(game, brandishSlam, slam, BRANDISH_SLAM_DURATION, 155, { allowMirror: false })) {
+  if (!playBrandishAtlas(game, brandishSlam, slam, BRANDISH_SLAM_DURATION, 126, { allowMirror: false })) {
     cone(game, slam);
   }
 }
 
 export function showLanceDanceSwing(game, swing) {
-  showGroundBoundary(game, {
-    kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
-    radius: swing.radius, halfAngle: swing.halfAngle, color: 0xffe082, alpha: 0.22, duration: BRANDISH_DANCE_DURATION
-  });
+  if (Array.isArray(swing?.points) && swing.points.length === 3) {
+    showGroundBoundary(game, {
+      kind: "triangle", x: swing.x, y: swing.y, points: swing.points,
+      color: 0xffe082, alpha: 0.26, duration: BRANDISH_DANCE_DURATION
+    });
+  } else {
+    showGroundBoundary(game, {
+      kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
+      radius: swing.radius, halfAngle: swing.halfAngle, color: 0xffe082, alpha: 0.24, duration: BRANDISH_DANCE_DURATION
+    });
+  }
   if (!playLanceScoopAtlas(game, swing)) {
     cone(game, swing);
   }
@@ -1803,20 +1991,27 @@ export function showWingRiderSwing(game, swing) {
   if (game.mochiVisualOnly) return;
   try { spawnWingRiderPhantom(game, swing); } catch (error) { onError(error); }
 
-  showGroundBoundary(game, {
-    kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
-    radius: swing.radius, halfAngle: swing.halfAngle, color: WING_PHANTOM_TINT, alpha: 0.16, duration: WING_RIDER_SWING_DURATION
-  });
+  if (Array.isArray(swing?.points) && swing.points.length >= 3) {
+    showGroundBoundary(game, {
+      kind: "polygon", x: swing.x, y: swing.y, points: swing.points,
+      color: WING_PHANTOM_TINT, alpha: 0.18, duration: WING_RIDER_SWING_DURATION
+    });
+  } else {
+    showGroundBoundary(game, {
+      kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
+      radius: swing.radius, halfAngle: swing.halfAngle, color: WING_PHANTOM_TINT, alpha: 0.16, duration: WING_RIDER_SWING_DURATION
+    });
+  }
 
   const variant = swing?.variant;
   if (variant === "slam") {
-    if (playBrandishAtlas(game, brandishSlam, swing, BRANDISH_SLAM_DURATION, 155, {
+    if (playBrandishAtlas(game, brandishSlam, swing, BRANDISH_SLAM_DURATION, 126, {
       allowMirror: false, tint: WING_PHANTOM_TINT, alpha: 0.72
     })) return;
   } else if (variant === "dance") {
     if (playLanceScoopAtlas(game, swing, { tint: WING_PHANTOM_TINT, alpha: 0.72 })) return;
   } else if (variant === "skirmish") {
-    if (playBrandishAtlas(game, brandishSkirmish, swing, BRANDISH_SKIRMISH_DURATION, 165, {
+    if (playBrandishAtlas(game, brandishSkirmish, swing, BRANDISH_SKIRMISH_DURATION, 132, {
       allowMirror: false, tint: WING_PHANTOM_TINT, alpha: 0.72
     })) return;
   }
@@ -1828,11 +2023,18 @@ export function showWingRiderSwing(game, swing) {
 }
 
 export function showSkirmishZone(game, zone) {
-  showGroundBoundary(game, {
-    kind: "cone", x: zone.x, y: zone.y, direction: zone.direction,
-    radius: zone.radius, halfAngle: zone.halfAngle, color: 0xffe082, alpha: 0.26, duration: BRANDISH_SKIRMISH_DURATION
-  });
-  if (!playBrandishAtlas(game, brandishSkirmish, zone, BRANDISH_SKIRMISH_DURATION, 165, { allowMirror: false })) {
+  if (Array.isArray(zone?.points) && zone.points.length >= 3) {
+    showGroundBoundary(game, {
+      kind: "polygon", x: zone.x, y: zone.y, points: zone.points,
+      color: 0xffe082, alpha: 0.28, duration: BRANDISH_SKIRMISH_DURATION
+    });
+  } else {
+    showGroundBoundary(game, {
+      kind: "cone", x: zone.x, y: zone.y, direction: zone.direction,
+      radius: zone.radius, halfAngle: zone.halfAngle, color: 0xffe082, alpha: 0.26, duration: BRANDISH_SKIRMISH_DURATION
+    });
+  }
+  if (!playBrandishAtlas(game, brandishSkirmish, zone, BRANDISH_SKIRMISH_DURATION, 132, { allowMirror: false })) {
     cone(game, zone);
   }
 }
