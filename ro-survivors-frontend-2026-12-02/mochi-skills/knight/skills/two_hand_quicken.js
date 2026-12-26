@@ -1,5 +1,5 @@
 import { twoHandQuickenConfig as config, TWO_HAND_SWORD } from "../config.js";
-import { alive, enemiesInCircle, enemiesInCone, unit } from "../mechanics/geometry.js";
+import { alive, enemiesInCircle, enemiesInLine, unit } from "../mechanics/geometry.js";
 import { knightState } from "../mechanics/state.js";
 import { deityRank, derivedHit, meleeBasic, stillFighting, talent } from "../mechanics/skill.js";
 import { showFocusSlash, showQuickenCast, showRiftBurst, showRiftScar, showRiposte } from "../vfx-hooks.js";
@@ -7,10 +7,31 @@ import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 export const QUICKEN_ID = "two_hand_quicken";
 const buff = "twoHandQuicken";
-const riftRatio = rank => config.riftDamage + config.riftDamagePerRank * (rank - 1);
+
+// 時空斷裂（Rift Slash）：
+// 累積 5 道裂隙後鎖定最遠 5 點五芒星順序 → 0.30s 一筆畫完 → 0.40s 點線雙色噴發 → 0.40s 雙色大爆發
+const RIFT_SWINGS = 5;
+const RIFT_PENTAGRAM_DAMAGE_MULT = 1.25;
+const RIFT_LINE_HALF_WIDTH = config.riftLineHalfWidth ?? 34;
+const RIFT_POINT_BURST_RADIUS = config.riftPointBurstRadius ?? 92;
+const RIFT_FALLBACK_RADIUS = config.riftFallbackRadius ?? 135;
+const RIFT_MIN_SPAN = 60;
+const RIFT_DRAW_DURATION = 0.30;
+const RIFT_ERUPT_DURATION = 0.40;
+const RIFT_BURST_DURATION = 0.40;
+const PENTAGRAM_EDGE_INDICES = [
+  [0, 2],
+  [2, 4],
+  [4, 1],
+  [1, 3],
+  [3, 0]
+];
+
+const riftRatio = rank =>
+  (config.riftDamage + config.riftDamagePerRank * (rank - 1)) * RIFT_PENTAGRAM_DAMAGE_MULT;
 
 // 測試用開關：設為 true 時暫時解除「必須裝備雙手劍」的限制；測完改回 false 即可。
-const ALLOW_ANY_WEAPON_FOR_TEST = false;
+const ALLOW_ANY_WEAPON_FOR_TEST = true;
 
 export const wieldsTwoHandSword = game =>
   ALLOW_ANY_WEAPON_FOR_TEST || game.loadout?.weapon?.wtype === TWO_HAND_SWORD;
@@ -24,7 +45,7 @@ export function registerTwoHandQuicken(native) {
     tags: ["buff", "melee", "physical", "neutral"], cooldown: config.cooldown,
     deity: [native.deityHaste(0.12), native.deityDuration(0.25, 0.25),
       deityText(native, QUICKEN_ID, rank => ({
-        n: config.riftSwings, p: percent(riftRatio(rank)), t: config.riftLifetime
+        n: RIFT_SWINGS, p: percent(riftRatio(rank)), t: config.riftLifetime
       }))],
     describe: rank => rank === 1
       ? message(native, "skill.two_hand_quicken", { d: config.duration, n: percent(config.attackSpeed) })
@@ -116,26 +137,102 @@ function bladeFocus(game, skill, targets, stage) {
   }
 }
 
-// Snapshot the exact direct-target points and cone footprint before native
-// melee damage. One normal action can have many shapes, but creates one scar.
+// 從所有候選落點中以「最遠點採樣」挑出相距最遠的 5 個頂點並依極角排序；
+// 若目標全數重疊（例如單挑 Boss）導致跨距不足，則以質心自動展開標準正五芒星。
+function selectPentagramVertices(candidates) {
+  if (!candidates.length) return null;
+  let sumX = 0, sumY = 0;
+  for (const pt of candidates) {
+    sumX += pt.x;
+    sumY += pt.y;
+  }
+  const center = { x: sumX / candidates.length, y: sumY / candidates.length };
+
+  // 過濾極度重疊的候選點（< 4px）
+  const unique = [];
+  for (const pt of candidates) {
+    if (!unique.some(u => Math.hypot(u.x - pt.x, u.y - pt.y) < 4)) {
+      unique.push(pt);
+    }
+  }
+
+  // 計算最大成對距離並找出最遠兩點
+  let maxDistSq = -1;
+  let pairA = 0, pairB = 0;
+  for (let i = 0; i < unique.length; i++) {
+    for (let j = i + 1; j < unique.length; j++) {
+      const dx = unique[i].x - unique[j].x;
+      const dy = unique[i].y - unique[j].y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > maxDistSq) {
+        maxDistSq = d2;
+        pairA = i;
+        pairB = j;
+      }
+    }
+  }
+
+  // 點位不足 5 個或彼此過近（例如集中砍同一隻王）→ 自動展開標準正五芒星
+  if (unique.length < RIFT_SWINGS || maxDistSq < RIFT_MIN_SPAN * RIFT_MIN_SPAN) {
+    const regular = [];
+    for (let i = 0; i < RIFT_SWINGS; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI * 2) / RIFT_SWINGS;
+      regular.push({
+        x: center.x + Math.cos(ang) * RIFT_FALLBACK_RADIUS,
+        y: center.y + Math.sin(ang) * RIFT_FALLBACK_RADIUS
+      });
+    }
+    return { points: regular, center };
+  }
+
+  // 最遠點採樣（Farthest Point Sampling）
+  const selected = [unique[pairA], unique[pairB]];
+  const used = new Set([pairA, pairB]);
+  while (selected.length < RIFT_SWINGS) {
+    let bestIdx = -1;
+    let bestMinDistSq = -1;
+    for (let i = 0; i < unique.length; i++) {
+      if (used.has(i)) continue;
+      let minDistSq = Infinity;
+      for (const s of selected) {
+        const dx = unique[i].x - s.x;
+        const dy = unique[i].y - s.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < minDistSq) minDistSq = d2;
+      }
+      if (minDistSq > bestMinDistSq) {
+        bestMinDistSq = minDistSq;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) break;
+    used.add(bestIdx);
+    selected.push(unique[bestIdx]);
+  }
+
+  // 依這 5 點的質心做極角排序，確保跳點連線形成乾淨的五芒星
+  let cx = 0, cy = 0;
+  for (const pt of selected) {
+    cx += pt.x;
+    cy += pt.y;
+  }
+  cx /= selected.length;
+  cy /= selected.length;
+  selected.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+  return { points: selected, center: { x: cx, y: cy } };
+}
+
+// Snapshot the exact direct-target points before native melee damage.
+// One normal action can hit multiple targets, but creates one scar (counting as 1 of 5).
 const swingSnapshots = new WeakMap();
 export function captureQuickenSwing(game, skill, targets, mod, cfg, damage) {
   if (skill.id !== game.basicAttack || !game.weapons.includes(skill) ||
       !quickenActive(game) || !deityRank(game, QUICKEN_ID) || game.mochiVisualOnly) return;
   const player = game.player, origin = { x: player.x, y: player.y };
   const shapes = [];
-  const cone = cfg.cone || (mod.cone > 0 && !cfg.slam);
-  const radius = cone ? skill.reach(game) : 0;
   for (const target of targets) {
     if (!alive(target)) continue;
-    // Native direct melee hits select targets rather than a fan; preserve the
-    // world position of each selected target as a compact strike footprint.
-    shapes.push({ kind: "point", x: target.x, y: target.y, radius: config.riftPointRadius });
-    if (cone) shapes.push({
-      kind: "cone", ...origin,
-      direction: unit(target.x - origin.x, target.y - origin.y, player.facingX, player.facingY),
-      radius, halfAngle: ((cfg.cone?.angle ?? 90) / 2) * Math.PI / 180
-    });
+    shapes.push({ kind: "point", x: target.x, y: target.y, radius: RIFT_POINT_BURST_RADIUS });
   }
   if (shapes.length) swingSnapshots.set(skill, { game, stage: game.stageId, time: game.time, origin, damage, shapes });
   else swingSnapshots.delete(skill);
@@ -149,27 +246,81 @@ function riftSlash(game, snapshot, rank) {
     stage: snapshot.stage, until: game.time + config.riftLifetime
   };
   state.scars.push(scar);
-  for (const shape of scar.shapes) showRiftScar(game, { ...shape, lifetime: config.riftLifetime });
-  if (state.scars.length < config.riftSwings) return;
+
+  // 第 1～4 刀只落下洋紅紫節點；等第 5 刀鎖定五芒星順序後才依序一筆畫出五芒星
+  const primary = scar.shapes[0];
+  if (primary && state.scars.length < RIFT_SWINGS) {
+    showRiftScar(game, { ...primary, radius: RIFT_POINT_BURST_RADIUS, lifetime: config.riftLifetime });
+    return;
+  }
+  if (state.scars.length < RIFT_SWINGS) return;
+
   const scars = state.scars;
   state.scars = [];
+
+  const candidates = [];
+  let totalDamage = 0;
   for (const mark of scars) {
-    const seen = new Set();
-    const damage = mark.damage * riftRatio(rank);
+    totalDamage += mark.damage;
     for (const shape of mark.shapes) {
-      showRiftBurst(game, shape);
-      const victims = shape.kind === "cone"
-        ? enemiesInCone(game, shape.x, shape.y, shape.direction, shape.radius, shape.halfAngle)
-        : enemiesInCircle(game, shape.x, shape.y, shape.radius);
-      for (const enemy of victims) {
-        if (seen.has(enemy)) continue;
+      if (shape.kind === "point") candidates.push({ x: shape.x, y: shape.y });
+    }
+  }
+  const pentagram = selectPentagramVertices(candidates);
+  if (!pentagram) return;
+
+  const { points, center } = pentagram;
+  const edges = PENTAGRAM_EDGE_INDICES.map(([a, b]) => ({ from: points[a], to: points[b] }));
+  const damage = (totalDamage / scars.length) * riftRatio(rank);
+  const stage = game.stageId;
+  const detonateDelay = RIFT_DRAW_DURATION + RIFT_ERUPT_DURATION;
+
+  showRiftBurst(game, {
+    kind: "pentagram",
+    points,
+    edges,
+    center,
+    halfWidth: RIFT_LINE_HALF_WIDTH,
+    pointRadius: RIFT_POINT_BURST_RADIUS,
+    drawDuration: RIFT_DRAW_DURATION,
+    eruptDuration: RIFT_ERUPT_DURATION,
+    burstDuration: RIFT_BURST_DURATION
+  });
+
+  // 0.30s 一筆畫完 + 0.40s 點線雙色噴發後，於 0.70s 大爆發瞬間結算 5 圓點＋5 線段實質傷害
+  const detonate = () => {
+    if (!stillFighting(game, stage)) return;
+    const seen = new Set();
+    // 1. 5 個大範圍洋紅頂點圓形爆發判定
+    for (const pt of points) {
+      for (const enemy of enemiesInCircle(game, pt.x, pt.y, RIFT_POINT_BURST_RADIUS)) {
+        if (seen.has(enemy) || !alive(enemy)) continue;
         seen.add(enemy);
         game.damageEnemy(enemy, damage, {
           src: QUICKEN_ID, part: "Rift Slash", mochiDerived: true,
-          fromX: shape.x, fromY: shape.y
+          fromX: pt.x, fromY: pt.y
         });
       }
     }
+    // 2. 5 條青藍次元光刃線段爆發判定
+    for (const { from, to } of edges) {
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      if (length < 1) continue;
+      const direction = unit(to.x - from.x, to.y - from.y);
+      for (const enemy of enemiesInLine(game, from.x, from.y, direction, length, RIFT_LINE_HALF_WIDTH)) {
+        if (seen.has(enemy) || !alive(enemy)) continue;
+        seen.add(enemy);
+        game.damageEnemy(enemy, damage, {
+          src: QUICKEN_ID, part: "Rift Slash", mochiDerived: true,
+          fromX: from.x, fromY: from.y
+        });
+      }
+    }
+  };
+  if (typeof game.schedule === "function") {
+    game.schedule(detonateDelay, detonate);
+  } else {
+    detonate();
   }
 }
 

@@ -14,6 +14,8 @@ const ridingAuraState = new WeakMap();
 const wingPhantomSlots = new WeakMap();
 const lineImageCache = new Map();
 let telegraphTexCache = null;
+let riftTexCache = null;
+const activeRiftScars = new WeakMap();
 const boundaryTexCache = new Map();
 let rangeBoundaryEnabled = true;
 
@@ -68,10 +70,18 @@ const ironQuake = sheet("iron_quake", 12, 128, 128);
 const wingCurrent = sheet("wing_current", 12, 48, 128);
 
 // Brandish Spear RO-style VFX atlases (4x3, 256x256 per cell -> 1024x768 transparent PNG)
-const brandishSlam = sheet("brandish_slam", 12, 30, 128);
-const brandishDance = sheet("brandish_dance", 12, 56, 156);
-const brandishSkirmish = sheet("brandish_skirmish", 12, 24, 128);
+const brandishSlam = sheet("brandish_slam", 12, 36, 128);
+const brandishDance = sheet("brandish_dance", 12, 82, 152);
+const brandishSkirmish = sheet("brandish_skirmish", 12, 32, 128);
 const wingRiderSwing = sheet("wing_rider_swing", 12, 64, 128);
+
+// Two-Hand Quicken Deity (Rift Slash Pentagram) 6x 4x3 256x256 atlases
+const riftScar = sheet("rift_scar", 12, 128, 128);
+const riftBeam = sheet("rift_beam", 12, 128, 128);
+const riftPointEruption = sheet("rift_point_eruption", 12, 128, 212);
+const riftLineEruption = sheet("rift_line_eruption", 12, 128, 128);
+const riftPointBurst = sheet("rift_point_burst", 12, 128, 194);
+const riftLineBurst = sheet("rift_line_burst", 12, 128, 128);
 
 const CLASH_ART_RADIUS = 80 * 1.48;
 // Slowed playback durations for readable RO-style pacing.
@@ -85,10 +95,10 @@ const SPEAR_MARKER_LOOP_DURATION = 1.20;
 const SPEAR_FLAG_LOOP_DURATION = 1.10;
 const SPEAR_BURST_DURATION = 0.55;
 const SPEAR_PILLAR_DURATION = 0.62;
-const SPEAR_STAB_BASE_DURATION = 0.8;
-const SPEAR_STAB_LIGHT_DURATION = 0.38;
-const SPEAR_STAB_HEAVY_DURATION = 0.65;
-const SPEAR_STAB_SWEEP_DURATION = 0.6;
+const SPEAR_STAB_BASE_DURATION = 0.34;
+const SPEAR_STAB_LIGHT_DURATION = 0.24;
+const SPEAR_STAB_HEAVY_DURATION = 0.42;
+const SPEAR_STAB_SWEEP_DURATION = 0.38;
 const SPEAR_STAB_BLAST_DURATION = 0.46;
 const SPEAR_STAB_ORB_DURATION = 0.45;
 const SPEAR_STAB_SCATTER_DURATION = 0.52;
@@ -171,13 +181,13 @@ function getBoundaryTexture(kind, color, halfAngleRad = 0) {
       const r = Math.min(22, h / 2);
       ctx.beginPath();
       ctx.roundRect(pad, pad, w, h, r);
-      ctx.fillStyle = `rgba(${rgb}, 0.22)`;
+      ctx.fillStyle = `rgba(${rgb}, 0.14)`;
       ctx.fill();
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = `rgba(${rgb}, 0.96)`;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = `rgba(${rgb}, 0.88)`;
       ctx.stroke();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
       ctx.stroke();
     }
   } else {
@@ -229,7 +239,6 @@ function showGroundBoundary(game, spec) {
     kind,
     x,
     y,
-    points = null,
     radius = 120,
     length = 160,
     halfWidth = 36,
@@ -240,69 +249,10 @@ function showGroundBoundary(game, spec) {
     duration = 0.34
   } = spec ?? {};
 
-  let tex = null;
-  let ownsTex = false;
-  let cx = x, cy = y, sizeX = radius * 2, sizeY = radius * 2, rot = 0;
-
-  if ((kind === "triangle" || kind === "polygon") && Array.isArray(points) && points.length >= 3 && typeof document !== "undefined") {
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const pt of points) {
-      if (pt.x < minX) minX = pt.x;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.y < minY) minY = pt.y;
-      if (pt.y > maxY) maxY = pt.y;
-    }
-    const pad = 16;
-    minX -= pad; maxX += pad; minY -= pad; maxY += pad;
-    cx = (minX + maxX) / 2;
-    cy = (minY + maxY) / 2;
-    const boxSize = Math.max(8, maxX - minX, maxY - minY);
-    sizeX = sizeY = boxSize;
-    rot = 0;
-    const originX = cx - boxSize / 2;
-    const originY = cy - boxSize / 2;
-    const cw = 256, ch = 256;
-    const pxScale = cw / boxSize;
-    // Match groundSprite UV Y-orientation (same as showTriangleTelegraph).
-    const toCanvas = pt => ({
-      x: (pt.x - originX) * pxScale,
-      y: ch - (pt.y - originY) * pxScale
-    });
-    const canvas = document.createElement("canvas");
-    canvas.width = cw;
-    canvas.height = ch;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      const rgb = hexToRgb(color);
-      ctx.beginPath();
-      points.forEach((pt, idx) => {
-        const c = toCanvas(pt);
-        if (idx === 0) ctx.moveTo(c.x, c.y);
-        else ctx.lineTo(c.x, c.y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = `rgba(${rgb}, 0.20)`;
-      ctx.fill();
-      ctx.lineJoin = "round";
-      ctx.lineWidth = 4.5;
-      ctx.strokeStyle = `rgba(${rgb}, 0.94)`;
-      ctx.stroke();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.80)";
-      ctx.stroke();
-    }
-    try {
-      tex = makeCanvasTexture(canvas);
-      ownsTex = true;
-    } catch (error) {
-      onError(error);
-      return;
-    }
-  } else {
-    tex = getBoundaryTexture(kind, color, halfAngle);
-  }
+  const tex = getBoundaryTexture(kind, color, halfAngle);
   if (!tex) return;
 
+  let cx = x, cy = y, sizeX = radius * 2, sizeY = radius * 2, rot = 0;
   if (kind === "line") {
     const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
     const dx = (direction?.x ?? 1) / dLen;
@@ -362,7 +312,6 @@ function showGroundBoundary(game, spec) {
       if (disposed) return;
       disposed = true;
       try { surface?.dispose?.(); } catch {}
-      if (ownsTex) { try { tex?.destroy?.(true); } catch {} }
       view.destroy({ children: true });
     }
   });
@@ -437,11 +386,16 @@ function preloadKnightFx(game) {
     spearStabBase, spearStabLight, spearStabHeavy, spearStabSweep,
     spearStabBlast, spearStabBlastRed, spearStabSweepRed, spearStabOrb, spearStabScatterRed,
     ridingAura, lanceCharge, ironQuake, wingCurrent,
-    brandishSlam, brandishDance, brandishSkirmish, wingRiderSwing
+    brandishSlam, brandishDance, brandishSkirmish, wingRiderSwing, riftScar, riftBeam, riftPointEruption, riftLineEruption, riftPointBurst, riftLineBurst
   ]) {
     void Promise.resolve().then(() => fx.preloadGridAtlas(atlas)).catch(onError);
   }
   getLineTexture(spearLine.texture);
+  getLineTexture(riftScar.texture);
+  getLineTexture(riftBeam.texture);
+  getLineTexture(riftLineEruption.texture);
+  getLineTexture(riftPointBurst.texture);
+  getLineTexture(riftLineBurst.texture);
   try { getTelegraphTextures(); } catch (error) { onError(error); }
   return fx;
 }
@@ -641,24 +595,6 @@ function projectedAtlasHeading(game, x, y, targetX, targetY, artAngle) {
   return Number.isFinite(dx) && Number.isFinite(dy) && Math.hypot(dx, dy) > 1e-6
     ? Math.atan2(dy, dx) - artAngle : 0;
 }
-// Computes screen-space foreshortening ratio for upright billboard atlases so a
-// directional spear VFX's visual tip lands on the exact world endpoint (x + dx*len, y + dy*len)
-// in every direction (including vertical north/south where the 3D camera foreshortens Y).
-function projectedLengthRatio(game, x, y, dx, dy, dist, lift = 26) {
-  if (typeof game.screenPos !== "function" || !(dist > 1e-3)) return 1;
-  try {
-    const o = game.screenPos(x, y, lift);
-    const t = game.screenPos(x + dx * dist, y + dy * dist, lift);
-    const ref = game.screenPos(x + dist, y, lift);
-    const refLen = Math.hypot(ref.x - o.x, ref.y - o.y);
-    const projLen = Math.hypot(t.x - o.x, t.y - o.y);
-    if (Number.isFinite(refLen) && refLen > 1e-3 && Number.isFinite(projLen) && projLen > 1e-3) {
-      return Math.max(0.55, Math.min(1.15, projLen / refLen));
-    }
-  } catch {}
-  return 1;
-}
-
 function orientProjectedAtlas(game, effect, x, y, targetX, targetY, artAngle) {
   const apply = () => {
     if (!effect.view) return;
@@ -701,14 +637,453 @@ export function showRiposte(game, { x, y, targetX, targetY, radius }) {
   }
 }
 export function showFocusSlash(game, { x, y, index }) {}
-export function showRiftScar(game, { x, y, direction, radius, halfAngle, lifetime }) {}
-export function showRiftBurst(game, scar) {
-  if (scar.kind === "point") {
-    showGroundBoundary(game, { kind: "circle", x: scar.x, y: scar.y, radius: scar.radius, color: 0x9fd0ff, alpha: 0.28, duration: 0.35 });
-    ring(game, scar, 0x9fd0ff);
-  } else {
-    showGroundBoundary(game, { kind: "cone", x: scar.x, y: scar.y, direction: scar.direction, radius: scar.radius, halfAngle: scar.halfAngle, color: 0x9fd0ff, alpha: 0.26, duration: 0.35 });
-    cone(game, scar);
+function getRiftTextures() {
+  if (riftTexCache) return riftTexCache;
+  if (typeof document === "undefined" || !visualNative?.Sprite) return null;
+
+  // 1. 點的能量：藍白節點（備援 Canvas）
+  const scarCanvas = document.createElement("canvas");
+  scarCanvas.width = 128;
+  scarCanvas.height = 128;
+  const sctx = scarCanvas.getContext("2d");
+  if (sctx) {
+    const glow = sctx.createRadialGradient(64, 64, 2, 64, 64, 56);
+    glow.addColorStop(0.00, "rgba(240, 252, 255, 0.98)");
+    glow.addColorStop(0.26, "rgba(85, 232, 255, 0.90)");
+    glow.addColorStop(0.58, "rgba(18, 140, 245, 0.54)");
+    glow.addColorStop(1.00, "rgba(10, 80, 190, 0)");
+    sctx.fillStyle = glow;
+    sctx.fillRect(0, 0, 128, 128);
+  }
+
+  // 2. 線的能量：電光青藍光刃（備援 Canvas）
+  const beamCanvas = document.createElement("canvas");
+  beamCanvas.width = 256;
+  beamCanvas.height = 64;
+  const bctx = beamCanvas.getContext("2d");
+  if (bctx) {
+    const grad = bctx.createLinearGradient(0, 0, 0, 64);
+    grad.addColorStop(0.00, "rgba(0, 165, 255, 0)");
+    grad.addColorStop(0.18, "rgba(0, 190, 255, 0.55)");
+    grad.addColorStop(0.36, "rgba(64, 245, 255, 0.95)");
+    grad.addColorStop(0.46, "rgba(255, 255, 255, 1)");
+    grad.addColorStop(0.54, "rgba(255, 255, 255, 1)");
+    grad.addColorStop(0.64, "rgba(64, 245, 255, 0.95)");
+    grad.addColorStop(0.82, "rgba(0, 190, 255, 0.55)");
+    grad.addColorStop(1.00, "rgba(0, 165, 255, 0)");
+    bctx.fillStyle = grad;
+    bctx.fillRect(0, 0, 256, 64);
+  }
+
+  riftTexCache = {
+    scar: makeCanvasTexture(scarCanvas),
+    beam: makeCanvasTexture(beamCanvas)
+  };
+  return riftTexCache;
+}
+
+function clearActiveRiftScars(game) {
+  const set = activeRiftScars.get(game);
+  if (!set) return;
+  for (const cancel of [...set]) {
+    try { cancel(); } catch {}
+  }
+  set.clear();
+}
+
+export function showRiftScar(game, { x, y, radius = 92, lifetime = 5 }) {
+  if (game.mochiVisualOnly || typeof game.groundSprite !== "function" ||
+      typeof game.addFx !== "function" || !visualNative?.Container) return;
+  const scarEntry = getLineTexture(riftScar.texture);
+  const tex = scarEntry?.tex ?? getRiftTextures()?.scar;
+  if (!tex) return;
+
+  const baseSize = Math.max(106, radius * 1.25);
+  let surface;
+  let useAtlas = false;
+  let srcW = 1024, srcH = 768;
+  try {
+    surface = game.groundSprite(tex, true);
+    if (!surface) return;
+    if (scarEntry && typeof surface.setAtlasRegion === "function") {
+      useAtlas = true;
+      srcW = scarEntry.img.naturalWidth || scarEntry.img.width || 1024;
+      srcH = scarEntry.img.naturalHeight || scarEntry.img.height || 768;
+      surface.setAtlasRegion(0, 0, srcW / 4, srcH / 3, srcW, srcH);
+    }
+    liftGroundSurface(surface, 2.2);
+    surface.x = x;
+    surface.y = y;
+    surface.size = surface.sizeY = baseSize;
+    surface.rotation = Math.random() * Math.PI;
+    surface.alpha = 0;
+    surface.visible = true;
+  } catch (error) {
+    try { surface?.dispose?.(); } catch {}
+    onError(error);
+    return;
+  }
+
+  let set = activeRiftScars.get(game);
+  if (!set) {
+    set = new Set();
+    activeRiftScars.set(game, set);
+  }
+
+  const totalSec = Math.max(0.5, lifetime);
+  const stage = game.stageId;
+  let elapsedSec = 0;
+  let disposed = false;
+  let cancelled = false;
+  const cancel = () => { cancelled = true; };
+  set.add(cancel);
+
+  const view = new visualNative.Container();
+  game.addFx({
+    view,
+    __mochiNinjaFx: true,
+    upright: false,
+    lift: 0,
+    anchor: { x, y },
+    update(delta) {
+      if (disposed || cancelled || game.state === "over" || (stage && game.stageId !== stage)) return true;
+      elapsedSec += Math.max(0, Number(delta) || 0) / 1000;
+      if (elapsedSec >= totalSec) return true;
+      const fadeIn = Math.min(1, elapsedSec / 0.10);
+      const fadeOut = elapsedSec > totalSec - 0.35 ? Math.max(0, (totalSec - elapsedSec) / 0.35) : 1;
+      if (useAtlas) {
+        const frame = Math.floor(elapsedSec * 14) % 12;
+        const col = frame % 4, row = Math.floor(frame / 4);
+        surface.setAtlasRegion(col * (srcW / 4), row * (srcH / 3), srcW / 4, srcH / 3, srcW, srcH);
+      }
+      const pulse = baseSize + 12 * Math.sin(elapsedSec * 10);
+      surface.size = surface.sizeY = pulse;
+      surface.rotation += Math.max(0, Number(delta) || 0) * 0.0014;
+      surface.alpha = 0.96 * fadeIn * fadeOut;
+      return false;
+    },
+    destroy() {
+      if (disposed) return;
+      disposed = true;
+      set.delete(cancel);
+      try { surface?.dispose?.(); } catch {}
+      view.destroy({ children: true });
+    }
+  });
+}
+
+// 保留匯出相容性（目前五芒星改由第 5 點鎖定順序後一筆畫出）
+export function showRiftLink() {}
+
+function setAtlasFrame(surface, frame) {
+  if (!surface?.__atlas || typeof surface.setAtlasRegion !== "function") return;
+  const f = Math.max(0, Math.min(11, frame | 0));
+  const col = f % 4, row = Math.floor(f / 4);
+  const cw = surface.__atlas.w / 4, ch = surface.__atlas.h / 3;
+  surface.setAtlasRegion(col * cw, row * ch, cw, ch, surface.__atlas.w, surface.__atlas.h);
+}
+
+// Phase 2（0.40s 點線雙色噴發）：5 個洋紅點向上噴發光柱（立體 upright: true）＋貼地範圍預告
+function triggerRiftPointEruptions(game, { points, pointRadius, eruptDuration, burstDuration }) {
+  for (const pt of points ?? []) {
+    playAtlas(game, riftPointEruption, {
+      anchor: { x: pt.x, y: pt.y },
+      lift: 0,
+      scale: Math.max(0.95, pointRadius / 82),
+      fps: riftPointEruption.frameCount / Math.max(0.15, eruptDuration)
+    }, effect => {
+      effect.upright = true;
+    }, true);
+    // 洋紅圓形貼地邊界：明確呈現點的較大範圍
+    showGroundBoundary(game, {
+      kind: "circle",
+      x: pt.x,
+      y: pt.y,
+      radius: pointRadius,
+      color: 0x6ce8ff,
+      alpha: 0.24,
+      duration: eruptDuration + burstDuration * 0.85
+    });
+  }
+}
+
+// Phase 3（0.40s 雙色大爆發）：5 個洋紅點大爆破＋震屏（線段大爆破在主循環由 rift_line_burst 接手）
+function triggerRiftFinalBurst(game, { points, center, pointRadius, burstDuration }) {
+  for (const pt of points ?? []) {
+    // 貼地洋紅空間碎裂衝擊波（大範圍）
+    if (!playAtlas(game, riftPointBurst, {
+      anchor: { x: pt.x, y: pt.y },
+      lift: 0,
+      scale: Math.max(0.95, pointRadius / 82),
+      fps: riftPointBurst.frameCount / Math.max(0.15, burstDuration)
+    }, effect => {
+      effect.upright = true;
+    }, true)) {
+      ring(game, { x: pt.x, y: pt.y, radius: pointRadius }, 0x6ce8ff);
+    }
+    ring(game, { x: pt.x, y: pt.y, radius: pointRadius }, 0x6ce8ff);
+  }
+  if (center) {
+    ring(game, { x: center.x, y: center.y, radius: pointRadius * 1.35 }, 0x38e8ff);
+  }
+  if (typeof game.shake === "function") {
+    try { game.shake(0.22, 5.5); } catch {}
+  }
+}
+
+export function showRiftBurst(game, burst) {
+  if (game.mochiVisualOnly) return;
+  clearActiveRiftScars(game);
+
+  if (burst?.kind === "pentagram" && Array.isArray(burst.edges) && burst.edges.length) {
+    const halfWidth = burst.halfWidth ?? 34;
+    const pointRadius = burst.pointRadius ?? 92;
+    const drawSec = Math.max(0.15, burst.drawDuration ?? 0.30);
+    const eruptSec = Math.max(0.15, burst.eruptDuration ?? 0.40);
+    const burstSec = Math.max(0.15, burst.burstDuration ?? 0.40);
+    const eruptStart = drawSec;
+    const burstStart = drawSec + eruptSec;
+    const totalSec = burstStart + burstSec;
+
+    const beamEntry = getLineTexture(riftBeam.texture);
+    const lineEruptEntry = getLineTexture(riftLineEruption.texture);
+    const lineBurstEntry = getLineTexture(riftLineBurst.texture);
+    const scarEntry = getLineTexture(riftScar.texture);
+    const tex = getRiftTextures();
+
+    const beamTex = beamEntry?.tex ?? tex?.beam;
+    const lineEruptTex = lineEruptEntry?.tex ?? beamTex;
+    const lineBurstTex = lineBurstEntry?.tex ?? beamTex;
+    const scarTex = scarEntry?.tex ?? tex?.scar;
+
+    const canGround = Boolean(beamTex && scarTex && typeof game.groundSprite === "function" &&
+      typeof game.addFx === "function" && visualNative?.Container);
+
+    if (!canGround) {
+      triggerRiftPointEruptions(game, { points: burst.points, pointRadius, eruptDuration: eruptSec, burstDuration: burstSec });
+      triggerRiftFinalBurst(game, { points: burst.points, center: burst.center, pointRadius, burstDuration: burstSec });
+      return;
+    }
+
+    const drawBeams = [];
+    const eruptBeams = [];
+    const burstBeams = [];
+    const nodeSurfaces = [];
+    const disposeAll = () => {
+      for (const list of [drawBeams, eruptBeams, burstBeams, nodeSurfaces]) {
+        for (const s of list) { try { s?.dispose?.(); } catch {} }
+        list.length = 0;
+      }
+    };
+
+    const makeAtlasMeta = entry => entry
+      ? { w: entry.img.naturalWidth || entry.img.width || 1024, h: entry.img.naturalHeight || entry.img.height || 768 }
+      : null;
+
+    try {
+      const beamMeta = makeAtlasMeta(beamEntry);
+      const eruptMeta = makeAtlasMeta(lineEruptEntry);
+      const burstMeta = makeAtlasMeta(lineBurstEntry);
+      const scarMeta = makeAtlasMeta(scarEntry);
+
+      for (const { from, to } of burst.edges) {
+        const sDraw = game.groundSprite(beamTex, true);
+        liftGroundSurface(sDraw, 2.4);
+        sDraw.visible = false;
+        if (beamMeta && typeof sDraw.setAtlasRegion === "function") sDraw.__atlas = beamMeta;
+        drawBeams.push(sDraw);
+
+        const sErupt = game.groundSprite(lineEruptTex, true);
+        liftGroundSurface(sErupt, 2.8);
+        sErupt.visible = false;
+        if (eruptMeta && typeof sErupt.setAtlasRegion === "function") sErupt.__atlas = eruptMeta;
+        eruptBeams.push(sErupt);
+
+        const sBurst = game.groundSprite(lineBurstTex, true);
+        liftGroundSurface(sBurst, 3.2);
+        sBurst.visible = false;
+        if (burstMeta && typeof sBurst.setAtlasRegion === "function") sBurst.__atlas = burstMeta;
+        burstBeams.push(sBurst);
+      }
+
+      for (const pt of burst.points ?? []) {
+        const n = game.groundSprite(scarTex, true);
+        liftGroundSurface(n, 3.0);
+        n.x = pt.x;
+        n.y = pt.y;
+        n.size = n.sizeY = Math.max(110, pointRadius * 1.25);
+        n.alpha = 1;
+        n.visible = true;
+        if (scarMeta && typeof n.setAtlasRegion === "function") n.__atlas = scarMeta;
+        nodeSurfaces.push(n);
+      }
+    } catch (error) {
+      disposeAll();
+      onError(error);
+      return;
+    }
+
+    const edgeCount = burst.edges.length;
+    const perEdgeDraw = drawSec / Math.max(1, edgeCount); // 0.30 / 5 = 0.06s 嚴格接力一筆畫
+    const stage = game.stageId;
+    let elapsedSec = 0;
+    let didErupt = false;
+    let didBurst = false;
+    let disposed = false;
+    const anchor = burst.center ?? burst.points?.[0] ?? { x: game.player.x, y: game.player.y };
+    const view = new visualNative.Container();
+
+    game.addFx({
+      view,
+      __mochiNinjaFx: true,
+      upright: false,
+      lift: 0,
+      anchor: { x: anchor.x, y: anchor.y },
+      update(delta) {
+        if (disposed || game.state === "over" || (stage && game.stageId !== stage)) return true;
+        elapsedSec += Math.max(0, Number(delta) || 0) / 1000;
+
+        // 進入 Phase 2（0.30s）：點線雙色噴發（洋紅點光柱 + 青藍線光幕 + 貼地範圍）
+        if (!didErupt && elapsedSec >= eruptStart) {
+          didErupt = true;
+          triggerRiftPointEruptions(game, {
+            points: burst.points,
+            pointRadius,
+            eruptDuration: eruptSec,
+            burstDuration: burstSec
+          });
+          for (const { from, to } of burst.edges) {
+            const dx = to.x - from.x, dy = to.y - from.y;
+            const len = Math.hypot(dx, dy);
+            if (len < 1) continue;
+            showGroundBoundary(game, {
+              kind: "line",
+              x: from.x,
+              y: from.y,
+              direction: { x: dx / len, y: dy / len },
+              length: len,
+              halfWidth,
+              color: 0x38e8ff,
+              alpha: 0.22,
+              duration: eruptSec + burstSec * 0.85
+            });
+          }
+        }
+
+        // 進入 Phase 3（0.70s）：雙色大爆發（洋紅點大爆破 + 青藍線大爆破）
+        if (!didBurst && elapsedSec >= burstStart) {
+          didBurst = true;
+          triggerRiftFinalBurst(game, {
+            points: burst.points,
+            center: burst.center,
+            pointRadius,
+            burstDuration: burstSec
+          });
+        }
+
+        if (elapsedSec >= totalSec) return true;
+
+        const inDraw = elapsedSec < eruptStart;
+        const inErupt = elapsedSec >= eruptStart && elapsedSec < burstStart;
+        const inBurst = elapsedSec >= burstStart;
+
+        for (let i = 0; i < edgeCount; i++) {
+          const { from, to } = burst.edges[i];
+          const dx = to.x - from.x, dy = to.y - from.y;
+          const fullLen = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const sDraw = drawBeams[i];
+          const sErupt = eruptBeams[i];
+          const sBurst = burstBeams[i];
+
+          if (fullLen < 1) {
+            sDraw.visible = sErupt.visible = sBurst.visible = false;
+            continue;
+          }
+
+          if (inDraw) {
+            // 嚴格一筆畫：第 i 條在 [i * 0.06s, (i+1) * 0.06s] 畫滿並保持亮起
+            const local = elapsedSec - i * perEdgeDraw;
+            sErupt.visible = false;
+            sBurst.visible = false;
+            if (local <= 0) {
+              sDraw.visible = false;
+            } else {
+              const p = Math.min(1, local / perEdgeDraw);
+              const curLen = fullLen * p;
+              setAtlasFrame(sDraw, Math.floor(elapsedSec * 24) % 12);
+              sDraw.x = from.x + Math.cos(ang) * curLen / 2;
+              sDraw.y = from.y + Math.sin(ang) * curLen / 2;
+              sDraw.size = curLen + 14;
+              sDraw.sizeY = Math.max(46, halfWidth * 1.7);
+              sDraw.rotation = ang;
+              sDraw.alpha = 0.96;
+              sDraw.visible = true;
+            }
+          } else if (inErupt) {
+            // Phase 2：青藍線段能量噴發（rift_line_eruption.png 隨蓄力越來越寬越亮）
+            const ep = (elapsedSec - eruptStart) / eruptSec;
+            sDraw.visible = false;
+            sBurst.visible = false;
+            setAtlasFrame(sErupt, Math.min(11, Math.floor(ep * 12)));
+            sErupt.x = (from.x + to.x) / 2;
+            sErupt.y = (from.y + to.y) / 2;
+            sErupt.size = fullLen + 20;
+            sErupt.sizeY = Math.max(76, halfWidth * 2.5) * (0.85 + 0.40 * ep);
+            sErupt.rotation = ang;
+            sErupt.alpha = 0.92 + 0.08 * Math.sin(elapsedSec * 28);
+            sErupt.visible = true;
+          } else if (inBurst) {
+            // Phase 3：青藍線段最終大爆破（rift_line_burst.png 橫向斬裂炸開）
+            const bp = (elapsedSec - burstStart) / burstSec;
+            sDraw.visible = false;
+            sErupt.visible = false;
+            setAtlasFrame(sBurst, Math.min(11, Math.floor(bp * 12)));
+            sBurst.x = (from.x + to.x) / 2;
+            sBurst.y = (from.y + to.y) / 2;
+            sBurst.size = fullLen + 28;
+            sBurst.sizeY = Math.max(105, halfWidth * 3.3);
+            sBurst.rotation = ang;
+            sBurst.alpha = Math.max(0, 1 - Math.pow(bp, 1.5));
+            sBurst.visible = true;
+          }
+        }
+
+        // 洋紅點位節點（Phase 1 鎖定 → Phase 2 隨噴發膨脹高亮 → Phase 3 爆發瞬間消散交給 rift_point_burst）
+        const baseNodeSize = Math.max(110, pointRadius * 1.25);
+        for (let i = 0; i < nodeSurfaces.length; i++) {
+          const n = nodeSurfaces[i];
+          if (inBurst) {
+            const bp = (elapsedSec - burstStart) / burstSec;
+            n.alpha = Math.max(0, 1 - bp * 3.2);
+            n.visible = n.alpha > 0.02;
+          } else {
+            const ep = inErupt ? (elapsedSec - eruptStart) / eruptSec : 0;
+            setAtlasFrame(n, Math.floor(elapsedSec * 18) % 12);
+            n.size = n.sizeY = baseNodeSize * (inErupt ? (1.12 + 0.32 * ep) : 1.0);
+            n.rotation = elapsedSec * (inErupt ? 6.5 : 2.5) * (i % 2 === 0 ? 1 : -1);
+            n.alpha = 1;
+            n.visible = true;
+          }
+        }
+        return false;
+      },
+      destroy() {
+        if (disposed) return;
+        disposed = true;
+        disposeAll();
+        view.destroy({ children: true });
+      }
+    });
+    return;
+  }
+
+  if (burst?.kind === "point") {
+    showGroundBoundary(game, { kind: "circle", x: burst.x, y: burst.y, radius: burst.radius, color: 0x6ce8ff, alpha: 0.28, duration: 0.35 });
+    ring(game, burst, 0x6ce8ff);
+  } else if (burst) {
+    showGroundBoundary(game, { kind: "cone", x: burst.x, y: burst.y, direction: burst.direction, radius: burst.radius, halfAngle: burst.halfAngle, color: 0x38e8ff, alpha: 0.26, duration: 0.35 });
+    cone(game, burst);
   }
 }
 
@@ -832,32 +1207,23 @@ export function showClashShockwave(game, burst) {
 }
 
 // Spear Stab
-// Art tip distance (pixels from originX=24 in a 256px cell) for base/light/heavy thrust sheets.
-const SPEAR_STAB_ART_TIP = 216;
-
-export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, index, totalHits = 3 }) {
+export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, index }) {
   if (game.mochiVisualOnly) return;
-  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
-  const dx = (direction?.x ?? 1) / dLen;
-  const dy = (direction?.y ?? 0) / dLen;
-  const len = length || 190;
+  showGroundBoundary(game, {
+    kind: "line", x, y, direction, length: length || 190, halfWidth: halfWidth || 28,
+    color: 0xf4f7ff, alpha: 0.24, duration: SPEAR_STAB_BASE_DURATION
+  });
   const multi = (game.stats?.ext?.knightMultiPierce ?? 0) > 0;
   let atlas = spearStabBase;
   let duration = SPEAR_STAB_BASE_DURATION;
+  let scale = Math.max(0.75, (length || 190) / 190);
   if (multi) {
-    const isHeavy = index >= Math.max(1, totalHits - 1);
+    const isHeavy = index >= 2;
     atlas = isHeavy ? spearStabHeavy : spearStabLight;
     duration = isHeavy ? SPEAR_STAB_HEAVY_DURATION : SPEAR_STAB_LIGHT_DURATION;
+    scale = Math.max(0.75, (length || 190) / (isHeavy ? 185 : 195));
   }
-  // Exact 1:1 visual-to-hitbox length match across all 360 degrees (accounts for camera foreshortening),
-  // so the spear tip lands directly on `tipPos` where the charging orb spawns.
-  const projRatio = projectedLengthRatio(game, x, y, dx, dy, len, 26);
-  const scale = Math.max(0.55, (len / SPEAR_STAB_ART_TIP) * projRatio);
-
-  showGroundBoundary(game, {
-    kind: "line", x, y, direction: { x: dx, y: dy }, length: len, halfWidth: halfWidth || 34,
-    color: 0xfff0b3, alpha: 0.44, duration: Math.max(0.55, duration)
-  });
+  const dx = direction?.x ?? 1, dy = direction?.y ?? 0;
   playAtlas(game, atlas, {
     anchor: { x, y },
     lift: 26,
@@ -865,22 +1231,19 @@ export function showSpearStabThrust(game, { x, y, direction, length, halfWidth, 
     fps: atlas.frameCount / duration
   }, effect => {
     effect.upright = true;
-    orientProjectedAtlas(game, effect, x, y, x + dx * len, y + dy * len, 0);
+    orientProjectedAtlas(game, effect, x, y, x + dx * (length || 190), y + dy * (length || 190), 0);
   }, true);
 }
 
 export function showSpearSweep(game, sweep) {
   if (game.mochiVisualOnly) return;
   const { x, y, direction, radius, halfAngle } = sweep;
-  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
-  const dx = (direction?.x ?? 1) / dLen;
-  const dy = (direction?.y ?? 0) / dLen;
-  const r = radius || 142;
   showGroundBoundary(game, {
-    kind: "cone", x, y, direction: { x: dx, y: dy }, radius: r, halfAngle: halfAngle ?? Math.PI / 2,
+    kind: "cone", x, y, direction, radius: radius || 142, halfAngle: halfAngle ?? Math.PI / 2,
     color: 0xf4f7ff, alpha: 0.24, duration: SPEAR_STAB_SWEEP_DURATION
   });
-  const scale = Math.max(0.75, r / 112);
+  const dx = direction?.x ?? 1, dy = direction?.y ?? 0;
+  const scale = Math.max(0.75, (radius || 142) / 110);
   if (!playAtlas(game, spearStabSweep, {
     anchor: { x, y },
     lift: 0,
@@ -888,7 +1251,7 @@ export function showSpearSweep(game, sweep) {
     fps: spearStabSweep.frameCount / SPEAR_STAB_SWEEP_DURATION
   }, effect => {
     effect.upright = false;
-    orientProjectedAtlas(game, effect, x, y, x + dx * r, y + dy * r, 0);
+    orientProjectedAtlas(game, effect, x, y, x + dx * (radius || 142), y + dy * (radius || 142), 0);
   }, true)) {
     cone(game, sweep);
   }
@@ -918,7 +1281,7 @@ export function showPiercingBlast(game, burst) {
   const spawn = () => {
     if (isSweepBlast) {
       const sweepR = radius || 178;
-      const scale = Math.max(0.95, sweepR / 112);
+      const scale = Math.max(1.05, sweepR / 110);
       if (!playAtlas(game, spearStabSweepRed, {
         anchor: { x, y },
         lift: 0,
@@ -934,20 +1297,16 @@ export function showPiercingBlast(game, burst) {
     }
     const blastR = radius || 70;
     const trailL = length || 120;
-    const projRatio = projectedLengthRatio(game, x, y, dx, dy, trailL, 26);
-    const scale = Math.max(0.8, (blastR / 62) * projRatio);
-    // Center the red blast trail along the actual line hitbox [x..x+dx*trailL].
-    const midX = x + dx * (trailL * 0.42);
-    const midY = y + dy * (trailL * 0.42);
-    const trailScale = Math.max(0.85, (trailL / 180) * projRatio);
+    const scale = Math.max(0.8, blastR / 62);
+    const trailScale = Math.max(0.95, trailL / 105);
     if (!playAtlas(game, spearStabBlastRed, {
-      anchor: { x: midX, y: midY },
+      anchor: { x, y },
       lift: 26,
       scale: trailScale,
       fps: spearStabBlastRed.frameCount / SPEAR_STAB_BLAST_DURATION
     }, effect => {
       effect.upright = true;
-      orientProjectedAtlas(game, effect, midX, midY, midX + dx * trailL, midY + dy * trailL, 0);
+      orientProjectedAtlas(game, effect, x, y, x + dx * trailL, y + dy * trailL, 0);
     }, true)) {
       if (!playAtlas(game, spearStabBlast, {
         anchor: { x, y },
@@ -985,16 +1344,14 @@ export function showSpearStabOrb(game, { x, y, hitIndex, totalHits, duration = 0
 
 export function showSpearStabScatter(game, { x, y, direction, radius, totalHits = 3 }) {
   if (game.mochiVisualOnly) return;
-  const r = radius || 160;
+  showGroundBoundary(game, {
+    kind: "cone", x, y, direction, radius: radius || 160, halfAngle: Math.PI / 4,
+    color: 0xff6b6b, alpha: 0.26, duration: SPEAR_STAB_SCATTER_DURATION
+  });
   const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
   const dx = (direction?.x ?? 1) / dLen;
   const dy = (direction?.y ?? 0) / dLen;
-  showGroundBoundary(game, {
-    kind: "cone", x, y, direction: { x: dx, y: dy }, radius: r, halfAngle: Math.PI / 4,
-    color: 0xff6b6b, alpha: 0.26, duration: SPEAR_STAB_SCATTER_DURATION
-  });
-  const projRatio = projectedLengthRatio(game, x, y, dx, dy, r, 26);
-  const scale = Math.max(0.75, (r / 204) * projRatio);
+  const scale = Math.max(1.0, (radius || 160) / 110);
   if (!playAtlas(game, spearStabScatterRed, {
     anchor: { x, y },
     lift: 26,
@@ -1002,9 +1359,9 @@ export function showSpearStabScatter(game, { x, y, direction, radius, totalHits 
     fps: spearStabScatterRed.frameCount / SPEAR_STAB_SCATTER_DURATION
   }, effect => {
     effect.upright = true;
-    orientProjectedAtlas(game, effect, x, y, x + dx * r, y + dy * r, 0);
+    orientProjectedAtlas(game, effect, x, y, x + dx * (radius || 160), y + dy * (radius || 160), 0);
   }, true)) {
-    ring(game, { x, y, radius: r }, 0xff5a5a);
+    ring(game, { x, y, radius: radius || 160 }, 0xff5a5a);
   }
 }
 
@@ -1107,11 +1464,10 @@ export function showSpearGrowthAura(game, projectile, baseRadiusOverride) {
       effect.anchor.x = projectile.x;
       effect.anchor.y = projectile.y + 30;
       const ratio = Math.max(0.5, (projectile.radius || baseRadius) / baseRadius);
-      const growing = ratio > 1.02;
-      const auraScale = growing ? Math.max(0.9, ratio * 1.15) : 0.45;
+      const auraScale = ratio <= 1.01 ? 0.55 : 0.7 + (ratio - 1) * 1.45;
       if (view && !view.destroyed) {
         view.scale.set(initScaleX * auraScale, initScaleY * auraScale);
-        view.alpha = growing ? Math.min(1, 0.58 + (ratio - 1) * 0.55) : 0.22;
+        view.alpha = Math.min(1, 0.35 + (ratio - 1) * 1.1);
         view.rotation = projectedAtlasHeading(
           game, projectile.x, projectile.y + 30,
           projectile.x + projectile.vx, projectile.y + 30 + projectile.vy, 0
@@ -1131,18 +1487,7 @@ export function showSpearGrowthAura(game, projectile, baseRadiusOverride) {
 }
 
 export function showSpearRecall(game, { x, y }) {}
-export function showCloudPiercerGrowth(game, { projectile, scale }) {
-  if (game.mochiVisualOnly || !projectile) return;
-  showGroundBoundary(game, {
-    kind: "circle",
-    x: projectile.x,
-    y: projectile.y + 30,
-    radius: Math.max(24, (projectile.radius || 22) * 1.15),
-    color: 0xffe49c,
-    alpha: 0.36,
-    duration: 0.24
-  });
-}
+export function showCloudPiercerGrowth(game, { projectile, scale }) {}
 
 function attachLoopingMarkerAtlas(game, atlas, marker, { lift, scale, loopDuration, upright }) {
   return playAtlas(game, atlas, {
@@ -1716,16 +2061,16 @@ function playBrandishAtlas(game, atlas, shape, duration, scaleDivisor, { allowMi
   }, true);
 }
 
-// 在玩家左右後方維持「自己的幻影騎兵」：
-// 技能作用期間（until 到期前）持續跟隨不閃滅，技能結束後平滑淡出消失。
-const WING_PHANTOM_FADEOUT_MS = 180;
-
-function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset = 115, rearOffset = 58, until = null }) {
+// 在玩家左右後方生成「自己的幻影騎兵」（複製當下座騎與騎士貼圖，並隨移動與動作同步更新）
+function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset = 115, rearOffset = 58, durationMs = WING_PHANTOM_LIFE_MS, until = null }) {
   if (game.mochiVisualOnly || !visualNative?.Container || !visualNative?.Sprite || typeof game.addFx !== "function") return;
   const player = game.player;
   if (!player || player.dead) return;
 
-  const targetUntil = Number.isFinite(until) ? until : (game.time + WING_PHANTOM_LIFE_MS / 1000);
+  const targetDurationMs = Number.isFinite(until)
+    ? Math.max(durationMs, (until - (game.time ?? 0)) * 1000)
+    : durationMs;
+
   let slots = wingPhantomSlots.get(game);
   if (!slots) {
     slots = new Map();
@@ -1733,8 +2078,11 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
   }
   const existing = slots.get(flank);
   if (existing && !existing.destroyed) {
-    existing.until = Math.max(existing.until, targetUntil);
-    existing.fadeOutLeft = WING_PHANTOM_FADEOUT_MS;
+    existing.life = Math.max(existing.life, targetDurationMs);
+    existing.totalLife = Math.max(existing.totalLife, targetDurationMs);
+    if (Number.isFinite(until)) {
+      existing.until = Math.max(existing.until ?? 0, until);
+    }
     existing.lateralOffset = lateralOffset;
     existing.rearOffset = rearOffset;
     if (heading) existing.heading = heading;
@@ -1782,24 +2130,19 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
     return;
   }
 
-  const stage = game.stageId;
   const record = {
+    life: targetDurationMs,
+    totalLife: targetDurationMs,
+    until: Number.isFinite(until) ? until : null,
     elapsed: 0,
-    until: targetUntil,
-    fadeOutLeft: WING_PHANTOM_FADEOUT_MS,
     lateralOffset,
     rearOffset,
     heading: heading ?? { x: player.facingX || 1, y: player.facingY || 0 },
+    view,
+    dismissed: false,
     destroyed: false
   };
   slots.set(flank, record);
-
-  const isContextValid = () => {
-    if (game.state === "over" || player.dead || game.stageId !== stage) return false;
-    const hasDeity = (game.runItems?.deityLevel?.("brandish_spear") ?? 0) > 0;
-    const hasSkill = Array.isArray(game.weapons) && game.weapons.some(w => w.id === "brandish_spear");
-    return hasDeity && hasSkill;
-  };
 
   const effect = {
     view,
@@ -1809,9 +2152,12 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
     lift: 0,
     update(delta) {
       try {
-        if (!isContextValid()) return true;
         const dt = Math.max(0, Number(delta) || 0);
         record.elapsed += dt;
+        record.life -= dt;
+        const expired = record.dismissed || game.state === "over" || player.dead ||
+          (record.until !== null ? (game.time ?? 0) >= record.until : record.life <= 0);
+        if (expired) return true;
 
         // 持續跟隨玩家左右後方的箭矢陣站位
         const fx = Number.isFinite(player.facingX) ? player.facingX : record.heading.x;
@@ -1823,15 +2169,12 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
         effect.anchor.y = player.y - hy * record.rearOffset + hx * record.lateralOffset * flank;
 
         syncSprites();
-        const fadeIn = Math.min(1, record.elapsed / 90);
-        if (game.time < record.until) {
-          record.fadeOutLeft = WING_PHANTOM_FADEOUT_MS;
-          view.alpha = WING_PHANTOM_ALPHA * fadeIn;
-          return false;
-        }
-        record.fadeOutLeft -= dt;
-        if (record.fadeOutLeft <= 0) return true;
-        view.alpha = WING_PHANTOM_ALPHA * fadeIn * (record.fadeOutLeft / WING_PHANTOM_FADEOUT_MS);
+        const remainingMs = record.until !== null
+          ? Math.max(0, (record.until - (game.time ?? 0)) * 1000)
+          : record.life;
+        const fadeIn = Math.min(1, record.elapsed / 60);
+        const fadeOut = Math.min(1, remainingMs / 160);
+        view.alpha = WING_PHANTOM_ALPHA * fadeIn * fadeOut;
         return false;
       } catch (error) {
         onError(error);
@@ -1847,8 +2190,8 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
   game.addFx(effect);
 }
 
-export function ensureWingRiderPhantoms(game, { lateralOffset = 115, rearOffset = 58, until = null } = {}) {
-  if (game.mochiVisualOnly || !game.player || game.player.dead) return;
+export function ensureWingRiderPhantoms(game, { lateralOffset = 115, rearOffset = 58, until = null, durationMs = WING_PHANTOM_LIFE_MS } = {}) {
+  if (!game || game.mochiVisualOnly || !game.player || game.player.dead) return;
   const player = game.player;
   const fx = Number.isFinite(player.facingX) ? player.facingX : 1;
   const fy = Number.isFinite(player.facingY) ? player.facingY : 0;
@@ -1858,7 +2201,7 @@ export function ensureWingRiderPhantoms(game, { lateralOffset = 115, rearOffset 
     const x = player.x - heading.x * rearOffset - heading.y * lateralOffset * flank;
     const y = player.y - heading.y * rearOffset + heading.x * lateralOffset * flank;
     try {
-      spawnWingRiderPhantom(game, { x, y, flank, heading, lateralOffset, rearOffset, until });
+      spawnWingRiderPhantom(game, { x, y, flank, heading, lateralOffset, rearOffset, until, durationMs });
     } catch (error) {
       onError(error);
     }
@@ -1866,76 +2209,55 @@ export function ensureWingRiderPhantoms(game, { lateralOffset = 115, rearOffset 
 }
 
 export function dismissWingRiderPhantoms(game) {
+  if (!game) return;
   const slots = wingPhantomSlots.get(game);
   if (!slots) return;
-  const now = game?.time ?? 0;
   for (const record of slots.values()) {
-    if (record && !record.destroyed) {
-      record.until = Math.min(record.until, now);
+    record.dismissed = true;
+    record.life = 0;
+    record.until = 0;
+    if (record.view && !record.view.destroyed) {
+      record.view.visible = false;
+      record.view.alpha = 0;
     }
   }
+  slots.clear();
 }
 
-// 貼合左右三角形（A=後內、B=前尖、C=後外）的「由後外往前尖撈擊」特效播放器：
-// 起點放在三角形後緣靠近外側（0.35*A + 0.65*C），沿斜邊掃向前尖端 B，
-// 並用螢幕空間外積自動判定鏡像翻轉，確保左右兩側槍弧永遠貼合三角形外斜邊往前撈。
+// 「從下面由後往前撈」的立體掃擊播放器（upright: true）：
+// 依畫面投影角度自動決定是否垂直翻轉（Math.cos(rot) < 0），確保無論角色面朝上下左右，
+// 槍刃弧肚永遠貼近下方地面、由身後下方往前上方撈起，絕不會翻到上方變成下劈。
 function playLanceScoopAtlas(game, shape, { tint = null, alpha = 1 } = {}) {
   if (game.mochiVisualOnly) return false;
-  const { x, y, direction, radius, points } = shape;
-  const span = radius || 165;
+  const { x, y, direction, radius, heading, sideSign = 0 } = shape;
+  const dLen = Math.hypot(direction?.x ?? 1, direction?.y ?? 0) || 1;
+  const dx = (direction?.x ?? 1) / dLen;
+  const dy = (direction?.y ?? 0) / dLen;
+  const span = radius || 145;
+  const scale = Math.max(0.75, span / 145);
 
-  let startX = x, startY = y;
-  let tipX = x + (direction?.x ?? 1) * span;
-  let tipY = y + (direction?.y ?? 0) * span;
-  let outerX = startX, outerY = startY;
-  let hasTriangle = Array.isArray(points) && points.length === 3;
-
-  if (hasTriangle) {
-    const [a, b, c] = points;
-    startX = a.x * 0.35 + c.x * 0.65;
-    startY = a.y * 0.35 + c.y * 0.65;
-    tipX = b.x;
-    tipY = b.y;
-    outerX = c.x;
-    outerY = c.y;
-  }
-
-  const sweepLen = Math.hypot(tipX - startX, tipY - startY) || span;
-  const scale = Math.max(0.85, sweepLen / 172);
+  // 依左右揮擊略為往座騎對應側偏移，讓左右輪流撈怪更有無雙騎戰感
+  const hLen = Math.hypot(heading?.x ?? dx, heading?.y ?? dy) || 1;
+  const hx = (heading?.x ?? dx) / hLen;
+  const hy = (heading?.y ?? dy) / hLen;
+  const flankOffset = sideSign ? 16 * sideSign : 0;
+  const ax = x - hy * flankOffset;
+  const ay = y + hx * flankOffset;
 
   return playAtlas(game, brandishDance, {
-    anchor: { x: startX, y: startY },
-    lift: 0,
+    anchor: { x: ax, y: ay },
+    lift: 18,
     scale,
     fps: brandishDance.frameCount / BRANDISH_DANCE_DURATION
   }, effect => {
-    effect.upright = false;
+    effect.upright = true;
     const applyScoop = () => {
       if (!effect.view || effect.view.destroyed) return;
-      const rot = projectedAtlasHeading(game, startX, startY, tipX, tipY, 0);
+      const rot = projectedAtlasHeading(game, ax, ay, ax + dx * span, ay + dy * span, 0);
       effect.view.rotation = rot;
       const plane = effect.view.children?.[0];
       if (plane) plane.rotation = 0;
-
-      let flipY = false;
-      if (hasTriangle) {
-        let vx = tipX - startX, vy = tipY - startY;
-        let ox = outerX - startX, oy = outerY - startY;
-        if (typeof game.screenPos === "function") {
-          try {
-            const spS = game.screenPos(startX, startY, 0);
-            const spT = game.screenPos(tipX, tipY, 0);
-            const spO = game.screenPos(outerX, outerY, 0);
-            vx = spT.x - spS.x; vy = spT.y - spS.y;
-            ox = spO.x - spS.x; oy = spO.y - spS.y;
-          } catch {}
-        }
-        // In brandish_dance.png, the convex belly bows toward +Y (cross > 0 in screen coords).
-        flipY = (vx * oy - vy * ox) < 0;
-      } else {
-        flipY = Math.cos(rot) < 0;
-      }
-
+      const flipY = Math.cos(rot) < 0;
       const target = plane?.scale ? plane : effect.view;
       if (target?.scale) {
         const mag = Math.abs(target.scale.y || 1);
@@ -1960,25 +2282,18 @@ function playLanceScoopAtlas(game, shape, { tint = null, alpha = 1 } = {}) {
 export function showBrandishSlam(game, slam) {
   showGroundBoundary(game, {
     kind: "cone", x: slam.x, y: slam.y, direction: slam.direction,
-    radius: slam.radius, halfAngle: slam.halfAngle, color: 0xffe082, alpha: 0.28, duration: BRANDISH_SLAM_DURATION
+    radius: slam.radius, halfAngle: slam.halfAngle, color: 0xffe082, alpha: 0.25, duration: BRANDISH_SLAM_DURATION
   });
-  if (!playBrandishAtlas(game, brandishSlam, slam, BRANDISH_SLAM_DURATION, 126, { allowMirror: false })) {
+  if (!playBrandishAtlas(game, brandishSlam, slam, BRANDISH_SLAM_DURATION, 155, { allowMirror: false })) {
     cone(game, slam);
   }
 }
 
 export function showLanceDanceSwing(game, swing) {
-  if (Array.isArray(swing?.points) && swing.points.length === 3) {
-    showGroundBoundary(game, {
-      kind: "triangle", x: swing.x, y: swing.y, points: swing.points,
-      color: 0xffe082, alpha: 0.26, duration: BRANDISH_DANCE_DURATION
-    });
-  } else {
-    showGroundBoundary(game, {
-      kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
-      radius: swing.radius, halfAngle: swing.halfAngle, color: 0xffe082, alpha: 0.24, duration: BRANDISH_DANCE_DURATION
-    });
-  }
+  showGroundBoundary(game, {
+    kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
+    radius: swing.radius, halfAngle: swing.halfAngle, color: 0xffe082, alpha: 0.22, duration: BRANDISH_DANCE_DURATION
+  });
   if (!playLanceScoopAtlas(game, swing)) {
     cone(game, swing);
   }
@@ -1991,27 +2306,20 @@ export function showWingRiderSwing(game, swing) {
   if (game.mochiVisualOnly) return;
   try { spawnWingRiderPhantom(game, swing); } catch (error) { onError(error); }
 
-  if (Array.isArray(swing?.points) && swing.points.length >= 3) {
-    showGroundBoundary(game, {
-      kind: "polygon", x: swing.x, y: swing.y, points: swing.points,
-      color: WING_PHANTOM_TINT, alpha: 0.18, duration: WING_RIDER_SWING_DURATION
-    });
-  } else {
-    showGroundBoundary(game, {
-      kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
-      radius: swing.radius, halfAngle: swing.halfAngle, color: WING_PHANTOM_TINT, alpha: 0.16, duration: WING_RIDER_SWING_DURATION
-    });
-  }
+  showGroundBoundary(game, {
+    kind: "cone", x: swing.x, y: swing.y, direction: swing.direction,
+    radius: swing.radius, halfAngle: swing.halfAngle, color: WING_PHANTOM_TINT, alpha: 0.16, duration: WING_RIDER_SWING_DURATION
+  });
 
   const variant = swing?.variant;
   if (variant === "slam") {
-    if (playBrandishAtlas(game, brandishSlam, swing, BRANDISH_SLAM_DURATION, 126, {
+    if (playBrandishAtlas(game, brandishSlam, swing, BRANDISH_SLAM_DURATION, 155, {
       allowMirror: false, tint: WING_PHANTOM_TINT, alpha: 0.72
     })) return;
   } else if (variant === "dance") {
     if (playLanceScoopAtlas(game, swing, { tint: WING_PHANTOM_TINT, alpha: 0.72 })) return;
   } else if (variant === "skirmish") {
-    if (playBrandishAtlas(game, brandishSkirmish, swing, BRANDISH_SKIRMISH_DURATION, 132, {
+    if (playBrandishAtlas(game, brandishSkirmish, swing, BRANDISH_SKIRMISH_DURATION, 165, {
       allowMirror: false, tint: WING_PHANTOM_TINT, alpha: 0.72
     })) return;
   }
@@ -2023,18 +2331,11 @@ export function showWingRiderSwing(game, swing) {
 }
 
 export function showSkirmishZone(game, zone) {
-  if (Array.isArray(zone?.points) && zone.points.length >= 3) {
-    showGroundBoundary(game, {
-      kind: "polygon", x: zone.x, y: zone.y, points: zone.points,
-      color: 0xffe082, alpha: 0.28, duration: BRANDISH_SKIRMISH_DURATION
-    });
-  } else {
-    showGroundBoundary(game, {
-      kind: "cone", x: zone.x, y: zone.y, direction: zone.direction,
-      radius: zone.radius, halfAngle: zone.halfAngle, color: 0xffe082, alpha: 0.26, duration: BRANDISH_SKIRMISH_DURATION
-    });
-  }
-  if (!playBrandishAtlas(game, brandishSkirmish, zone, BRANDISH_SKIRMISH_DURATION, 132, { allowMirror: false })) {
+  showGroundBoundary(game, {
+    kind: "cone", x: zone.x, y: zone.y, direction: zone.direction,
+    radius: zone.radius, halfAngle: zone.halfAngle, color: 0xffe082, alpha: 0.26, duration: BRANDISH_SKIRMISH_DURATION
+  });
+  if (!playBrandishAtlas(game, brandishSkirmish, zone, BRANDISH_SKIRMISH_DURATION, 165, { allowMirror: false })) {
     cone(game, zone);
   }
 }
