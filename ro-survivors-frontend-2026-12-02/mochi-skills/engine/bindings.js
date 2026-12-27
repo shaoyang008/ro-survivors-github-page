@@ -2,6 +2,16 @@
 // The native symbol map is version-specific. The bundle supplies live lexical getters.
 // Never read a native getter while constructing this adapter (the engine is still initializing).
 export const NATIVE_BINDING_SYMBOLS = Object.freeze({
+  "summonCreature": "i5",
+  "registerJobSkill": "Ae",
+  "skillDamage": "Do",
+  "skillHit": "Wo",
+  "groundRing": "tt",
+  "persistentGroundRing": "GG",
+  "fallingBoltEffect": "Hu",
+  "refreshLureTargets": "XG",
+  "groundBurst": "Kn",
+  "healEffect": "mm",
   "getClassDefinition": "$n",
   "poisonFasterStat": "AK",
   "referenceCooldowns": "AT",

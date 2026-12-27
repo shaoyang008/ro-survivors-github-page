@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "manifestHash": "8f2492f1960f77a5b589d4ea270fa405c83d22cc06f4cd7a234100bc435a922a",
+  "manifestHash": "f5457e3844a125a4814f096b1cea207dfb72abf3774373b041ff875cd88dc6aa",
   "silentMaps": [
     "prt_fild08",
     "prontera",
@@ -1723,7 +1723,7 @@
     }
   },
   "startup": {
-    "entries": 367,
+    "entries": 370,
     "packs": [
       {
         "file": "packs/startup-2b1bced2aeb6da01.bin",
@@ -1736,6 +1736,10 @@
       {
         "file": "packs/startup-e55791c11c1b0297.bin",
         "sha256": "e55791c11c1b0297b9d3cc69db4fb99d168b4e2c21c8eab216346e81ded6cfc0"
+      },
+      {
+        "file": "packs/startup-9c556035481e1baa.bin",
+        "sha256": "9c556035481e1baa306b8dae8cd3fd4f80fed3526a47ce19eb0e866e47817b16"
       }
     ]
   },
