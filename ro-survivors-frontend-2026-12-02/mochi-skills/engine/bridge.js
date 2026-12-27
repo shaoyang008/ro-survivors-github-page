@@ -32,3 +32,6 @@ export function registerMochiNinjaSkills(native) {
 export function registerMochiNinjaTalents(native) {
   return registerNinjaTalents(createNinjaTalentContext(native));
 }
+
+export {registerPets, isPet, petId, restorePetIds} from "../alchemist/runtime.js";
+export {chooseHomunculusForm} from "../alchemist/selection.js";
