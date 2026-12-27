@@ -3,7 +3,7 @@ export const swordMasteryConfig = Object.freeze({
   hitCount: 2,
   maxTalentHits: 2,
   maxCardHits: 2,
-  hitInterval: 0.15,
+  hitInterval: 0.35,
   damagePerHit: 1,
   rampPerHit: 0.15,
   finisherDamage: 3.5,

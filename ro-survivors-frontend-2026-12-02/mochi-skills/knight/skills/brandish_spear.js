@@ -13,6 +13,9 @@ import {
 import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 export const BRANDISH_ID = "brandish_spear";
+// 騎乘攻擊限定裝備長槍（單手矛 / 雙手矛）
+const SPEAR_WEAPONS = ["창", "양손창", "한손창"];
+export const wieldsSpear = game => SPEAR_WEAPONS.includes(game.loadout?.weapon?.wtype);
 const wingRatio = rank => config.wingDamage + config.wingDamagePerRank * (rank - 1);
 
 // Skirmish burst wave interval (seconds): resets `seen` so bosses / stationary targets
@@ -26,6 +29,11 @@ const MAX_DURATION_BONUS = config.maxDurationBonus ?? 1.2;
 // wingLateralOffset（左右展開距離）與 wingRearOffset（後方距離）
 const wingLateralOffset = () => config.wingLateralOffset ?? 115;
 const wingRearOffset = () => config.wingRearOffset ?? 58;
+// 幻影騎兵固定在玩家左右兩側平移跟隨，轉向時只轉角色與出招方向、不繞玩家公轉甩動
+const wingOrigin = (player, flank, lateralOffset, rearOffset) => ({
+  x: player.x + lateralOffset * flank,
+  y: player.y + rearOffset
+});
 
 const slamHalfAngle = () => config.slamHalfAngle ?? (38 * Math.PI / 180);
 
@@ -162,10 +170,7 @@ function attack(game, skill, heading, direction, ratio, knock, seen, show, { var
     const rank = deityRank(game, BRANDISH_ID);
     if (!rank) return;
     [1, -1].forEach((flank, index) => {
-      const origin = {
-        x: player.x - heading.x * rearOffset - heading.y * lateralOffset * flank,
-        y: player.y - heading.y * rearOffset + heading.x * lateralOffset * flank
-      };
+      const origin = wingOrigin(player, flank, lateralOffset, rearOffset);
       const wingPoints = buildPoly(origin);
       if (show) {
         showWingRiderSwing(game, {
@@ -195,10 +200,7 @@ function attack(game, skill, heading, direction, ratio, knock, seen, show, { var
   const rank = deityRank(game, BRANDISH_ID);
   if (!rank) return;
   [1, -1].forEach((flank, index) => {
-    const origin = {
-      x: player.x - heading.x * rearOffset - heading.y * lateralOffset * flank,
-      y: player.y - heading.y * rearOffset + heading.x * lateralOffset * flank
-    };
+    const origin = wingOrigin(player, flank, lateralOffset, rearOffset);
     if (show) {
       showWingRiderSwing(game, {
         ...origin,
@@ -229,6 +231,7 @@ export function registerBrandishSpear(native, coneEffect) {
     durationCardCap() { return DURATION_CARD_CAP; }
     targetInfo() { return "area"; }
     ready(game) {
+      if (!wieldsSpear(game)) return false;
       const player = game.player, ext = game.stats.ext, heading = facing(player), radius = this.reach(game);
       const mode = attackMode(ext);
       const usesTriangles = mode === "dance" || (mode === "instant" && ext.knightDualSweep > 0);
@@ -317,6 +320,7 @@ export function registerBrandishSpear(native, coneEffect) {
       cone: { pct: 1, angle: config.halfAngle * 360 / Math.PI, fx: coneEffect }
     })
   });
+  native.skills[BRANDISH_ID].weapons = [...SPEAR_WEAPONS];
 }
 
 // Lance Dance alternates left/right flanking triangles at movement-speed-scaled intervals.
@@ -325,7 +329,7 @@ export function brandishTick(game) {
   const run = knightState(game), state = run.brandish;
   if (!state) return;
   const mode = attackMode(game.stats.ext), dance = mode === "dance", skirmish = mode === "skirmish";
-  if (game.time >= state.until || !stillFighting(game, state.stage) ||
+  if (game.time >= state.until || !stillFighting(game, state.stage) || !wieldsSpear(game) ||
       !game.weapons.includes(state.skill) || state.mode !== mode || (!dance && !skirmish)) {
     run.brandish = null;
     dismissWingRiderPhantoms(game);

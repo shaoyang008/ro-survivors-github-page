@@ -14,7 +14,7 @@ import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 
 // The persistent ID is still "pierce": Pierce is now the multi-thrust final talent.
 export const SPEAR_STAB_ID = "pierce";
-const ALLOW_ANY_WEAPON_FOR_TEST = true;
+const ALLOW_ANY_WEAPON_FOR_TEST = false;
 export const wieldsSpear = game =>
   ALLOW_ANY_WEAPON_FOR_TEST || SPEAR.includes(game.loadout?.weapon?.wtype);
 const blastRatio = rank => config.blastDamage + config.blastDamagePerRank * (rank - 1);

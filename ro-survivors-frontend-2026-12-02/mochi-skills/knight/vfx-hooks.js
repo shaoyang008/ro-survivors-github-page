@@ -691,7 +691,7 @@ function clearActiveRiftScars(game) {
   set.clear();
 }
 
-export function showRiftScar(game, { x, y, radius = 92, lifetime = 5 }) {
+export function showRiftScar(game, { x, y, offsetX = 0, offsetY = 0, followPlayer = false, radius = 92, lifetime = 5 }) {
   if (game.mochiVisualOnly || typeof game.groundSprite !== "function" ||
       typeof game.addFx !== "function" || !visualNative?.Container) return;
   const scarEntry = getLineTexture(riftScar.texture);
@@ -749,6 +749,14 @@ export function showRiftScar(game, { x, y, radius = 92, lifetime = 5 }) {
       if (disposed || cancelled || game.state === "over" || (stage && game.stageId !== stage)) return true;
       elapsedSec += Math.max(0, Number(delta) || 0) / 1000;
       if (elapsedSec >= totalSec) return true;
+      if (followPlayer && game.player && !game.player.dead) {
+        const fx = game.player.x + offsetX;
+        const fy = game.player.y + offsetY;
+        surface.x = fx;
+        surface.y = fy;
+        this.anchor.x = fx;
+        this.anchor.y = fy;
+      }
       const fadeIn = Math.min(1, elapsedSec / 0.10);
       const fadeOut = elapsedSec > totalSec - 0.35 ? Math.max(0, (totalSec - elapsedSec) / 0.35) : 1;
       if (useAtlas) {
@@ -1021,29 +1029,40 @@ export function showRiftBurst(game, burst) {
               sDraw.visible = true;
             }
           } else if (inErupt) {
-            // Phase 2：青藍線段能量噴發（rift_line_eruption.png 隨蓄力越來越寬越亮）
+            // Phase 2：青藍線段能量噴發（基準線在單格 y=212，依方向正規化並補償偏移，鎖死在兩點連線上）
             const ep = (elapsedSec - eruptStart) / eruptSec;
             sDraw.visible = false;
             sBurst.visible = false;
+            const midX = (from.x + to.x) / 2;
+            const midY = (from.y + to.y) / 2;
+            // groundSprite 貼圖 Y 軸翻轉：讓 cos(visAng) <= 0 以確保光束一律朝畫面上方散射
+            const visAng = Math.cos(ang) > 0 ? ang + Math.PI : ang;
+            const curSizeY = Math.max(76, halfWidth * 2.5) * (0.85 + 0.40 * ep);
+            const baseOffset = ((212 - 128) / 256) * curSizeY;
             setAtlasFrame(sErupt, Math.min(11, Math.floor(ep * 12)));
-            sErupt.x = (from.x + to.x) / 2;
-            sErupt.y = (from.y + to.y) / 2;
+            sErupt.x = midX - Math.sin(visAng) * baseOffset;
+            sErupt.y = midY + Math.cos(visAng) * baseOffset;
             sErupt.size = fullLen + 20;
-            sErupt.sizeY = Math.max(76, halfWidth * 2.5) * (0.85 + 0.40 * ep);
-            sErupt.rotation = ang;
+            sErupt.sizeY = curSizeY;
+            sErupt.rotation = visAng;
             sErupt.alpha = 0.92 + 0.08 * Math.sin(elapsedSec * 28);
             sErupt.visible = true;
           } else if (inBurst) {
-            // Phase 3：青藍線段最終大爆破（rift_line_burst.png 橫向斬裂炸開）
+            // Phase 3：青藍線段最終大爆破（同樣以 y=212 基準線補償偏移，爆發不漂移）
             const bp = (elapsedSec - burstStart) / burstSec;
             sDraw.visible = false;
             sErupt.visible = false;
+            const midX = (from.x + to.x) / 2;
+            const midY = (from.y + to.y) / 2;
+            const visAng = Math.cos(ang) > 0 ? ang + Math.PI : ang;
+            const curSizeY = Math.max(105, halfWidth * 3.3);
+            const baseOffset = ((212 - 128) / 256) * curSizeY;
             setAtlasFrame(sBurst, Math.min(11, Math.floor(bp * 12)));
-            sBurst.x = (from.x + to.x) / 2;
-            sBurst.y = (from.y + to.y) / 2;
+            sBurst.x = midX - Math.sin(visAng) * baseOffset;
+            sBurst.y = midY + Math.cos(visAng) * baseOffset;
             sBurst.size = fullLen + 28;
-            sBurst.sizeY = Math.max(105, halfWidth * 3.3);
-            sBurst.rotation = ang;
+            sBurst.sizeY = curSizeY;
+            sBurst.rotation = visAng;
             sBurst.alpha = Math.max(0, 1 - Math.pow(bp, 1.5));
             sBurst.visible = true;
           }
@@ -2159,14 +2178,9 @@ function spawnWingRiderPhantom(game, { x, y, flank = 1, heading, lateralOffset =
           (record.until !== null ? (game.time ?? 0) >= record.until : record.life <= 0);
         if (expired) return true;
 
-        // 持續跟隨玩家左右後方的箭矢陣站位
-        const fx = Number.isFinite(player.facingX) ? player.facingX : record.heading.x;
-        const fy = Number.isFinite(player.facingY) ? player.facingY : record.heading.y;
-        const flen = Math.hypot(fx, fy);
-        const hx = flen > 1e-6 ? fx / flen : record.heading.x;
-        const hy = flen > 1e-6 ? fy / flen : record.heading.y;
-        effect.anchor.x = player.x - hx * record.rearOffset - hy * record.lateralOffset * flank;
-        effect.anchor.y = player.y - hy * record.rearOffset + hx * record.lateralOffset * flank;
+        // 固定於玩家左右兩側平移跟隨，轉向時只讓幻影原地轉方向，不繞玩家公轉甩動
+        effect.anchor.x = player.x + record.lateralOffset * flank;
+        effect.anchor.y = player.y + record.rearOffset;
 
         syncSprites();
         const remainingMs = record.until !== null
@@ -2198,8 +2212,8 @@ export function ensureWingRiderPhantoms(game, { lateralOffset = 115, rearOffset 
   const flen = Math.hypot(fx, fy) || 1;
   const heading = { x: fx / flen, y: fy / flen };
   for (const flank of [1, -1]) {
-    const x = player.x - heading.x * rearOffset - heading.y * lateralOffset * flank;
-    const y = player.y - heading.y * rearOffset + heading.x * lateralOffset * flank;
+    const x = player.x + lateralOffset * flank;
+    const y = player.y + rearOffset;
     try {
       spawnWingRiderPhantom(game, { x, y, flank, heading, lateralOffset, rearOffset, until, durationMs });
     } catch (error) {

@@ -3,6 +3,9 @@ import { basicAttackSpeed } from "../../engine/basic-attack.js";
 import { preloadSwordMasteryFx, showSwordMasteryCombo, showSwordMasteryFinisher, showSwordMasterySwordWave } from "../vfx-hooks.js";
 
 const id = "sword_mastery";
+// 劍術精通限定裝備劍類（單手劍 / 雙手劍）
+const SWORD_WEAPONS = ["검", "양손검"];
+export const wieldsSword = game => SWORD_WEAPONS.includes(game.loadout?.weapon?.wtype);
 const meleeAttack = game => game.weapons.find(w => w.id === game.basicAttack && w.has("melee"));
 const description = "Combo de 2 golpes de 100% de daño básico cada uno. Hasta 2 golpes más por talentos y 2 por cartas (máximo 6).";
 
@@ -36,12 +39,13 @@ export function registerSwordMastery(native) {
     countCardCap() { return config.maxCardHits; }
     targetInfo() { return { n: 1, grows: false }; }
     targets() { return 1; }
-    reach(game) { return meleeAttack(game)?.reach(game) ?? 0; }
-    pick(game) { return game.nearestEnemies(1, this.reach(game)); }
+    reach(game) { return wieldsSword(game) ? (meleeAttack(game)?.reach(game) ?? 0) : 0; }
+    pick(game) { return wieldsSword(game) ? game.nearestEnemies(1, this.reach(game)) : []; }
     // Basic.hitDamage already includes weapon power. Only apply Mastery modifiers here.
     power() { return 1; }
 
     fire(game, aim) {
+      if (!wieldsSword(game)) return false;
       const basic = meleeAttack(game);
       if (!basic || game.mochiVisualOnly) return false;
       const target = aim?.kind === "enemy" ? aim.e : this.pick(game)[0];
@@ -121,7 +125,7 @@ export function registerSwordMastery(native) {
         return { ...mod, hit, dmg: (1 + mod.dmg) * (1 + mastery.dmg) * config.damagePerHit * (1 + ramp) - 1 };
       };
       const next = () => {
-        if (game.state === "over" || player.dead || game.stageId !== stage ||
+        if (game.state === "over" || player.dead || game.stageId !== stage || !wieldsSword(game) ||
             !game.weapons.includes(this) || !game.weapons.includes(basic)) return;
         if (target.dead || target.hp <= 0) return finish();
         if (target.removed || !game.enemies.includes(target)) return;
@@ -149,4 +153,5 @@ export function registerSwordMastery(native) {
       skill.noRepeat = true;
       return skill;
     });
+  native.skills[id].weapons = [...SWORD_WEAPONS];
 }

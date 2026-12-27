@@ -9,16 +9,19 @@ export const QUICKEN_ID = "two_hand_quicken";
 const buff = "twoHandQuicken";
 
 // 時空斷裂（Rift Slash）：
-// 累積 5 道裂隙後鎖定最遠 5 點五芒星順序 → 0.30s 一筆畫完 → 0.40s 點線雙色噴發 → 0.40s 雙色大爆發
+// 第 1～4 刀於玩家周圍依一筆畫順序亮起並跟隨移動；第 5 刀原地釘住正五芒星 →
+// 0.30s 一筆畫完 → 0.40s 點線發光 → 0.40s 大爆發（依十頂點五芒星實際面積結算傷害）
 const RIFT_SWINGS = 5;
 const RIFT_PENTAGRAM_DAMAGE_MULT = 1.25;
 const RIFT_LINE_HALF_WIDTH = config.riftLineHalfWidth ?? 34;
 const RIFT_POINT_BURST_RADIUS = config.riftPointBurstRadius ?? 92;
-const RIFT_FALLBACK_RADIUS = config.riftFallbackRadius ?? 135;
-const RIFT_MIN_SPAN = 60;
+const RIFT_PENTAGRAM_RADIUS = config.riftFallbackRadius ?? 145;
 const RIFT_DRAW_DURATION = 0.30;
 const RIFT_ERUPT_DURATION = 0.40;
 const RIFT_BURST_DURATION = 0.40;
+// 10 頂點正五芒星內凹半徑比例（sin(18°) / sin(54°) ≈ 0.382，略放寬至 0.41 讓邊緣手感更順）
+const PENTAGRAM_INNER_RATIO = 0.41;
+const PENTAGRAM_DRAW_ORDER = [0, 2, 4, 1, 3];
 const PENTAGRAM_EDGE_INDICES = [
   [0, 2],
   [2, 4],
@@ -31,7 +34,7 @@ const riftRatio = rank =>
   (config.riftDamage + config.riftDamagePerRank * (rank - 1)) * RIFT_PENTAGRAM_DAMAGE_MULT;
 
 // 測試用開關：設為 true 時暫時解除「必須裝備雙手劍」的限制；測完改回 false 即可。
-const ALLOW_ANY_WEAPON_FOR_TEST = true;
+const ALLOW_ANY_WEAPON_FOR_TEST = false;
 
 export const wieldsTwoHandSword = game =>
   ALLOW_ANY_WEAPON_FOR_TEST || game.loadout?.weapon?.wtype === TWO_HAND_SWORD;
@@ -137,89 +140,52 @@ function bladeFocus(game, skill, targets, stage) {
   }
 }
 
-// 從所有候選落點中以「最遠點採樣」挑出相距最遠的 5 個頂點並依極角排序；
-// 若目標全數重疊（例如單挑 Boss）導致跨距不足，則以質心自動展開標準正五芒星。
-function selectPentagramVertices(candidates) {
-  if (!candidates.length) return null;
-  let sumX = 0, sumY = 0;
-  for (const pt of candidates) {
-    sumX += pt.x;
-    sumY += pt.y;
-  }
-  const center = { x: sumX / candidates.length, y: sumY / candidates.length };
+function pentagramVertexOffset(vertexIndex, radius) {
+  const ang = -Math.PI / 2 + (vertexIndex * Math.PI * 2) / RIFT_SWINGS;
+  return { x: Math.cos(ang) * radius, y: Math.sin(ang) * radius };
+}
 
-  // 過濾極度重疊的候選點（< 4px）
-  const unique = [];
-  for (const pt of candidates) {
-    if (!unique.some(u => Math.hypot(u.x - pt.x, u.y - pt.y) < 4)) {
-      unique.push(pt);
-    }
+function buildRegularPentagram(center, radius) {
+  const points = [];
+  for (let i = 0; i < RIFT_SWINGS; i++) {
+    const off = pentagramVertexOffset(i, radius);
+    points.push({ x: center.x + off.x, y: center.y + off.y });
   }
+  return points;
+}
 
-  // 計算最大成對距離並找出最遠兩點
-  let maxDistSq = -1;
-  let pairA = 0, pairB = 0;
-  for (let i = 0; i < unique.length; i++) {
-    for (let j = i + 1; j < unique.length; j++) {
-      const dx = unique[i].x - unique[j].x;
-      const dy = unique[i].y - unique[j].y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 > maxDistSq) {
-        maxDistSq = d2;
-        pairA = i;
-        pairB = j;
-      }
-    }
+// 建立精準的 10 頂點正五芒星多邊形（5 個外尖角＋5 個內凹角交替）
+function buildPentagramStarPolygon(center, radius) {
+  const innerR = radius * PENTAGRAM_INNER_RATIO;
+  const pts = [];
+  for (let i = 0; i < RIFT_SWINGS * 2; i++) {
+    const ang = -Math.PI / 2 + (i * Math.PI) / RIFT_SWINGS;
+    const r = i % 2 === 0 ? radius : innerR;
+    pts.push({ x: center.x + Math.cos(ang) * r, y: center.y + Math.sin(ang) * r });
   }
+  return pts;
+}
 
-  // 點位不足 5 個或彼此過近（例如集中砍同一隻王）→ 自動展開標準正五芒星
-  if (unique.length < RIFT_SWINGS || maxDistSq < RIFT_MIN_SPAN * RIFT_MIN_SPAN) {
-    const regular = [];
-    for (let i = 0; i < RIFT_SWINGS; i++) {
-      const ang = -Math.PI / 2 + (i * Math.PI * 2) / RIFT_SWINGS;
-      regular.push({
-        x: center.x + Math.cos(ang) * RIFT_FALLBACK_RADIUS,
-        y: center.y + Math.sin(ang) * RIFT_FALLBACK_RADIUS
-      });
-    }
-    return { points: regular, center };
+function pointInPolygon(px, py, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y;
+    const xj = pts[j].x, yj = pts[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
   }
+  return inside;
+}
 
-  // 最遠點採樣（Farthest Point Sampling）
-  const selected = [unique[pairA], unique[pairB]];
-  const used = new Set([pairA, pairB]);
-  while (selected.length < RIFT_SWINGS) {
-    let bestIdx = -1;
-    let bestMinDistSq = -1;
-    for (let i = 0; i < unique.length; i++) {
-      if (used.has(i)) continue;
-      let minDistSq = Infinity;
-      for (const s of selected) {
-        const dx = unique[i].x - s.x;
-        const dy = unique[i].y - s.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < minDistSq) minDistSq = d2;
-      }
-      if (minDistSq > bestMinDistSq) {
-        bestMinDistSq = minDistSq;
-        bestIdx = i;
-      }
-    }
-    if (bestIdx < 0) break;
-    used.add(bestIdx);
-    selected.push(unique[bestIdx]);
+function enemiesInPentagram(game, center, radius) {
+  const starPts = buildPentagramStarPolygon(center, radius);
+  const hit = [];
+  for (const enemy of game.enemiesInRadius(center.x, center.y, radius + 24)) {
+    if (!alive(enemy)) continue;
+    if (pointInPolygon(enemy.x, enemy.y, starPts)) hit.push(enemy);
   }
-
-  // 依這 5 點的質心做極角排序，確保跳點連線形成乾淨的五芒星
-  let cx = 0, cy = 0;
-  for (const pt of selected) {
-    cx += pt.x;
-    cy += pt.y;
-  }
-  cx /= selected.length;
-  cy /= selected.length;
-  selected.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
-  return { points: selected, center: { x: cx, y: cy } };
+  return hit;
 }
 
 // Snapshot the exact direct-target points before native melee damage.
@@ -247,29 +213,34 @@ function riftSlash(game, snapshot, rank) {
   };
   state.scars.push(scar);
 
-  // 第 1～4 刀只落下洋紅紫節點；等第 5 刀鎖定五芒星順序後才依序一筆畫出五芒星
-  const primary = scar.shapes[0];
-  if (primary && state.scars.length < RIFT_SWINGS) {
-    showRiftScar(game, { ...primary, radius: RIFT_POINT_BURST_RADIUS, lifetime: config.riftLifetime });
+  const player = game.player;
+  const count = state.scars.length;
+
+  // 第 1～4 刀：在玩家周圍依一筆畫順序亮起待機點並跟隨移動
+  if (count < RIFT_SWINGS) {
+    const vertexIdx = PENTAGRAM_DRAW_ORDER[count - 1];
+    const off = pentagramVertexOffset(vertexIdx, RIFT_PENTAGRAM_RADIUS);
+    showRiftScar(game, {
+      x: player.x + off.x,
+      y: player.y + off.y,
+      offsetX: off.x,
+      offsetY: off.y,
+      followPlayer: true,
+      radius: RIFT_POINT_BURST_RADIUS,
+      lifetime: config.riftLifetime
+    });
     return;
   }
-  if (state.scars.length < RIFT_SWINGS) return;
 
+  // 第 5 刀：於玩家當下位置原地釘住正五芒星，開始 0.30s 描繪 → 0.40s 發光 → 0.40s 爆發
   const scars = state.scars;
   state.scars = [];
 
-  const candidates = [];
   let totalDamage = 0;
-  for (const mark of scars) {
-    totalDamage += mark.damage;
-    for (const shape of mark.shapes) {
-      if (shape.kind === "point") candidates.push({ x: shape.x, y: shape.y });
-    }
-  }
-  const pentagram = selectPentagramVertices(candidates);
-  if (!pentagram) return;
+  for (const mark of scars) totalDamage += mark.damage;
 
-  const { points, center } = pentagram;
+  const center = { x: player.x, y: player.y };
+  const points = buildRegularPentagram(center, RIFT_PENTAGRAM_RADIUS);
   const edges = PENTAGRAM_EDGE_INDICES.map(([a, b]) => ({ from: points[a], to: points[b] }));
   const damage = (totalDamage / scars.length) * riftRatio(rank);
   const stage = game.stageId;
@@ -287,34 +258,14 @@ function riftSlash(game, snapshot, rank) {
     burstDuration: RIFT_BURST_DURATION
   });
 
-  // 0.30s 一筆畫完 + 0.40s 點線雙色噴發後，於 0.70s 大爆發瞬間結算 5 圓點＋5 線段實質傷害
+  // 0.70s 大爆發瞬間，依精準 10 頂點正五芒星實際面積結算傷害
   const detonate = () => {
     if (!stillFighting(game, stage)) return;
-    const seen = new Set();
-    // 1. 5 個大範圍洋紅頂點圓形爆發判定
-    for (const pt of points) {
-      for (const enemy of enemiesInCircle(game, pt.x, pt.y, RIFT_POINT_BURST_RADIUS)) {
-        if (seen.has(enemy) || !alive(enemy)) continue;
-        seen.add(enemy);
-        game.damageEnemy(enemy, damage, {
-          src: QUICKEN_ID, part: "Rift Slash", mochiDerived: true,
-          fromX: pt.x, fromY: pt.y
-        });
-      }
-    }
-    // 2. 5 條青藍次元光刃線段爆發判定
-    for (const { from, to } of edges) {
-      const length = Math.hypot(to.x - from.x, to.y - from.y);
-      if (length < 1) continue;
-      const direction = unit(to.x - from.x, to.y - from.y);
-      for (const enemy of enemiesInLine(game, from.x, from.y, direction, length, RIFT_LINE_HALF_WIDTH)) {
-        if (seen.has(enemy) || !alive(enemy)) continue;
-        seen.add(enemy);
-        game.damageEnemy(enemy, damage, {
-          src: QUICKEN_ID, part: "Rift Slash", mochiDerived: true,
-          fromX: from.x, fromY: from.y
-        });
-      }
+    for (const enemy of enemiesInPentagram(game, center, RIFT_PENTAGRAM_RADIUS)) {
+      game.damageEnemy(enemy, damage, {
+        src: QUICKEN_ID, part: "Rift Slash", mochiDerived: true,
+        fromX: center.x, fromY: center.y
+      });
     }
   };
   if (typeof game.schedule === "function") {
