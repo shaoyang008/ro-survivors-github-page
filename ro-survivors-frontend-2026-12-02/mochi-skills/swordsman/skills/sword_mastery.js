@@ -29,7 +29,7 @@ export function registerSwordMastery(native) {
   native.skillTags[id] = ["melee", "single", "physical", "neutral"];
   native.skillUpgrades[id] = [];
   native.deityEffects[id] = [{
-    text: () => "Finishing Slash: finish the combo or send unused strikes forward as a sword wave.",
+    text: rank => `Finishing Slash: basic attacks have a ${Math.round((0.15 + 0.03 * Math.max(0, rank - 1)) * 100)}% chance to trigger Sword Mastery (no cooldown, cannot self-trigger). Finish the combo or send unused strikes forward as a sword wave.`,
     mod() {}
   }];
 
@@ -154,4 +154,19 @@ export function registerSwordMastery(native) {
       return skill;
     });
   native.skills[id].weapons = [...SWORD_WEAPONS];
+}
+
+// Deity hook: basic attacks with a sword have a chance to auto-proc Sword Mastery.
+const SWORD_MASTERY_PROC_BASE = 0.15;
+const SWORD_MASTERY_PROC_PER_RANK = 0.03;
+export function swordMasteryBasicProc(game, enemy, damage, hit) {
+  if (damage <= 0 || !wieldsSword(game) || game.mochiVisualOnly) return;
+  if (!hit || hit.src !== game.basicAttack || hit.part || hit.final || hit.sourceCast || hit.mochiDerived) return;
+  const rank = game.runItems?.deityLevel?.(id) ?? 0;
+  if (rank <= 0) return;
+  const chance = SWORD_MASTERY_PROC_BASE + SWORD_MASTERY_PROC_PER_RANK * (rank - 1);
+  if (Math.random() >= chance) return;
+  const skill = game.weapons?.find(w => w.id === id);
+  if (!skill || !enemy || enemy.dead || enemy.removed || enemy.hp <= 0) return;
+  skill.fire(game, { kind: "enemy", e: enemy, all: [enemy], only: true });
 }
