@@ -118,7 +118,7 @@ export const createTalentTree = native => {
         rank => ({ weaken: 0.05 * rank, weakenTime: 5 }),
         rank => text("hit.weaken", { skill: skillName("brandish_spear"), n: 5 * rank }))), "brandish_mark"),
       at(9, 4, "skirmish", final("brandish_spear", "skirmish", "ms_parrying", "knightSkirmish",
-        () => text("talent.skirmish", { d: brandish.skirmishDuration, p: percent(brandish.skirmishDamage) })), "brandish_weaken")
+        () => text("talent.skirmish", { d: brandish.skirmishDuration, p: percent(brandish.skirmishDamage), i: brandish.skirmishHitInterval })), "brandish_weaken")
     ]),
 
     branch(1, "kn_spearmastery", ["pierce.multi", "pierce.sweep", "spear_boomerang.recall", "spear_boomerang.cloud"], [

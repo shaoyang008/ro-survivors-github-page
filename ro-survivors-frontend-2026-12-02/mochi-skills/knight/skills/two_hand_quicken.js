@@ -1,7 +1,7 @@
 import { twoHandQuickenConfig as config, TWO_HAND_SWORD } from "../config.js";
-import { alive, enemiesInCircle, enemiesInLine, unit } from "../mechanics/geometry.js";
-import { knightState } from "../mechanics/state.js";
-import { deityRank, derivedHit, meleeBasic, stillFighting, talent } from "../mechanics/skill.js";
+import { alive, enemiesInCircle, enemiesInLine, unit } from "../mechanics.js";
+import { knightState } from "../mechanics.js";
+import { deityRank, derivedHit, meleeBasic, stillFighting, talent } from "../mechanics.js";
 import { showFocusSlash, showQuickenCast, showRiftBurst, showRiftScar, showRiposte } from "../vfx-hooks.js";
 import { defineKnightSkill, deityText, message, percent } from "./shared.js";
 

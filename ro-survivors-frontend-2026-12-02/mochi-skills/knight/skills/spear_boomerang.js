@@ -1,7 +1,7 @@
 import { spearBoomerangConfig as config, SPEAR } from "../config.js";
-import { alive } from "../mechanics/geometry.js";
-import { knightState } from "../mechanics/state.js";
-import { deityRank, stillFighting, talent } from "../mechanics/skill.js";
+import { alive } from "../mechanics.js";
+import { knightState } from "../mechanics.js";
+import { deityRank, stillFighting, talent } from "../mechanics.js";
 import {
   showCloudPiercerGrowth,
   showSpearFlight,

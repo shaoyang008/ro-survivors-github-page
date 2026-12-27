@@ -1,8 +1,8 @@
 import { spearStabConfig as config, SPEAR } from "../config.js";
 import { knightMessage } from "../i18n.js";
-import { KNIGHT_LANGUAGES } from "../locales.js";
-import { alive, enemiesInCircle, enemiesInCone, enemiesInLine, unit } from "../mechanics/geometry.js";
-import { deityRank, derivedHit, stillFighting, withDynamicCards } from "../mechanics/skill.js";
+import { KNIGHT_LANGUAGES } from "../i18n.js";
+import { alive, enemiesInCircle, enemiesInCone, enemiesInLine, unit } from "../mechanics.js";
+import { deityRank, derivedHit, stillFighting, withDynamicCards } from "../mechanics.js";
 import {
   showPiercingBlast,
   showSpearStabOrb,

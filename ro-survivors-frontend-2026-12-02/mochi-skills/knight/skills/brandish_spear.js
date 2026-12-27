@@ -1,7 +1,7 @@
 import { brandishSpearConfig as config } from "../config.js";
-import { alive, enemiesInCone, facing } from "../mechanics/geometry.js";
-import { knightState } from "../mechanics/state.js";
-import { deityRank, derivedHit, stillFighting, withDynamicCards } from "../mechanics/skill.js";
+import { alive, enemiesInCone, facing } from "../mechanics.js";
+import { knightState } from "../mechanics.js";
+import { deityRank, derivedHit, stillFighting, withDynamicCards } from "../mechanics.js";
 import {
   dismissWingRiderPhantoms,
   ensureWingRiderPhantoms,
@@ -20,7 +20,7 @@ const wingRatio = rank => config.wingDamage + config.wingDamagePerRank * (rank -
 
 // Skirmish burst wave interval (seconds): resets `seen` so bosses / stationary targets
 // can take repeated burst waves within a single cast as duration scales up.
-const skirmishHitInterval = () => config.skirmishHitInterval ?? 0.4;
+const skirmishHitInterval = () => config.skirmishHitInterval ?? 1;
 // Caps duration card scaling so duration cards do not overflow infinitely past cooldown.
 const DURATION_CARD_CAP = config.durationCardCap ?? 4;
 const MAX_DURATION_BONUS = config.maxDurationBonus ?? 1.2;

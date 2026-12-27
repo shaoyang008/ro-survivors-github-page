@@ -2,7 +2,7 @@
 // native Knight skills exist and before the native Knight tree is registered.
 import { registerBasicAttackSpeedBonus } from "../engine/basic-attack.js";
 import { onPlayerMoved } from "../engine/movement.js";
-import { resetKnightState } from "./mechanics/state.js";
+import { resetKnightState } from "./mechanics.js";
 import { bowlingRhythmHit, registerBowlingBash } from "./skills/bowling_bash.js";
 import { brandishTick, registerBrandishSpear } from "./skills/brandish_spear.js";
 import { registerRiding, ridingHurt, ridingMoved, ridingStats, ridingTick } from "./skills/riding.js";

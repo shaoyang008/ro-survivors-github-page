@@ -1,8 +1,8 @@
 import { bowlingBashConfig as config } from "../config.js";
 import { activeLaunch, canLaunch, endFlight, launchEnemy, remainingDistance } from "../../engine/launch.js";
-import { alive, enemiesInCircle, enemiesInCone, side, unit } from "../mechanics/geometry.js";
-import { knightState } from "../mechanics/state.js";
-import { deityRank, equipped, exactHit, talent } from "../mechanics/skill.js";
+import { alive, enemiesInCircle, enemiesInCone, side, unit } from "../mechanics.js";
+import { knightState } from "../mechanics.js";
+import { deityRank, equipped, exactHit, talent } from "../mechanics.js";
 import {
   showBowlingBashCollision, showBowlingBashLaunch, showBowlingBashSwing,
   showClashShockwave, showInertiaTransfer

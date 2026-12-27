@@ -27,7 +27,7 @@ export const twoHandQuickenConfig = Object.freeze({
   focusMaxSlashes: 3,
   focusInterval: 0.08,
   // Rift Slash (deity)
-  riftSwings: 4,
+  riftSwings: 5,
   riftLifetime: 6,
   riftDamage: 0.8,
   riftDamagePerRank: 0.15,
@@ -187,6 +187,7 @@ export const brandishSpearConfig = Object.freeze({
   // Skirmish
   skirmishDuration: 3,
   skirmishDamage: 1,
+  skirmishHitInterval: 1,
   skirmishTick: 0.1,
   skirmishKnock: 60,
   // Wing Riders (deity)
