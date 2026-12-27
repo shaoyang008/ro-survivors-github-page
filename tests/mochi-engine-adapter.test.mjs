@@ -31,8 +31,8 @@ test("lazy initialization and fail-fast missing binding", () => {
   const f=nativeFixture();
   const native=createEngineBindings(f.raw);
   assert.equal(f.reads(),0);
-  assert.equal(Object.keys(native).length,151);
-  for(const key of ["summonCreature","registerJobSkill","skillDamage","skillHit","groundRing","groundBurst","healEffect"])
+  assert.equal(Object.keys(native).length,154);
+  for(const key of ["summonCreature","registerJobSkill","skillDamage","skillHit","groundRing","persistentGroundRing","fallingBoltEffect","refreshLureTargets","groundBurst","healEffect"])
     assert.equal(typeof Object.getOwnPropertyDescriptor(native,key).get,"function");
   // These are constructed at the top of the original engine, before native
   // registry declarations. Neither constructor should dereference a binding.

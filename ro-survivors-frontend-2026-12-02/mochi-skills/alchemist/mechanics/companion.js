@@ -4,12 +4,13 @@ export function makeCompanion(engine, spec) {
       super(spec.id, engine.constant(spec.cd), (game, level, weapon) => weapon.act(game), spec.cards);
     }
     countUnit() { return spec.unit ?? super.countUnit(); }
+    targetInfo() { return spec.unit === "objetivo" ? {n: 1, grows: true} : super.targetInfo(); }
     finalCooldown(game) { return super.finalCooldown(game) / (1 + engine.talentValue(game, "homunHaste")); }
     ensurePet(game) {
       if (this.pet?.alive && !this.pet.effect.view.destroyed && game.fx.includes(this.pet.effect)) return this.pet;
       this.retire(game);
       this.pet = engine.summonCreature(game, {
-        sheet: this.id, controlled: true, scale: .9, x: game.player.x - 40, y: game.player.y + 18,
+        sheet: this.id, controlled: true, scale: 1.125, x: game.player.x - 40, y: game.player.y + 18,
         life: Infinity, every: 1, follow: true
       });
       return this.pet;
@@ -23,14 +24,13 @@ export function makeCompanion(engine, spec) {
     destroy(game) { this.retire(game); super.destroy(game); }
     act(game) {
       const pet = this.ensurePet(game);
-      const active = () => pet.alive && !game.player.dead && game.weapons.includes(this);
+      const stage = game.stageId;
+      const active = () => pet.alive && game.state !== "over" && game.stageId === stage && !game.player.dead && game.weapons.includes(this);
       const nearby = radius => game.enemiesInRadius(pet.x, pet.y, radius).filter(e => !e.dead && !e.removed);
-      const repeat = strike => {
-        strike();
-        const extra = Math.floor(this.mod(game).count);
-        for (let i = 1; i <= extra; i++) game.schedule(.12 * i, () => { if (active()) strike(); });
-      };
-      return spec.act({game, pet, weapon: this, engine, nearby, repeat, active});
+      const mod = this.mod(game);
+      // Like native single/multi skills, objetivo is the COUNT card unit, not a hit count.
+      const targetCount = Math.max(1, Math.round(1 + mod.count + (mod.targets ?? 0) + (this.up?.targets ?? 0)));
+      return spec.act({game, pet, weapon: this, engine, nearby, targetCount, active});
     }
   };
 }

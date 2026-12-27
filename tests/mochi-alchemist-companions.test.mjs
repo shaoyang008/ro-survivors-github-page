@@ -1,34 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {registerPets, petId, isPet, restorePetIds, chooseHomunculusForm} from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/bridge.js";
-import {spawnMochiProjectile} from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/projectile.js";
 
 function fixture(id) {
-  const definitions=new Map(), enemies=[{x:100,y:50},{x:1,y:0}], tasks=[], hits=[], projectiles=[];
+  const definitions=new Map(), enemies=[{x:100,y:50},{x:1,y:0}], tasks=[], hits=[], visuals=[], sounds=[];
   const game={time:0, player:{x:0,y:0}, weapons:[], fx:[], stats:{matk:150,areaMult:1},
-    enemiesInRadius:()=>enemies, schedule:(delay,fn)=>tasks.push({delay,fn}),
-    addFx(){}, damageEnemy:(enemy,n,options)=>hits.push({enemy,n,options}),
-    addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;},
-    queueMochiProjectile:factory=>projectiles.push(factory())};
+    enemiesInRadius:()=>enemies, schedule:(delay,fn)=>tasks.push({time:game.time+delay,fn}),
+    addFx(fx){visuals.push(fx);}, shake(){}, damageEnemy:(enemy,n,options)=>hits.push({enemy,n,options}),
+    addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;}};
   class Weapon {
-    constructor(id,cd,fire,cards){Object.assign(this,{id,cards});}
+    constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0}});}
     mod(){return {count:2,duration:.5,area:0};}
-    eff(){return 6;}
+    eff(){return 8;}
     destroy(){}
   }
-  class Projectile {constructor(view,x,y,vx,vy,damage,config){this.config=config;}}
   const engine={translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
     skillUpgrades:{aqua_benedicta:[{key:"heal",base:6,step:1.5}]},
     registerJobSkill:(id,name,icon,metadata,desc,make)=>definitions.set(id,{name,metadata,make}),
-    summonCreature(g,options){const effect={view:{}};g.fx.push(effect);return {effect,alive:true,x:0,y:0,attack(){}};},
+    summonCreature(g,options){const effect={view:{}};g.fx.push(effect);return {effect,alive:true,x:0,y:0,scale:options.scale,attack(){}};},
     skillHit:(g,w,options)=>({...options,src:w.id}),skillDamage:(g,w,n)=>n,
     hitEffect(){},groundRing(){},groundBurst(){},healEffect(){},
-    spawnProjectile:(g,options)=>spawnMochiProjectile(g,options,Projectile,()=>({}))};
+    sound:{play:id=>sounds.push(id)},persistentGroundRing:(g,p,r,c,ms)=>visuals.push({r,ms}),
+    refreshLureTargets:(g,set)=>enemies.filter(e=>!e.def?.boss).forEach(e=>set.add(e)),
+    effectTexture:id=>id, fallingBoltEffect:(x,y,textures,ms)=>({x,y,textures,ms}),
+    spriteEffect:(id,x,y)=>({id,x,y})};
   registerPets(engine);
   const def=definitions.get(id),weapon=def.make();
   game.weapons.push(weapon);
-  const drain=()=>{while(tasks.length)tasks.shift().fn();};
-  return {game,engine,weapon,def,enemies,hits,projectiles,drain};
+  const drain=()=>{while(tasks.length){tasks.sort((a,b)=>a.time-b.time);const task=tasks.shift();game.time=task.time;task.fn();}};
+  return {game,engine,weapon,def,enemies,hits,visuals,sounds,drain};
 }
 test("one selection consumes one card, preserves a new save and upgrades a legacy slot",()=>{
   let count=0,picker;const game={skillLevel:()=>0};
@@ -40,28 +40,56 @@ test("one selection consumes one card, preserves a new save and upgrades a legac
   assert.equal(converted.slots[0],"homun_vanilmirth");assert.equal(restorePetIds(converted),converted);
   assert.equal(legacy.slots[0],card.id);assert.equal(isPet("homun_missing"),false);
 });
-test("Filir keeps one native anchor and all hits target the closest enemy",()=>{
+test("Filir COUNT cards add distinct closest targets, never repeated hits",()=>{
   const {game,weapon,enemies,hits,drain,engine,def}=fixture("homun_filir");
   assert.equal(engine.translations["zh-TW"][def.name],"人工生命體:飛裡勒");
-  assert.deepEqual(weapon.cards,["dmg","cd","count"]);weapon.act(game);drain();
-  assert.equal(hits.length,3);assert.ok(hits.every(h=>h.enemy===enemies[1]&&h.options.critBonus===.2));
-  weapon.ensurePet(game);assert.equal(game.fx.length,1);weapon.act(game);weapon.destroy(game);drain();assert.equal(hits.length,3);
+  assert.deepEqual(weapon.cards,["dmg","cd","count"]);
+  assert.equal(weapon.countUnit(),"objetivo");
+  weapon.act(game);drain();
+  assert.deepEqual(hits.map(h=>h.enemy),[enemies[1],enemies[0]]);
+  assert.ok(hits.every(h=>h.options.critBonus===.2&&h.n===90));
+  assert.equal(weapon.ensurePet(game).scale,1.125);assert.equal(game.fx.length,1);
+  enemies.splice(0,1);weapon.act(game);drain();assert.equal(hits.length,3);
+  weapon.act(game);weapon.destroy(game);drain();assert.equal(hits.length,3);
 });
-test("Vanilmirth creates native single-target projectiles with elemental hit metadata",()=>{
-  const {game,weapon,enemies,projectiles,drain}=fixture("homun_vanilmirth");weapon.act(game);drain();
-  assert.equal(projectiles.length,3);assert.ok(projectiles.every(p=>p.mochiLockedTarget===enemies[0]&&p.config.hitOpts.elementOverride==="fire"));
+test("Vanilmirth bolts fall vertically on distinct targets, rank grows pulse count separately",()=>{
+  const {game,weapon,enemies,visuals,hits,drain}=fixture("homun_vanilmirth");
+  assert.equal(weapon.countUnit(),"objetivo");
+  weapon.act(game);assert.equal(hits.length,0);drain();
+  assert.equal(visuals.length,2);
+  assert.ok(visuals.every(fx=>fx.textures[0]==="tex_firebolt1"&&fx.ms===450));
+  assert.deepEqual(hits.map(h=>h.enemy),enemies);
+  assert.ok(hits.every(h=>h.options.elementOverride==="fire"&&!h.options.burn&&!h.options.slow));
+  weapon.rank=5;weapon.act(game);drain();
+  assert.equal(hits.length,6); // two targets * two pulses, not four separate targets
   enemies.length=0;assert.equal(weapon.act(game),false);
 });
 test("Amistr respects an occupied lure and only clears its own lure",()=>{
-  const {game,weapon,hits,drain}=fixture("homun_amistr");const vendor={};game.lure=vendor;
+  const {game,weapon,hits,visuals,sounds,drain}=fixture("homun_amistr");const vendor={};game.lure=vendor;
   assert.equal(weapon.act(game),false);assert.equal(game.lure,vendor);game.lure=null;
-  weapon.act(game);assert.equal(game.lure.r,155);assert.equal(hits.length,0);game.lure=vendor;drain();
-  assert.equal(game.lure,vendor);assert.equal(hits.length,2);
+  weapon.act(game);assert.equal(game.lure.r,241.5);assert.equal(game.lure.only.size,2);assert.deepEqual(visuals[0],{r:241.5,ms:5250});assert.equal(hits.length,0);game.lure=vendor;drain();
+  assert.equal(game.lure,vendor);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n>115));assert.deepEqual(sounds,["ef_beginspell","ef_magnumbreak"]);
+});
+test("Amistr normal expiry clears the lure, and retirement cancels pending damage",()=>{
+  const {game,weapon,hits,drain}=fixture("homun_amistr");
+  weapon.act(game);drain();
+  assert.equal(game.lure,null);assert.equal(hits.length,2);
+  weapon.act(game);weapon.destroy(game);drain();
+  assert.equal(game.lure,null);assert.equal(hits.length,2);
+});
+test("Vanilmirth ice and lightning use the native visuals without innate elemental statuses",()=>{
+  for(const [random,element,visual] of [[.4,"water","tex_icearrow"],[.9,"wind","str_lightning"]]){
+    const {game,weapon,engine,visuals,hits,drain}=fixture("homun_vanilmirth");
+    engine.combatRandom=()=>random;
+    weapon.act(game);drain();
+    assert.ok(hits.every(h=>h.options.elementOverride===element&&!h.options.slow&&!h.options.freeze&&!h.options.burn));
+    assert.ok(visuals.every(fx=>(fx.id??fx.textures[0])===visual));
+  }
 });
 test("Lif uses native heal upgrades, party range and regeneration duration",()=>{
   const {game,weapon,def}=fixture("homun_lif");assert.deepEqual(weapon.cards,["cd","duration"]);
-  assert.equal(def.metadata.effects[0].key,"heal");weapon.act(game);
-  assert.deepEqual(game.buff,["regen",12,6,"homun_lif"]);assert.deepEqual(game.message.area,[0,0,280]);assert.deepEqual(game.message.buffs,[["regen",12,6]]);
+  assert.equal(def.metadata.effects[0].key,"heal");assert.equal(def.metadata.effects[0].base,8);weapon.act(game);
+  assert.deepEqual(game.buff,["regen",16,7.5,"homun_lif"]);assert.deepEqual(game.message.area,[0,0,280]);assert.deepEqual(game.message.buffs,[["regen",16,7.5]]);
 });
 
 test("native summon controls use i5 follow, timing, animation and retirement", async () => {
