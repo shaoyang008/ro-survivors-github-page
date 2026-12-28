@@ -12,8 +12,14 @@ export function registerPets(engine) {
     const name = "Homunculus:" + form.name;
     engine.translations["zh-TW"][name] = "人工生命體:" + form.zhName;
     engine.translations["zh-TW"][form.description] = form.zhDescription;
+    // Evolution is owned by the existing single-skill deity slot.
+    engine.translations["zh-TW"][form.evolution.text] = form.evolution.zhText;
+    engine.deityEffects[form.id] = [
+      form.id === "homun_lif" ? engine.deityHaste(.06) : engine.deityDamage(.15),
+      {text: () => form.evolution.text, mod() {}}
+    ];
     engine.registerJobSkill(form.id, name, "am_callhomun", {
-      cd: form.cd, type: form.type, tags: form.tags, effects: form.effects?.(engine)
+      cd: form.cd, type: form.type, tags: [...form.tags.filter(tag => tag !== "physical" && tag !== "magic"), "hybrid"], effects: form.effects?.(engine)
     }, () => form.description, () => makeCompanion(engine, form), 6);
   }
 }

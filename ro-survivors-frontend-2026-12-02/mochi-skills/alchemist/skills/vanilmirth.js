@@ -20,6 +20,36 @@ export const vanilmirth = {
   description: "Casts random elemental bolts from above on distinct targets. Every four skill upgrades add one hit per target.",
   zhDescription: "對不同敵人施放由上方落下的隨機元素箭。每四次技能升級增加每個目標一段攻擊；目標數卡只增加攻擊對象。",
   type: "multi", cd: 2.4, tags: ["multi", "magic"], cards: ["dmg", "cd", "count"], unit: "objetivo",
+  evolution: {
+    cd: 8,
+    text: "Evolution: elemental bombs hit an area. Deity ranks expand the blast.",
+    zhText: "進化：投擲元素炸彈，目標數增加炸彈數，神祇等級擴大爆炸範圍。",
+    act({game, pet, weapon, engine, nearby, targetCount, active, deityRank}) {
+      const pool = nearby(380), targets = [];
+      while (pool.length && targets.length < targetCount) {
+        targets.push(pool.splice(Math.floor(engine.combatRandom(game) * pool.length), 1)[0]);
+      }
+      if (!targets.length) return false;
+      const radius = (85 + 12 * deityRank) * game.stats.areaMult * (1 + weapon.mod(game).area);
+      const colors = {fire: 0xf18b57, water: 0x83c9ff, wind: 0xe9da61};
+      pet.attack(targets[0]);
+      for (const {x, y} of targets) {
+        const elementOverride = elements[Math.floor(engine.combatRandom(game) * elements.length)];
+        engine.groundRing(game, {x, y}, radius, colors[elementOverride]);
+        game.schedule(.45, () => {
+          if (!active()) return;
+          game.addFx(engine.groundBurst(game, x, y, radius));
+          engine.sound.play("ef_magnumbreak", .4, 3);
+          for (const enemy of game.enemiesInRadius(x, y, radius)) {
+            if (enemy.dead || enemy.removed) continue;
+            game.damageEnemy(enemy, engine.skillDamage(game, weapon, 100),
+              engine.skillHit(game, weapon, {elementOverride, fromX: x, fromY: y}));
+          }
+        });
+      }
+      return true;
+    }
+  },
   act({game, pet, weapon, engine, nearby, targetCount, active}) {
     const pool = nearby(380);
     const targets = [];

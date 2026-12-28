@@ -65,3 +65,16 @@ test("self potions keep the existing healing cap and buff, while regular support
   const legacy={src:'heal',heal:100};assert.equal(consumePartySupport(g,legacy),legacy);
   for(const amount of [NaN,Infinity,-1,0]){applyPartyPotion(g,{self:false,mid:2},amount);assert.equal(packets.length,0);}
 });
+
+test("Lif emergency heal uses the targeted transport without widening Potion Pitcher",()=>{
+  const {game:caster,packets,mate}=game();
+  caster.hp=50;caster.coop.mates.set(2,mate(45,100));caster.coop.mates.set(3,mate(35,100,621));
+  const chosen=partyPotionTarget(caster,.5);assert.equal(chosen.mid,2);
+  applyPartyPotion(caster,chosen,70,0,"homun_lif");
+  assert.equal(validateBattleData({k:"help",x:100,y:100,h:packets[0]}),true);
+  const {game:recipient}=game();recipient.coop.me=2;
+  const {game:other}=game();other.coop.me=3;
+  assert.equal(consumePartySupport(other,packets[0]),null);
+  assert.deepEqual(consumePartySupport(recipient,packets[0]),{src:"homun_lif",heal:70,buffs:[]});
+  assert.equal(consumePartySupport(recipient,packets[0]),null);
+});
