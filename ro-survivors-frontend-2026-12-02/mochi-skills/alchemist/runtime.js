@@ -14,10 +14,11 @@ export function registerPets(engine) {
     engine.translations["zh-TW"][form.description] = form.zhDescription;
     // Evolution is owned by the existing single-skill deity slot.
     engine.translations["zh-TW"][form.evolution.text] = form.evolution.zhText;
-    engine.deityEffects[form.id] = [
-      form.id === "homun_lif" ? engine.deityHaste(.06) : engine.deityDamage(.15),
-      {text: () => form.evolution.text, mod() {}}
-    ];
+    // Filir's extra hit count itself supplies its deity damage scaling.
+    const damage = form.evolution.deityDamage ?? .15;
+    const growth = form.id === "homun_lif" ? [engine.deityHaste(.06)]
+      : damage > 0 ? [engine.deityDamage(damage)] : [];
+    engine.deityEffects[form.id] = [...growth, {text: () => form.evolution.text, mod() {}}];
     engine.registerJobSkill(form.id, name, "am_callhomun", {
       cd: form.cd, type: form.type, tags: [...form.tags.filter(tag => tag !== "physical" && tag !== "magic"), "hybrid"], effects: form.effects?.(engine)
     }, () => form.description, () => makeCompanion(engine, form), 6);

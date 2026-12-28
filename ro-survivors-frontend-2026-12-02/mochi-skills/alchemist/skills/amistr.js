@@ -54,19 +54,25 @@ export const amistr = {
     }
     const from = {x:pet.x,y:pet.y}, d = Math.max(1,distance(best)), travel = Math.min(reach,d);
     const to = {x:from.x+(best.x-from.x)*travel/d,y:from.y+(best.y-from.y)*travel/d};
-    const vx = to.x-from.x, vy = to.y-from.y, len2 = vx*vx+vy*vy;
     const width = 45 * game.stats.areaMult * (1 + mod.area);
     pet.attack(to,true); pet.holdUntil = game.time + .3 + duration;
     engine.sound.play("ef_bash", .5, 2);
     game.schedule(.3, () => {
       if (!active()) return;
       if (game.lure) { pet.holdUntil = game.time; return; }
-      for (const enemy of game.enemiesInRadius((from.x+to.x)/2,(from.y+to.y)/2,travel/2+width)) {
+      // Resolve the swept path once, at arrival, using the companion's actual
+      // dash endpoint. Knock to the sides (native Cart Rush convention).
+      const end = {x: pet.x, y: pet.y};
+      const dx = end.x-from.x, dy = end.y-from.y, length = Math.hypot(dx,dy);
+      const squared = length*length;
+      for (const enemy of game.enemiesInRadius((from.x+end.x)/2,(from.y+end.y)/2,length/2+width)) {
         if (enemy.dead || enemy.removed) continue;
-        const u = len2 ? Math.max(0,Math.min(1,((enemy.x-from.x)*vx+(enemy.y-from.y)*vy)/len2)) : 0;
-        if (Math.hypot(enemy.x-from.x-u*vx,enemy.y-from.y-u*vy)>width) continue;
+        const u = squared ? Math.max(0,Math.min(1,((enemy.x-from.x)*dx+(enemy.y-from.y)*dy)/squared)) : 0;
+        if (Math.hypot(enemy.x-from.x-u*dx,enemy.y-from.y-u*dy)>width) continue;
+        const side = Math.sign(dx*(enemy.y-from.y)-dy*(enemy.x-from.x)) || 1;
+        const ux = length ? -dy*side/length : 1, uy = length ? dx*side/length : 0;
         game.damageEnemy(enemy,engine.skillDamage(game,weapon,65+5*deityRank),
-          engine.skillHit(game,weapon,{knock:70+10*deityRank,fromX:from.x,fromY:from.y}));
+          engine.skillHit(game,weapon,{knock:70+10*deityRank,fromX:enemy.x-ux*10,fromY:enemy.y-uy*10}));
       }
       startLure();
     });

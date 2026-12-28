@@ -1,4 +1,5 @@
 const elements = ["fire", "water", "wind"];
+const pulseCount = weapon => 1 + Math.floor((Math.max(weapon.rank ?? 1, weapon.level ?? 1) - 1) / 4);
 
 // Native Fire Bolt / Cold Bolt / Lightning Bolt presentation, without their status effects.
 export function elementalArrow(game, engine, target, element) {
@@ -17,13 +18,13 @@ export function elementalArrow(game, engine, target, element) {
 
 export const vanilmirth = {
   id: "homun_vanilmirth", name: "Vanilmirth", zhName: "巴尼米勒斯",
-  description: "Casts random elemental bolts from above on distinct targets. Every four skill upgrades add one hit per target.",
-  zhDescription: "對不同敵人施放由上方落下的隨機元素箭。每四次技能升級增加每個目標一段攻擊；目標數卡只增加攻擊對象。",
-  type: "multi", cd: 2.4, tags: ["multi", "magic"], cards: ["dmg", "cd", "count"], unit: "objetivo",
+  description: "Casts random elemental bolts from above on up to three distinct targets. Every four skill upgrades add one hit per target.",
+  zhDescription: "對最多三個不同敵人施放由上方落下的隨機元素箭。每四次技能升級增加每個目標一段攻擊；目標數卡只增加攻擊對象。",
+  type: "multi", cd: 2.4, tags: ["multi", "magic"], cards: ["dmg", "cd", "count"], unit: "objetivo", baseTargets: 3,
   evolution: {
-    cd: 8,
-    text: "Evolution: elemental bombs hit an area. Deity ranks expand the blast.",
-    zhText: "進化：投擲元素炸彈，目標數增加炸彈數，神祇等級擴大爆炸範圍。",
+    replace: true, cd: 3.2, baseTargets: 1,
+    text: "Evolution: one elemental bomb replaces ordinary bolts; target upgrades add bombs, skill ranks increase damage and deity ranks expand the blast.",
+    zhText: "進化：以一顆元素炸彈取代元素箭；目標數強化增加炸彈數，技能等級提高傷害，神祇等級擴大爆炸範圍。",
     act({game, pet, weapon, engine, nearby, targetCount, active, deityRank}) {
       const pool = nearby(380), targets = [];
       while (pool.length && targets.length < targetCount) {
@@ -42,7 +43,7 @@ export const vanilmirth = {
           engine.sound.play("ef_magnumbreak", .4, 3);
           for (const enemy of game.enemiesInRadius(x, y, radius)) {
             if (enemy.dead || enemy.removed) continue;
-            game.damageEnemy(enemy, engine.skillDamage(game, weapon, 100),
+            game.damageEnemy(enemy, engine.skillDamage(game, weapon, 80 * pulseCount(weapon)),
               engine.skillHit(game, weapon, {elementOverride, fromX: x, fromY: y}));
           }
         });
@@ -58,7 +59,7 @@ export const vanilmirth = {
     }
     if (!targets.length) return false;
     pet.attack(targets[0]);
-    const hits = 1 + Math.floor((Math.max(weapon.rank ?? 1, weapon.level ?? 1) - 1) / 4);
+    const hits = pulseCount(weapon);
     for (const target of targets) {
       const elementOverride = elements[Math.floor(engine.combatRandom(game) * elements.length)];
       for (let i = 0; i < hits; i++) {

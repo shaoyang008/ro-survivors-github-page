@@ -10,12 +10,12 @@ function fixture(id) {
     addFx(fx){visuals.push(fx);}, shake(){}, damageEnemy:(enemy,n,options)=>hits.push({enemy,n,options}),
     healPlayer(n){this.healed=n;}, addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;}};
   class Weapon {
-    constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0}});}
-    mod(){return {count:2,duration:.5,area:0};}
+    constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0},baseCd:cd,fire,timer:0});}
+    mod(){return {count:this.count ?? 2,duration:.5,area:0};}
     eff(){return 8;}
     power(){return 2;}
-    finalCooldown(){return 10;}
-    update(){}
+    finalCooldown(){return this.baseCd(1)/(1+(this.haste??0));}
+    update(dt,g){this.timer-=dt;if(this.timer<=0&&this.fire(g,1,this))this.timer=this.finalCooldown(g);}
     destroy(){}
   }
   const engine={deityEffects:{},deityDamage:n=>({damage:n}),deityHaste:n=>({haste:n}),talentValue:()=>0,translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
@@ -122,21 +122,32 @@ test("only the chosen deity evolves the existing companion; deity rank upgrades 
   assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("physical"));
   const initial=weapon.ensurePet(game);assert.equal(initial.sheet,"homun_filir");
   setDeity(1);const evolved=weapon.ensurePet(game);assert.equal(initial.alive,false);assert.equal(evolved.sheet,"homun_filir_h");
-  setDeity(5);assert.equal(weapon.ensurePet(game),evolved);assert.equal(engine.deityEffects.homun_filir[0].damage,.15);
+  setDeity(5);assert.equal(weapon.ensurePet(game),evolved);assert.equal(engine.deityEffects.homun_filir.length,1);
 });
-test("Filir evolution respects highest tier, distinct target count, rank hit count and separate cooldown",()=>{
-  const {game,weapon,enemies,hits,drain,setDeity}=fixture("homun_filir");
+test("Filir evolution replaces its native cast; no separate clock, no overlap at high haste",()=>{
+  const {game,weapon,enemies,hits,drain,setDeity,tasks}=fixture("homun_filir");
   enemies[0].def={boss:"mini"};enemies[1].def={boss:"mvp"};enemies.push({x:0,y:0,elite:true},{x:0,y:1});
-  setDeity(2);weapon.update(.01,game);const ready=weapon.evolutionReadyAt;assert.ok(ready>0);
+  assert.equal(weapon.finalCooldown(game),1.5);
+  setDeity(2);weapon.haste=5;weapon.update(.01,game);
+  assert.ok(Math.abs(weapon.finalCooldown(game)-.4)<1e-9);
+  assert.ok(tasks.every(t=>t.time<weapon.finalCooldown(game)));
+  assert.equal(weapon.evolutionReadyAt,undefined);
   weapon.update(.01,game);drain();assert.equal(hits.length,27);
   assert.deepEqual(hits.slice(0,3).map(h=>h.enemy),[enemies[1],enemies[0],enemies[2]]);
-  assert.ok(hits.every(h=>h.options.bleed===.15));assert.equal(weapon.evolutionReadyAt,ready);
+  assert.ok(hits.every(h=>h.options.bleed===.15&&h.n===34));
 });
-test("Vanilmirth evolution bombs use distinct positions, area and element without statuses",()=>{
-  const {game,weapon,visuals,hits,drain,setDeity,def}=fixture("homun_vanilmirth");
+test("Vanilmirth has three distinct base targets and one base bomb; target cards add either",()=>{
+  const {game,weapon,enemies,hits,drain,setDeity,def}=fixture("homun_vanilmirth");
   assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("magic"));
-  game.stats.areaMult=2;setDeity(3);weapon.update(.01,game);drain();
-  assert.equal(hits.length,4);assert.ok(hits.every(h=>h.options.elementOverride==="fire"&&!h.options.burn));
+  enemies.push({x:2,y:0},{x:3,y:0});weapon.count=0;
+  assert.deepEqual(weapon.targetInfo(),{n:3,grows:true});
+  weapon.act(game);drain();assert.equal(hits.length,3);
+  setDeity(3);weapon.rank=5;assert.ok(Math.abs(weapon.finalCooldown(game)-3.2)<1e-9);
+  // Mock enemiesInRadius returns four targets for each blast.
+  weapon.update(.01,game);drain();
+  assert.equal(hits.length,7);assert.ok(hits.slice(3).every(h=>h.n===160&&h.options.elementOverride==="fire"&&!h.options.burn));
+  assert.equal(weapon.evolutionReadyAt,undefined);
+  weapon.count=1;weapon.act(game);drain();assert.equal(hits.length,15);
 });
 test("Amistr evolved charge precedes its native lure, with knockback and retirement safety",()=>{
   const {game,weapon,hits,drain,setDeity}=fixture("homun_amistr");
