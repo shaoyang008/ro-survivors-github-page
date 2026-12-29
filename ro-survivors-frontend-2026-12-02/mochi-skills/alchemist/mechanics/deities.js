@@ -1,0 +1,143 @@
+import {isPet} from "../loadout.js";
+import {erosionMultiplier,recordErosion} from "./synergy.js";
+
+export const FILIR_MARK_RATIO=.30;
+export const DEITY_CYCLE=20;
+export const DEITY_WINDOW=10;
+export const LIF_STEALTH_SECONDS=2;
+export const LIF_HEAL_PER_RANK=.10;
+const states=new WeakMap();
+const installed=new WeakSet();
+const valid=(game,e)=>e&&!e.dead&&!e.removed&&!(e.hp<=0)&&!(e.hiddenUntil>game.time);
+const level=(game,id)=>game.runItems.deityLevel(id);
+function state(game) {
+  let s=states.get(game);
+  if (!s||s.stage!==game.stageId) states.set(game,s={stage:game.stageId,next:0});
+  return s;
+}
+const tier=e=>e.def?.boss==="mvp"?3:e.def?.boss?2:e.elite?1:0;
+export function markTarget(game,pet) {
+  return game.enemiesInRadius(pet.x,pet.y,300).filter(e=>valid(game,e))
+    .sort((a,b)=>tier(b)-tier(a))[0]??null;
+}
+export function lifHealMultiplier(game) {return 1+LIF_HEAL_PER_RANK*level(game,"homun_lif");}
+export function applyLeafVeil(game,seconds=LIF_STEALTH_SECONDS) {
+  if(game.player.dead || game.state==="over")return false;
+  // Native hiding already gives +30% movement speed and hides the player from enemy pursuit.
+  game.hiddenUntil=Math.max(game.hiddenUntil??0,game.time+seconds);
+  return true;
+}
+export function receiveLeafVeil(game,effect) {
+  if(effect?.src!=="homun_lif" || effect.homunLeafVeil!==LIF_STEALTH_SECONDS ||
+     !Array.isArray(effect.area)||effect.area.length!==3||!effect.area.every(Number.isFinite)||
+     effect.area[2]!==280 || (!game.standaloneParty&&!game.guildWar))return;
+  applyLeafVeil(game);
+}
+export function amistrWave(game,weapon,engine,point,radius) {
+  const rank=level(game,weapon.id);
+  if(!rank)return;
+  const amount=.12+.03*rank;
+  for(const e of game.enemiesInRadius(point.x,point.y,radius)) {
+    if(valid(game,e))e.addMark("homun_amistr",amount,game.time+5,game.time);
+  }
+  engine.groundRing(game,point,radius,0xb5c8f1);
+}
+
+const elements=["fire","water","wind"];
+const colors={fire:0xff8752,water:0x85cfff,wind:0xffe57f};
+const orbitPoint=(game,pet,start,i,r)=>{const a=(game.time-start)*Math.PI*1.5+i*Math.PI/2;return {x:pet.x+Math.cos(a)*r,y:pet.y+Math.sin(a)*r};};
+const orbitRadius=(game,weapon)=>90*game.stats.areaMult*(1+weapon.mod(game).area);
+function orbitFX(game,engine,weapon,s,i) {
+  // Native Pixi dependencies, world anchors, and native FX cleanup. No second renderer.
+  // Cosmetic failure must never interrupt the combat mechanic.
+  try {
+    const tex=engine.effectTexture("tex_pok1"); if(!tex)return;
+    const view=new engine.Container(), sprite=new engine.Sprite(tex);
+    sprite.anchor.set(.5);sprite.scale.set(.7);sprite.tint=colors[s.elements[i]];view.addChild(sprite);
+    const start=s.start,until=s.until;
+    const point=()=>orbitPoint(game,weapon.pet,start,i,orbitRadius(game,weapon));
+    game.addFx({view,upright:true,lift:18,anchor:{get x(){return point().x},get y(){return point().y}},
+      update(){return state(game)!==s||!weapon.pet?.alive||!game.weapons.includes(weapon)||game.time>=until||!level(game,weapon.id);}});
+  } catch(e) {console.warn("Homunculus orbit visual unavailable",e);}
+}
+function orbitTick(game,engine,weapon,s) {
+  if(game.time<s.scan)return;
+  s.scan=game.time+.10;
+  const pet=weapon.pet,r=orbitRadius(game,weapon),hitRadius=32*game.stats.areaMult*(1+weapon.mod(game).area);
+  for(let i=0;i<4;i++) {
+    const p=orbitPoint(game,pet,s.start,i,r);
+    for(const e of game.enemiesInRadius(p.x,p.y,hitRadius)) {
+      if(!valid(game,e)||game.time-(s.hits.get(e)??-Infinity)<1)continue;
+      s.hits.set(e,game.time);
+      game.damageEnemy(e,engine.skillDamage(game,weapon,18+4*level(game,weapon.id)),
+        engine.skillHit(game,weapon,{elementOverride:s.elements[i],fromX:p.x,fromY:p.y,mochiHomunSecondary:true,part:"Elemental Orbit"}));
+    }
+  }
+}
+export function tickDeities(game,engine) {
+  if(game.player.dead||game.state==="over")return;
+  const weapon=game.weapons.find(w=>isPet(w.id)&&level(game,w.id)>0);
+  if(!weapon?.pet?.alive)return;
+  const s=state(game);
+  if(s.id!==weapon.id){s.id=weapon.id;s.next=game.time;s.until=0;s.target=null;}
+  if(weapon.id==="homun_amistr")return; // tied to the taunt's release, not another clock
+  if(weapon.id==="homun_vanilmirth"&&game.time<s.until){orbitTick(game,engine,weapon,s);return;}
+  if(game.time<s.next)return;
+  if(weapon.id==="homun_filir") {
+    const target=markTarget(game,weapon.pet);if(!target)return;
+    s.target=target;s.until=game.time+DEITY_WINDOW;s.next=game.time+DEITY_CYCLE;
+    engine.groundRing(game,target,50,0xc63b69,600);
+  } else if(weapon.id==="homun_vanilmirth") {
+    if(!game.enemiesInRadius(weapon.pet.x,weapon.pet.y,orbitRadius(game,weapon)+100).some(e=>valid(game,e)))return;
+    s.start=game.time;s.until=game.time+DEITY_WINDOW;s.next=game.time+DEITY_CYCLE;s.scan=0;s.hits=new WeakMap();
+    s.elements=[...elements,elements[Math.floor(engine.combatRandom(game)*elements.length)]];
+    for(let i=0;i<4;i++)orbitFX(game,engine,weapon,s,i);
+    orbitTick(game,engine,weapon,s);
+  } else if(weapon.id==="homun_lif") {
+    applyLeafVeil(game);
+    const p=game.player;game.shareParty({src:weapon.id,area:[p.x,p.y,280],homunLeafVeil:LIF_STEALTH_SECONDS});
+    engine.healEffect(game,p.x,p.y,()=>p);
+    s.next=game.time+DEITY_CYCLE;
+  }
+}
+export function filirMarkHit(game,enemy,damage,hit) {
+  if(hit.src!=="homun_filir"||!hit.mochiFilirDirect||hit.mochiHomunSecondary||hit.final||!(damage>0)||!level(game,hit.src))return;
+  const s=state(game),target=s.target;
+  if(s.id!==hit.src||game.time>=s.until||!valid(game,target))return;
+  // Damage input already resolved (crit/element/armor/erosion included).
+  // Native exact-hit route avoids rolling those modifiers a second time.
+  const stage=game.stageId;
+  game.schedule(0,()=>{
+    if(game.stageId!==stage||game.player.dead||game.state==="over"||!valid(game,target)||!level(game,hit.src))return;
+    game.damageEnemy(target,damage*FILIR_MARK_RATIO,{
+      src:hit.src,final:true,mochiFinalExact:true,mochiHomunSecondary:true,part:"Death Mark",bossTaken:true
+    });
+  });
+}
+export function installHomunculusHooks(engine) {
+  const hooks=engine.hooks;
+  if(installed.has(hooks))return;
+  installed.add(hooks);
+  hooks.damageMult.push(erosionMultiplier);
+  hooks.hit.push(recordErosion,filirMarkHit);
+  hooks.tick.push(game=>tickDeities(game,engine));
+}
+export function deityEffects(engine,id) {
+  const tr=(en,zh)=>(engine.translations["zh-TW"][en]=zh,en);
+  const special=text=>({text,mod:()=>{}});
+  const damage=()=>engine.deityDamage(.15);
+  switch(id) {
+    case "homun_filir":return [damage(),engine.deityCount("objetivo"),special(()=>tr(
+      "Death Mark: every 20 s marks the highest-ranked enemy for 10 s; Filir direct strikes echo 30% damage to it.",
+      "死亡標記：每20秒標記範圍內最高位階的敵人10秒；飛裡勒直接攻擊對標記目標附加30%傷害。"))];
+    case "homun_vanilmirth":return [damage(),engine.deityArea(.10,.02),special(r=>tr(
+      `Elemental Orbit: four elemental spheres for 10 s every 20 s; ${18+4*r} base damage, once per enemy per second.`,
+      `元素環繞：每20秒召喚四顆元素球10秒，基礎傷害${18+4*r}，每個敵人每秒至多命中一次。`))];
+    case "homun_amistr":return [damage(),engine.deityArea(.10,.02),special(r=>tr(
+      `Armor Break: when taunt ends, enemies in range take ${12+3*r}% more damage for 5 s.`,
+      `破防波動：嘲諷結束時，範圍內敵人受到的傷害增加${12+3*r}%，持續5秒。`))];
+    case "homun_lif":return [engine.deityHaste(.06),special(r=>tr(`Healing +${10*r}%.`,`治療量 +${10*r}%。`)),special(()=>tr(
+      "Leaf Veil: every 20 s grants 2 s native hiding and its movement speed bonus to self and nearby allies.",
+      "樹葉隱身：每20秒為自身及附近隊友提供2秒隱身與原生隱匿跑速加成。"))];
+  }
+}

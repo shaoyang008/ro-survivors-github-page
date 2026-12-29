@@ -15,10 +15,11 @@ function fixture(id) {
     eff(){return 8;}
     power(){return 2;}
     finalCooldown(){return this.baseCd(1)/(1+(this.haste??0));}
-    update(dt,g){this.timer-=dt;if(this.timer<=0&&this.fire(g,1,this))this.timer=this.finalCooldown(g);}
+    startCooldown(g){this.timer=this.cdTotal=this.finalCooldown(g);this.waiting=false;}
+    update(dt,g){this.timer-=dt;if(this.timer<=0&&this.fire(g,1,this))this.startCooldown(g);}
     destroy(){}
   }
-  const engine={deityEffects:{},deityDamage:n=>({damage:n}),deityHaste:n=>({haste:n}),talentValue:(g,key)=>g.stats.ext[key]??0,skills:{call_homunculus:{}},translateDynamic:x=>x,translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
+  const engine={hooks:{damageMult:[],hit:[],tick:[]},deityCount:n=>({count:n}),deityArea:(a,b)=>({area:[a,b]}),deityEffects:{},deityDamage:n=>({damage:n}),deityHaste:n=>({haste:n}),talentValue:(g,key)=>g.stats.ext[key]??0,skills:{call_homunculus:{}},translateDynamic:x=>x,translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
     skillUpgrades:{aqua_benedicta:[{key:"heal",base:6,step:1.5}]},
     registerJobSkill:(id,name,icon,metadata,desc,make)=>definitions.set(id,{name,metadata,make}),
     summonCreature(g,options){const effect={view:{}};g.fx.push(effect);return {effect,alive:true,x:0,y:0,scale:options.scale,sheet:options.sheet,attack(target,dash){if(dash){this.x=target.x;this.y=target.y;}}};},
@@ -115,6 +116,13 @@ test("native summon controls use i5 follow, timing, animation and retirement", a
   pet.holdUntil=2;const restingX=pet.x;pet.effect.update(100);assert.equal(pet.x,restingX);
   pet.attack({x:130,y:0},true);pet.effect.update(100);assert.ok(pet.x>restingX);assert.ok(played.includes("attack"));
   pet.alive=false;assert.equal(pet.effect.update(16),true);
+  const pets=[[-96,18],[96,18],[0,96],[0,-96]].map((followOffset,i)=>summon(game,{controlled:true,sheet:["homun_filir","homun_vanilmirth","homun_amistr","homun_lif"][i],follow:true,followOffset,life:Infinity,every:1,x:0,y:0}));
+  assert.equal(new Set(pets.map(p=>p.x+","+p.y)).size,4);
+  game.player.x=180;for(let i=0;i<30;i++)for(const p of pets)p.effect.update(100);
+  assert.ok(pets.every((p,i)=>Math.abs(p.x-(180+[-96,96,0,0][i]))<5));
+  pets[2].attack({x:400,y:200},true);game.time+=1;pets[2].effect.update(100);
+  for(let i=0;i<30;i++)pets[2].effect.update(100);
+  assert.ok(Math.hypot(pets[2].x-180,pets[2].y-96)<8);
 });
 
 test("only the evolution talent evolves the companion; deity rank does not respawn it",()=>{
@@ -122,7 +130,7 @@ test("only the evolution talent evolves the companion; deity rank does not respa
   assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("physical"));
   const initial=weapon.ensurePet(game);assert.equal(initial.sheet,"homun_filir");
   setDeity(1);assert.equal(weapon.ensurePet(game),initial);evolve();const evolved=weapon.ensurePet(game);assert.equal(initial.alive,false);assert.equal(evolved.sheet,"homun_filir_h");
-  setDeity(5);assert.equal(weapon.ensurePet(game),evolved);assert.equal(engine.deityEffects.homun_filir.length,1);
+  setDeity(5);assert.equal(weapon.ensurePet(game),evolved);assert.equal(engine.deityEffects.homun_filir.length,3);
 });
 test("Filir evolution replaces its native cast; no separate clock, no overlap at high haste",()=>{
   const {game,weapon,enemies,hits,drain,evolve,tasks}=fixture("homun_filir");
@@ -213,8 +221,10 @@ test("Bioethics preserves other nodes and uses native mods, two exclusive paths 
     {key:"s1a1"},{key:"s1bf"},{key:"s2",row:3,col:3},{key:"p3",row:4,col:2},{key:"s2af",row:9,col:3}]};
   const tree=reviseBioethics(native,base), by=Object.fromEntries(tree.talents.map(n=>[n.key,n]));
   assert.equal(by.s1a1,undefined);assert.equal(by.s1bf,undefined);assert.equal(by.s2af,base.talents[5]);
-  assert.equal(by.homun_specialist.row,3);assert.equal(by.homun_army.row,3);assert.equal(by.homun_evolution.row,4);
-  assert.equal(by.homun_evolution.spec.path,undefined);
+  assert.equal(by.homun_specialist.row,3);assert.equal(by.homun_army.row,3);assert.equal(by.homun_evolution.row,5);
+  assert.equal(by.homun_evolution.spec.path,undefined);assert.equal(by.homun_evolution.col,4);
+  assert.equal(by.homun_erosion.row,9);assert.equal(by.homun_resonance.row,9);
+  assert.equal(by.homun_erosion.spec.path,by.homun_specialist.spec.path);assert.equal(by.homun_resonance.spec.path,by.homun_army.spec.path);
   assert.notEqual(by.homun_army.spec.path,by.homun_specialist.spec.path);
   const stats={ext:{}};by.homun_specialist.spec.stat(stats,1);assert.equal(stats.ext.mochiHomunMode,2);
   by.homun_army_power.spec.stat(stats,3);assert.equal(stats.ext.mochiHomunHealing,.24);
@@ -228,4 +238,71 @@ test("Lif healing pulse hits once per enemy per action and scales healing talent
   weapon.act(game);
   assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n===12.6&&h.options.src==="homun_lif"));
   assert.equal(game.buff[1],16*1.24);
+});
+
+import {recordErosion,erosionMultiplier,resonate,companionOffset} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/synergy.js";
+import {tickDeities,filirMarkHit,amistrWave,receiveLeafVeil,installHomunculusHooks} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/deities.js";
+
+test("erosion tracks distinct summons, refreshes only its own slot, expires independently",()=>{
+  const game={time:0,stats:{ext:{mochiHomunErosion:1}}},enemy={hp:1000};
+  const hit=id=>({src:id});
+  assert.equal(erosionMultiplier(game,enemy,hit("homun_filir")),1);
+  recordErosion(game,enemy,100,hit("homun_filir"));recordErosion(game,enemy,100,hit("homun_filir"));
+  recordErosion(game,enemy,100,hit("summon_flora"));
+  assert.equal(erosionMultiplier(game,enemy,hit("homun_filir")),1.16);
+  assert.equal(erosionMultiplier(game,enemy,hit("bash")),1);
+  game.time=4;recordErosion(game,enemy,10,hit("summon_flora"));recordErosion(game,enemy,10,{src:"homun_amistr",mochiHomunSecondary:true});
+  game.time=7;assert.equal(erosionMultiplier(game,enemy,hit("homun_lif")),1.08);
+  assert.equal(erosionMultiplier({...game},enemy,hit("homun_lif")),1);
+  game.time=11;assert.equal(erosionMultiplier(game,enemy,hit("homun_lif")),1);
+});
+test("resonance uses actual source cooldown, excludes self and ready weapons, never casts recursively",()=>{
+  const source={id:"homun_filir",timer:1},other={id:"homun_amistr",timer:5,waiting:false},ready={id:"homun_vanilmirth",timer:0},lif={id:"homun_lif",timer:0,evolutionReadyAt:10};
+  const game={time:5,stats:{ext:{mochiHomunResonance:1}},weapons:[source,other,ready,lif]};
+  assert.equal(resonate(game,source,2,()=>0),other);assert.equal(other.timer,4.4);assert.equal(source.timer,1);
+  assert.equal(resonate(game,source,20,()=>.99),lif);assert.equal(lif.evolutionReadyAt,5);
+  resonate(game,source,20,()=>0);assert.equal(other.timer,0);assert.equal(resonate(game,source,2,()=>0),undefined);
+  assert.equal(resonate(game,source,2,()=>0),undefined);
+  assert.equal(new Set(game.weapons.map(w=>companionOffset({...game,stats:{ext:{mochiHomunMode:4}}},w.id).join(","))).size,4);
+});
+test("resonance is installed on native startCooldown only, no triggering hits or repeated cooldown reduction",()=>{
+  const {game,weapon,engine,enemies,drain}=fixture("homun_filir");
+  const other={id:"homun_amistr",timer:10,waiting:false};game.weapons.push(other);game.stats.ext.mochiHomunResonance=1;
+  weapon.update(.01,game);assert.equal(other.timer,10-.3*weapon.cdTotal);
+  const remaining=other.timer;drain();assert.equal(other.timer,remaining);
+  enemies.length=0;weapon.timer=0;weapon.update(.01,game);assert.equal(other.timer,remaining);
+  const hooks=engine.hooks;installHomunculusHooks(engine);assert.equal(hooks.tick.length,1);assert.equal(hooks.hit.length,2);
+});
+test("death mark prioritizes MVP; direct evolved strikes mirror 30% once; bleed and secondary excluded",()=>{
+  const {game,weapon,engine,enemies,hits,drain,setDeity}=fixture("homun_filir");
+  enemies[0].def={boss:"mini"};enemies[1].def={boss:"mvp"};weapon.ensurePet(game);setDeity(1);
+  tickDeities(game,engine);
+  filirMarkHit(game,enemies[0],100,{src:weapon.id,mochiFilirDirect:true});
+  filirMarkHit(game,enemies[1],100,{src:weapon.id,mochiFilirDirect:true});
+  filirMarkHit(game,enemies[0],100,{src:weapon.id,mochiFilirDirect:true,mochiHomunSecondary:true});
+  filirMarkHit(game,enemies[0],100,{src:weapon.id});
+  drain();assert.equal(hits.length,2);assert.ok(hits.every(h=>h.enemy===enemies[1]&&h.n===30&&h.options.mochiFinalExact));
+  game.time=11;filirMarkHit(game,enemies[0],100,{src:weapon.id,mochiFilirDirect:true});drain();assert.equal(hits.length,2);
+});
+test("elemental orbit does not stack four hits on an enemy or apply elemental statuses",()=>{
+  const {game,weapon,engine,enemies,hits,setDeity}=fixture("homun_vanilmirth");
+  class Sprite {anchor={set(){}};scale={set(){}};}
+  engine.Container=class {addChild(){}};engine.Sprite=Sprite;
+  weapon.ensurePet(game);setDeity(1);
+  tickDeities(game,engine);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n===22&&h.options.mochiHomunSecondary&&!h.options.burn));
+  game.time=.4;tickDeities(game,engine);assert.equal(hits.length,2);
+  game.time=1.1;tickDeities(game,engine);assert.equal(hits.length,4);
+  game.time=11;tickDeities(game,engine);assert.equal(hits.length,4);
+});
+test("armor break applies native mark without damage, leaf veil respects source and uses native hiding",()=>{
+  const {game,weapon,engine,enemies,hits,setDeity}=fixture("homun_amistr");
+  const marks=[];for(const e of enemies)e.addMark=(...args)=>marks.push(args);
+  setDeity(2);amistrWave(game,weapon,engine,{x:0,y:0},100);
+  assert.equal(hits.length,0);assert.equal(marks.length,2);assert.equal(marks[0][1],.18);assert.equal(marks[0][2],5);
+  const f=fixture("homun_lif");f.weapon.ensurePet(f.game);f.setDeity(2);
+  tickDeities(f.game,f.engine);assert.equal(f.game.hiddenUntil,2);assert.equal(f.game.message.homunLeafVeil,2);
+  f.game.hiddenUntil=0;f.game.standaloneParty=true;
+  receiveLeafVeil(f.game,{...f.game.message,src:"heal"});assert.equal(f.game.hiddenUntil,0);
+  receiveLeafVeil(f.game,f.game.message);assert.equal(f.game.hiddenUntil,2);
+  f.weapon.act(f.game);assert.equal(f.game.buff[1],16*1.2);
 });

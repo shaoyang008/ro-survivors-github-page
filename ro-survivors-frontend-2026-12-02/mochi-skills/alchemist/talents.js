@@ -15,9 +15,7 @@ export function reviseBioethics(native, branch) {
   });
   const at = native.talentPosition;
   const spec = "call_homunculus.a", army = "call_homunculus.b";
-  const nodes = branch.talents.filter(n=>!retired.has(n.key)).map(n =>
-    // Keep Cultivation's ID, rank and row; make room for shared evolution.
-    n.key==="p3" ? {...n,col:0} : n);
+  const nodes = branch.talents.filter(n=>!retired.has(n.key));
   nodes.push(
     at(1,0,"homun_spec_power",decorate("Biological Enhancement","生物強化","am_healhomun",3,spec,
       {mod:{skill:"call_homunculus",also:["summon_flora"],per:{dmg:.08}}},
@@ -37,7 +35,13 @@ export function reviseBioethics(native, branch) {
     at(6,1,"homun_army_power",decorate("Complete Cultivation","完全培育","bo_bionics_m",3,army,
       {mod:{skill:"call_homunculus",per:{dmg:.08}},stat:(s,r)=>s.ext.mochiHomunHealing=.08*r},
       r=>[`Homunculus damage and healing +${8*r}%.`,`人工生命體傷害與治療量 +${8*r}%。`]),"homun_army"),
-    at(4,2,"homun_evolution",decorate("Homunculus Evolution","生命體進化","mh_goldene_tone",1,null,
+    at(9,0,"homun_erosion",decorate("Life Erosion","生命侵蝕","am_bioethics",1,spec,
+      {stat:s=>s.ext.mochiHomunErosion=1},
+      ()=>["Summon hits mark for 6 s; each distinct summon skill increases damage from summons by 8%.","召喚物命中施加6秒侵蝕，每個不同召喚技能來源提高8%召喚物傷害。"]),"homun_spec_haste"),
+    at(9,1,"homun_resonance",decorate("Life Resonance","生命共鳴","am_bioethics",1,army,
+      {stat:s=>s.ext.mochiHomunResonance=1},
+      ()=>["After a Homunculus action, reduce a random other Homunculus cooldown by 30% of the source action cooldown.","生命體施放後，隨機縮減另一隻冷卻中的生命體技能，數值為來源技能完整冷卻的30%。"]),"homun_army_power"),
+    at(5,4,"homun_evolution",decorate("Homunculus Evolution","生命體進化","mh_goldene_tone",1,null,
       {stat:s=>s.ext.mochiHomunEvolution=1},
       ()=>["All Homunculi evolve and change their action pattern.","所有人工生命體進化並改變行動模式。"]),"s1")
   );

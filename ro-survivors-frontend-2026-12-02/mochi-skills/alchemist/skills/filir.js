@@ -22,7 +22,7 @@ export const filir = {
           if (target.dead || target.removed) continue;
           game.addFx(engine.hitEffect(target.x, target.y));
           game.damageEnemy(target, engine.skillDamage(game, weapon, 34),
-            engine.skillHit(game, weapon, {critBonus: .2, bleed: .15}));
+            engine.skillHit(game, weapon, {critBonus: .2, bleed: .15, mochiFilirDirect:true}));
         }
       });
       return true;
@@ -39,7 +39,7 @@ export const filir = {
       for (const target of targets) {
         if (target.dead || target.removed) continue;
         game.addFx(engine.hitEffect(target.x, target.y));
-        game.damageEnemy(target, engine.skillDamage(game, weapon, 90), engine.skillHit(game, weapon, {critBonus: .2}));
+        game.damageEnemy(target, engine.skillDamage(game, weapon, 90), engine.skillHit(game, weapon, {critBonus: .2, mochiFilirDirect:true}));
       }
     });
     return true;

@@ -1,8 +1,10 @@
 import {partyPotionTarget, applyPartyPotion, nearbyMates} from "../../../standalone-party-healing.js";
 
+import {lifHealMultiplier} from "../mechanics/deities.js";
+
 // Heal uses the native linear healing curve, not the tier-3 quadratic
 // damage multiplier. Attribute input matches the native hybrid damage family.
-const healingRate = (game, weapon) => weapon.eff("heal") * (1 + (game.stats.atkRanged + game.stats.matk) / 150) * (1 + (game.stats.ext?.mochiHomunHealing ?? 0));
+const healingRate = (game, weapon) => weapon.eff("heal") * (1 + (game.stats.atkRanged + game.stats.matk) / 150) * (1 + (game.stats.ext?.mochiHomunHealing ?? 0)) * lifHealMultiplier(game);
 
 // Native Heal's base damage/radius (12.6 / 140), without Grace or knockback.
 function healingPulse(game, weapon, engine, points) {

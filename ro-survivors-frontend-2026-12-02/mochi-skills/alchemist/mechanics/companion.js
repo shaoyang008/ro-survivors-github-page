@@ -1,3 +1,5 @@
+import {companionOffset,resonate} from "./synergy.js";
+
 export function makeCompanion(engine, spec) {
   return new class extends engine.BuffSkill {
     constructor() {
@@ -23,7 +25,7 @@ export function makeCompanion(engine, spec) {
       this.petSheet = sheet;
       this.pet = engine.summonCreature(game, {
         sheet, controlled: true, scale: 1.125, x: game.player.x - 40, y: game.player.y + 18,
-        life: Infinity, every: 1, follow: true
+        life: Infinity, every: 1, follow: true, followOffset: companionOffset(game,this.id)
       });
       return this.pet;
     }
@@ -31,6 +33,10 @@ export function makeCompanion(engine, spec) {
       if (!this.pet) return;
       if (this.pet.lure && this.pet.lure === game.lure) game.lure = null;
       this.pet.alive = false;
+    }
+    startCooldown(game) {
+      super.startCooldown(game);
+      resonate(game,this,this.cdTotal,engine.combatRandom);
     }
     update(seconds, game) {
       this.ensurePet(game);
@@ -40,7 +46,9 @@ export function makeCompanion(engine, spec) {
       const context = this.context(game);
       if (context.active() && spec.evolution.act(context)) {
         // The extra ability uses the same cooldown modifiers as the original skill.
-        this.evolutionReadyAt = game.time + spec.evolution.cd * this.finalCooldown(game) / spec.cd;
+        const cooldown = spec.evolution.cd * this.finalCooldown(game) / spec.cd;
+        this.evolutionReadyAt = game.time + cooldown;
+        resonate(game,this,cooldown,engine.combatRandom);
       }
     }
     destroy(game) { this.retire(game); super.destroy(game); }

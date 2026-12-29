@@ -5,6 +5,7 @@ import {lif} from "./skills/lif.js";
 import {makeCompanion} from "./mechanics/companion.js";
 
 import {isPet} from "./loadout.js";
+import {deityEffects,installHomunculusHooks} from "./mechanics/deities.js";
 export {isPet};
 const forms = [filir, vanilmirth, amistr, lif];
 export const petId = sheet => isPet(sheet) ? sheet : vanilmirth.id;
@@ -15,15 +16,14 @@ export function registerPets(engine) {
   engine.translations["zh-TW"]["Summoned skill"] = "召喚物";
   engine.translations["zh-TW"]["Artificial lifeform"] = "人工生命體";
   engine.skills.call_homunculus.desc = () => engine.translateDynamic(label);
+  installHomunculusHooks(engine);
   for (const form of forms) {
     const name = "Homunculus:" + form.name;
     engine.translations["zh-TW"][name] = "人工生命體:" + form.zhName;
     const description = form.description + " " + form.evolution.text;
     engine.translations["zh-TW"][description] = form.zhDescription + " " + form.evolution.zhText;
-    // P4 preserves only ordinary stat deity bonuses; special abilities are P5.
     engine.translations["zh-TW"][form.evolution.text] = form.evolution.zhText;
-    engine.deityEffects[form.id] = [form.id === "homun_lif"
-      ? engine.deityHaste(.06) : engine.deityDamage(.15)];
+    engine.deityEffects[form.id] = deityEffects(engine,form.id);
     engine.registerJobSkill(form.id, name, "am_callhomun", {
       cd: form.cd, type: form.type, tags: [...form.tags.filter(tag => tag !== "physical" && tag !== "magic"), "hybrid", "summon", "homunculus"], effects: form.effects?.(engine)
     }, () => description, () => makeCompanion(engine, form), 6);

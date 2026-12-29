@@ -1,3 +1,5 @@
+import {amistrWave} from "../mechanics/deities.js";
+
 export const amistr = {
   id: "homun_amistr", name: "Amistr", zhName: "艾咪斯可魯",
   description: "Draws up to 40 monsters to itself, then releases a damaging shockwave. Area affects the call and burst.",
@@ -32,6 +34,7 @@ export const amistr = {
         engine.sound.play("ef_magnumbreak", .65, 2);
         game.addFx(engine.groundBurst(game, lure.x, lure.y, radius));
         game.shake(.12, 4);
+        amistrWave(game,weapon,engine,lure,radius);
         for (const enemy of game.enemiesInRadius(lure.x, lure.y, radius)) {
           if (!enemy.dead && !enemy.removed) {
             const falloff = Math.min(1, Math.max(0, (Math.hypot(enemy.x - lure.x, enemy.y - lure.y) / radius - .33) / .67));
