@@ -668,7 +668,9 @@ export function advancedTalentIdsFor(character) {
 
 export function registerAdvancedTalents(registry, jobs, text) {
   for (const { id: job } of jobs) {
-    const column = Math.max(4, ...Object.values(registry).filter(talent=>talent.job===job&&!talent.advanced)
+    const column = Math.max(4, ...Object.values(registry).filter(talent=>talent.job===job&&!talent.advanced
+      // Alchemist evolution is a standalone row-5 node sharing the existing far-right advanced column.
+      &&talent.id!=="alchemist.1.homun_evolution")
       .map(talent=>Math.ceil(talent.col)+1));
     for (const gender of job === "bard" ? ["m", "f"] : ["m"]) {
       const advancement = glastAdvancement({ job, look: { gender } });

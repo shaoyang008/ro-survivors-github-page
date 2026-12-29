@@ -41,9 +41,9 @@ export function reviseBioethics(native, branch) {
     at(9,1,"homun_resonance",decorate("Life Resonance","生命共鳴","am_bioethics",1,army,
       {stat:s=>s.ext.mochiHomunResonance=1},
       ()=>["After a Homunculus action, reduce a random other Homunculus cooldown by 30% of the source action cooldown.","生命體施放後，隨機縮減另一隻冷卻中的生命體技能，數值為來源技能完整冷卻的30%。"]),"homun_army_power"),
-    at(5,4,"homun_evolution",decorate("Homunculus Evolution","生命體進化","mh_goldene_tone",1,null,
+    at(5,5,"homun_evolution",decorate("Homunculus Evolution","生命體進化","mh_goldene_tone",1,null,
       {stat:s=>s.ext.mochiHomunEvolution=1},
-      ()=>["All Homunculi evolve and change their action pattern.","所有人工生命體進化並改變行動模式。"]),"s1")
+      ()=>["All Homunculi evolve and change their action pattern.","所有人工生命體進化並改變行動模式。"]))
   );
   return {...branch,talents:nodes,paths:{...branch.paths,
     [spec]:{name:tr("Homunculus Specialization","生命體專精"),desc:tr("Choose two companions and combine summon skills.","自選兩隻生命體，搭配其他召喚技能。")},

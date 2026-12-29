@@ -222,7 +222,8 @@ test("Bioethics preserves other nodes and uses native mods, two exclusive paths 
   const tree=reviseBioethics(native,base), by=Object.fromEntries(tree.talents.map(n=>[n.key,n]));
   assert.equal(by.s1a1,undefined);assert.equal(by.s1bf,undefined);assert.equal(by.s2af,base.talents[5]);
   assert.equal(by.homun_specialist.row,3);assert.equal(by.homun_army.row,3);assert.equal(by.homun_evolution.row,5);
-  assert.equal(by.homun_evolution.spec.path,undefined);assert.equal(by.homun_evolution.col,4);
+  assert.equal(by.homun_evolution.spec.path,undefined);assert.equal(by.homun_evolution.col,5);
+  assert.equal(by.homun_evolution.req,undefined);assert.equal(by.homun_evolution.req2,undefined);
   assert.equal(by.homun_erosion.row,9);assert.equal(by.homun_resonance.row,9);
   assert.equal(by.homun_erosion.spec.path,by.homun_specialist.spec.path);assert.equal(by.homun_resonance.spec.path,by.homun_army.spec.path);
   assert.notEqual(by.homun_army.spec.path,by.homun_specialist.spec.path);
@@ -305,4 +306,18 @@ test("armor break applies native mark without damage, leaf veil respects source 
   receiveLeafVeil(f.game,{...f.game.message,src:"heal"});assert.equal(f.game.hiddenUntil,0);
   receiveLeafVeil(f.game,f.game.message);assert.equal(f.game.hiddenUntil,2);
   f.weapon.act(f.game);assert.equal(f.game.buff[1],16*1.2);
+});
+
+import {registerAdvancedTalents} from "../ro-survivors-frontend-2026-12-02/standalone-advanced-skills.js";
+test("standalone evolution occupies the actual rightmost column without pushing advanced talents farther right",()=>{
+  const registry={
+    "alchemist.1.homun_evolution":{id:"alchemist.1.homun_evolution",job:"alchemist",branch:1,row:5,col:5},
+    "alchemist.1.s2bf":{id:"alchemist.1.s2bf",job:"alchemist",branch:1,row:9,col:4},
+    "assassin.0.example":{id:"assassin.0.example",job:"assassin",branch:0,row:0,col:5}
+  };
+  registerAdvancedTalents(registry,[{id:"alchemist"},{id:"assassin"}],english=>english);
+  const a=Object.values(registry).filter(n=>n.job==="alchemist"&&n.advanced);
+  assert.equal(a.length,6);assert.ok(a.every(n=>n.col===5&&n.row<2));
+  assert.equal(Math.max(...Object.values(registry).filter(n=>n.job==="alchemist").map(n=>n.col)),5);
+  assert.ok(Object.values(registry).filter(n=>n.job==="assassin"&&n.advanced).every(n=>n.col===6));
 });
