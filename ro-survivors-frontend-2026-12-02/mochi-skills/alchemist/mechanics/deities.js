@@ -45,7 +45,7 @@ export function amistrWave(game,weapon,engine,point,radius) {
 
 const elements=["fire","water","wind"];
 const colors={fire:0xff8752,water:0x85cfff,wind:0xffe57f};
-const orbitPoint=(game,pet,start,i,r)=>{const a=(game.time-start)*Math.PI*1.5+i*Math.PI/2;return {x:pet.x+Math.cos(a)*r,y:pet.y+Math.sin(a)*r};};
+const orbitPoint=(game,player,start,i,r)=>{const a=(game.time-start)*Math.PI*1.5+i*Math.PI/2;return {x:player.x+Math.cos(a)*r,y:player.y+Math.sin(a)*r};};
 const orbitRadius=(game,weapon)=>90*game.stats.areaMult*(1+weapon.mod(game).area);
 function orbitFX(game,engine,weapon,s,i) {
   // Native Pixi dependencies, world anchors, and native FX cleanup. No second renderer.
@@ -55,7 +55,7 @@ function orbitFX(game,engine,weapon,s,i) {
     const view=new engine.Container(), sprite=new engine.Sprite(tex);
     sprite.anchor.set(.5);sprite.scale.set(.7);sprite.tint=colors[s.elements[i]];view.addChild(sprite);
     const start=s.start,until=s.until;
-    const point=()=>orbitPoint(game,weapon.pet,start,i,orbitRadius(game,weapon));
+    const point=()=>orbitPoint(game,game.player,start,i,orbitRadius(game,weapon));
     game.addFx({view,upright:true,lift:18,anchor:{get x(){return point().x},get y(){return point().y}},
       update(){return state(game)!==s||!weapon.pet?.alive||!game.weapons.includes(weapon)||game.time>=until||!level(game,weapon.id);}});
   } catch(e) {console.warn("Homunculus orbit visual unavailable",e);}
@@ -63,9 +63,9 @@ function orbitFX(game,engine,weapon,s,i) {
 function orbitTick(game,engine,weapon,s) {
   if(game.time<s.scan)return;
   s.scan=game.time+.10;
-  const pet=weapon.pet,r=orbitRadius(game,weapon),hitRadius=32*game.stats.areaMult*(1+weapon.mod(game).area);
+  const player=game.player,r=orbitRadius(game,weapon),hitRadius=32*game.stats.areaMult*(1+weapon.mod(game).area);
   for(let i=0;i<4;i++) {
-    const p=orbitPoint(game,pet,s.start,i,r);
+    const p=orbitPoint(game,player,s.start,i,r);
     for(const e of game.enemiesInRadius(p.x,p.y,hitRadius)) {
       if(!valid(game,e)||game.time-(s.hits.get(e)??-Infinity)<1)continue;
       s.hits.set(e,game.time);
@@ -88,7 +88,7 @@ export function tickDeities(game,engine) {
     s.target=target;s.until=game.time+DEITY_WINDOW;s.next=game.time+DEITY_CYCLE;
     engine.groundRing(game,target,50,0xc63b69,600);
   } else if(weapon.id==="homun_vanilmirth") {
-    if(!game.enemiesInRadius(weapon.pet.x,weapon.pet.y,orbitRadius(game,weapon)+100).some(e=>valid(game,e)))return;
+    if(!game.enemiesInRadius(game.player.x,game.player.y,orbitRadius(game,weapon)+100).some(e=>valid(game,e)))return;
     s.start=game.time;s.until=game.time+DEITY_WINDOW;s.next=game.time+DEITY_CYCLE;s.scan=0;s.hits=new WeakMap();
     s.elements=[...elements,elements[Math.floor(engine.combatRandom(game)*elements.length)]];
     for(let i=0;i<4;i++)orbitFX(game,engine,weapon,s,i);
@@ -131,8 +131,8 @@ export function deityEffects(engine,id) {
       "Death Mark: every 20 s marks the highest-ranked enemy for 10 s; Filir direct strikes echo 30% damage to it.",
       "死亡標記：每20秒標記範圍內最高位階的敵人10秒；飛裡勒直接攻擊對標記目標附加30%傷害。"))];
     case "homun_vanilmirth":return [damage(),engine.deityArea(.10,.02),special(r=>tr(
-      `Elemental Orbit: four elemental spheres for 10 s every 20 s; ${18+4*r} base damage, once per enemy per second.`,
-      `元素環繞：每20秒召喚四顆元素球10秒，基礎傷害${18+4*r}，每個敵人每秒至多命中一次。`))];
+      `Elemental Orbit: four elemental spheres orbit the player for 10 s every 20 s; ${18+4*r} base damage, once per enemy per second.`,
+      `元素環繞：每20秒召喚四顆環繞玩家的元素球10秒，基礎傷害${18+4*r}，每個敵人每秒至多命中一次。`))];
     case "homun_amistr":return [damage(),engine.deityArea(.10,.02),special(r=>tr(
       `Armor Break: when taunt ends, enemies in range take ${12+3*r}% more damage for 5 s.`,
       `破防波動：嘲諷結束時，範圍內敵人受到的傷害增加${12+3*r}%，持續5秒。`))];

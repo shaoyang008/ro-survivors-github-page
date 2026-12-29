@@ -35,7 +35,7 @@ export function erosionMultiplier(game,enemy,hit) {
 export function resonate(game,source,fullCooldown,random) {
   if (!game.stats.ext?.mochiHomunResonance || !isPet(source.id) || !(fullCooldown>0) || !Number.isFinite(fullCooldown)) return;
   const eligible=game.weapons.filter(w=>w!==source && w.id!==source.id && isPet(w.id) &&
-    ((!w.waiting && !w.isCasting?.() && w.timer>0) || w.evolutionReadyAt>game.time));
+    ((!w.waiting && !w.isCasting?.() && w.timer>0) || (!w.fixedEvolutionCooldown && w.evolutionReadyAt>game.time)));
   if (!eligible.length) return;
   const target=eligible[Math.min(eligible.length-1,Math.floor(random(game)*eligible.length))];
   const reduction=fullCooldown*RESONANCE_RATIO;

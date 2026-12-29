@@ -28,9 +28,9 @@ export const lif = {
   type: "buff", cd: 9, tags: ["buff"], cards: ["cd", "duration"],
   effects: engine => engine.skillUpgrades.aqua_benedicta.filter(effect => effect.key === "heal").map(effect => ({...effect, base: 8})),
   evolution: {
-    cd: 16,
-    text: "Evolution: emergency heal for the most injured nearby party member below 50% HP.",
-    zhText: "進化：隊伍成員生命低於 50% 時，緊急治療範圍內生命比例最低者。",
+    cd: 60, fixedCooldown: true,
+    text: "Evolution: emergency heal for the most injured nearby party member below 50% HP. Fixed 60 s cooldown, unaffected by haste or resonance.",
+    zhText: "進化：隊伍成員生命低於 50% 時，緊急治療範圍內生命比例最低者。固定60秒冷卻，不受任何冷卻加速與生命共鳴影響。",
     act({game, pet, weapon, engine, evolutionRank}) {
       const target = partyPotionTarget(game, .5);
       if (!target || target.hp >= target.maxHp * .5) return false;

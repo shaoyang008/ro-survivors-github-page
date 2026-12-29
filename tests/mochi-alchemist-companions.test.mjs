@@ -5,7 +5,7 @@ import {registerPets, petId, isPet, restorePetIds, chooseHomunculusForm} from ".
 function fixture(id) {
   const definitions=new Map(), enemies=[{x:100,y:50},{x:1,y:0}], tasks=[], hits=[], visuals=[], sounds=[];
   let deity=0;
-  const game={time:0, hp:100, runItems:{deityLevel:skill=>skill===id?deity:0}, player:{x:0,y:0}, weapons:[], fx:[], stats:{ext:{},maxHp:100,atkRanged:75,matk:75,areaMult:1},
+  const game={time:0, hp:100, runItems:{deityLevel:skill=>skill===id?deity:0}, player:{x:0,y:0,cast(){throw Error("companion must not cast the player");}}, weapons:[], fx:[], casts:[], claim(){}, buffValue:()=>0, stats:{ext:{},maxHp:100,atkRanged:75,matk:75,areaMult:1,dex:0,castHaste:0},
     enemiesInRadius:()=>enemies, schedule:(delay,fn)=>tasks.push({time:game.time+delay,fn}),
     addFx(fx){visuals.push(fx);}, shake(){}, damageEnemy:(enemy,n,options)=>hits.push({enemy,n,options}),
     healPlayer(n){this.healed=n;}, addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;}};
@@ -13,10 +13,30 @@ function fixture(id) {
     constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0},baseCd:cd,fire,timer:0});}
     mod(){return {count:this.count ?? 2,duration:.5,area:0};}
     eff(){return 8;}
+    aim(){return {kind:"self",r:0};}
+    claimHold(){return 0;}
+    usesTargetCharge(){return true;}
+    rollUpgrade(){return {unit:this.countUnit()};}
+    rollTower(){return {unit:this.countUnit()};}
+    saveState(){return {id:this.id,rank:this.rank,up:{...this.up}};}
+    loadState(save){this.rank=save.rank;this.up={...save.up};}
+    finalCastTime(g){return (this.castTime??0)*Math.max(0,1-g.stats.dex/(this.castKind==="area"?150:100))/(1+g.stats.castHaste);}
+    idle(){this.timer=.15;this.waiting=true;}
+    isCasting(){return !!this.casting;}
+    release(g){return this.fire(g,1,this);}
+    tickCast(dt,g){if((this.casting.left-=dt)<=0)this.endCast(g,true);}
+    endCast(g,success){const o=this.casting;this.casting=null;o.st.done=true;g.casts.splice(g.casts.indexOf(o.st),1);success&&this.release(g)?this.startCooldown(g):this.idle();}
+    clearScene(g){if(this.casting)this.endCast(g,false);}
     power(){return 2;}
     finalCooldown(){return this.baseCd(1)/(1+(this.haste??0));}
     startCooldown(g){this.timer=this.cdTotal=this.finalCooldown(g);this.waiting=false;}
-    update(dt,g){this.timer-=dt;if(this.timer<=0&&this.fire(g,1,this))this.startCooldown(g);}
+    update(dt,g){
+      if(this.step)return this.step(dt,g);
+      if(this.casting)return this.tickCast(dt,g);
+      this.timer-=dt;if(this.timer>0)return;
+      if(this.finalCastTime(g)>0)return this.beginCast(g);
+      if(this.fire(g,1,this))this.startCooldown(g);else this.idle();
+    }
     destroy(){}
   }
   const engine={hooks:{damageMult:[],hit:[],tick:[]},deityCount:n=>({count:n}),deityArea:(a,b)=>({area:[a,b]}),deityEffects:{},deityDamage:n=>({damage:n}),deityHaste:n=>({haste:n}),talentValue:(g,key)=>g.stats.ext[key]??0,skills:{call_homunculus:{}},translateDynamic:x=>x,translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
@@ -64,7 +84,7 @@ test("Vanilmirth bolts fall vertically on distinct targets, rank grows pulse cou
   assert.equal(visuals.length,2);
   assert.ok(visuals.every(fx=>fx.textures[0]==="tex_firebolt1"&&fx.ms===450));
   assert.deepEqual(hits.map(h=>h.enemy),enemies);
-  assert.ok(hits.every(h=>h.options.elementOverride==="fire"&&!h.options.burn&&!h.options.slow));
+  assert.ok(hits.every(h=>h.n===36&&h.options.elementOverride==="fire"&&!h.options.burn&&!h.options.slow));
   weapon.rank=5;weapon.act(game);drain();
   assert.equal(hits.length,6); // two targets * two pulses, not four separate targets
   enemies.length=0;assert.equal(weapon.act(game),false);
@@ -144,31 +164,87 @@ test("Filir evolution replaces its native cast; no separate clock, no overlap at
   assert.deepEqual(hits.slice(0,3).map(h=>h.enemy),[enemies[1],enemies[0],enemies[2]]);
   assert.ok(hits.every(h=>h.options.bleed===.15&&h.n===34));
 });
-test("Vanilmirth has three distinct base targets and one base bomb; target cards add either",()=>{
+test("Vanilmirth switches COUNT from targets to pulses before first cast; rank and pulses are additive",()=>{
   const {game,weapon,enemies,hits,drain,evolve,def}=fixture("homun_vanilmirth");
-  assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("magic"));
+  assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(def.metadata.tags.includes("cast"));assert.ok(!def.metadata.tags.includes("magic"));
   enemies.push({x:2,y:0},{x:3,y:0});weapon.count=0;
+  assert.equal(weapon.rollUpgrade(game).unit,"objetivo");
   assert.deepEqual(weapon.targetInfo(),{n:3,grows:true});
   weapon.act(game);drain();assert.equal(hits.length,3);
-  evolve();weapon.rank=5;assert.ok(Math.abs(weapon.finalCooldown(game)-3.2)<1e-9);
-  // Mock enemiesInRadius returns four targets for each blast.
-  weapon.update(.01,game);drain();
-  assert.equal(hits.length,7);assert.ok(hits.slice(3).every(h=>h.n===160&&h.options.elementOverride==="fire"&&!h.options.burn));
+  evolve();weapon.rank=5;
+  assert.equal(weapon.rollUpgrade(game).unit,"pulso");
+  assert.equal(weapon.rollTower(0,game).unit,"pulso");
+  assert.equal(weapon.targetInfo(),"area");
+  assert.equal(weapon.usesTargetCharge(),false);
+  assert.ok(Math.abs(weapon.finalCooldown(game)-3.2)<1e-9);
+  weapon.act(game);drain();
+  assert.equal(hits.length,11);
+  assert.ok(hits.slice(3).every(h=>h.n===64&&h.options.elementOverride==="fire"&&!h.options.burn));
   assert.equal(weapon.evolutionReadyAt,undefined);
-  weapon.count=1;weapon.act(game);drain();assert.equal(hits.length,15);
+  weapon.count=1;weapon.up.targets=7;weapon.act(game);drain();assert.equal(hits.length,23);
+});
+test("evolved pulses check one fixed impact point separately, and moving enemies escape later pulses",()=>{
+  const {game,weapon,enemies,hits,drain,evolve}=fixture("homun_vanilmirth");
+  evolve();weapon.count=2;
+  const points=[];game.enemiesInRadius=(x,y,r)=>{
+    if(r===380)return enemies;
+    assert.equal(r,97);points.push([x,y]);
+    return enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  };
+  weapon.act(game);
+  const target=enemies[0],other=enemies[1];
+  game.schedule(.55,()=>{target.x+=400;other.x+=400;});
+  drain();
+  assert.equal(points.length,3);assert.ok(points.every(([x,y])=>x===100&&y===50));
+  assert.equal(hits.length,1);assert.equal(hits[0].enemy,target);assert.equal(hits[0].n,64);
+});
+test("Vanilmirth native time progression casts first and starts cooldown on release, not on the player",async()=>{
+  const {game,weapon,enemies,hits,evolve,tasks}=fixture("homun_vanilmirth");
+  // Exercise the exact native Mn cast clock and cast-time calculation,
+  // with only the small game/weapon dependencies mocked.
+  const {readFile}=await import("node:fs/promises");
+  const src=await readFile(new URL("../ro-survivors-frontend-2026-12-02/build/soul_linker-JI7_ZzFw.js",import.meta.url),"utf8");
+  const section=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+  const op=Function("On","Pr","VP","UP", "return {"+[
+    section("step(e,a){if(On(this))","release(e,a){"),
+    section("tickCast(e,a){const o=this.casting","clearScene(e){"),
+    section("endCast(e,a){const o=this.casting","saveState(){"),
+    section("finalCastTime(e){","isCasting(){")
+  ].join(",")+"}")( ()=>false, a=>a.all??[],(duration,kind,stats)=>duration*Math.max(0,1-stats.dex/(kind==="area"?150:100))/(1+stats.castHaste),(offset)=>offset);
+  Object.assign(Object.getPrototypeOf(Object.getPrototypeOf(weapon)),op);
+  assert.equal(weapon.finalCastTime(game),.6);
+  enemies.length=0;weapon.update(.01,game);assert.equal(weapon.isCasting(),false);assert.equal(weapon.cdTotal,undefined);
+  enemies.push({x:100,y:0});weapon.timer=0;weapon.update(.01,game);
+  assert.equal(weapon.casting.total,.6);assert.equal(game.casts.length,1);assert.equal(tasks.length,0);
+  enemies.length=0;game.time=.61;weapon.update(.61,game);
+  assert.equal(weapon.isCasting(),false);assert.equal(weapon.cdTotal,undefined);assert.equal(tasks.length,0);
+  enemies.push({x:100,y:0});weapon.timer=0;weapon.update(.01,game);
+  game.time=1.11;weapon.update(.5,game);assert.ok(weapon.isCasting());assert.equal(hits.length,0);
+  game.time=1.22;weapon.update(.11,game);assert.equal(weapon.isCasting(),false);assert.equal(game.casts.length,0);assert.equal(weapon.cdTotal,2.4);assert.ok(tasks.length>0);
+  evolve();game.stats.dex=75;game.stats.castHaste=1;assert.ok(Math.abs(weapon.finalCastTime(game)-.2)<1e-9);
+  game.stats.dex=0;game.stats.castHaste=0;weapon.timer=0;weapon.update(.01,game);
+  assert.equal(weapon.casting.total,.8);assert.equal(game.casts.length,1);weapon.destroy(game);assert.equal(game.casts.length,0);
 });
 test("Amistr evolved charge precedes its native lure, with knockback and retirement safety",()=>{
   const {game,weapon,hits,drain,evolve}=fixture("homun_amistr");
   evolve();weapon.act(game);assert.equal(game.lure,undefined);assert.equal(hits.length,0);
   drain();assert.ok(hits.some(h=>h.options.knock===80));assert.ok(hits.some(h=>h.n>115));assert.equal(game.lure,null);
 });
-test("Lif emergency heal has a strict threshold and only consumes cooldown on a cast",()=>{
+test("Lif emergency uses fixed 60 game-second cooldown, unaffected by haste and survives resume",()=>{
   const {game,weapon,evolve}=fixture("homun_lif");evolve();
-  game.hp=50;weapon.update(.01,game);assert.equal(game.healed,undefined);assert.equal(weapon.evolutionReadyAt,undefined);
-  game.hp=49;weapon.update(.01,game);assert.equal(game.healed,72);assert.ok(weapon.evolutionReadyAt>0);
-  game.healed=0;weapon.update(.01,game);assert.equal(game.healed,0);
+  game.hp=50;weapon.update(.01,game);assert.equal(game.healed,undefined);
+  weapon.haste=9;game.hp=49;weapon.update(.01,game);
+  assert.equal(game.healed,72);assert.equal(weapon.fixedEvolutionRemaining,60);
+  assert.equal(weapon.evolutionReadyAt,undefined);
+  game.healed=0;game.time=30;weapon.update(.01,game);assert.equal(game.healed,0);assert.equal(weapon.fixedEvolutionRemaining,30);
+  game.time=35;const save=weapon.saveState();assert.equal(save.mochiFixedEvolutionRemaining,25);
+  // Fresh clock after a stage transition still receives only the remaining time.
+  const fresh=fixture("homun_lif");fresh.evolve();fresh.game.hp=49;fresh.weapon.loadState(save);
+  fresh.weapon.update(.01,fresh.game);assert.equal(fresh.game.healed,undefined);
+  fresh.game.time=24.99;fresh.weapon.update(.01,fresh.game);assert.equal(fresh.game.healed,undefined);
+  fresh.game.time=25;fresh.weapon.update(.01,fresh.game);assert.equal(fresh.game.healed,72);assert.equal(fresh.weapon.fixedEvolutionRemaining,60);
+  game.time=60;weapon.update(.01,game);assert.equal(game.healed,72);assert.equal(weapon.fixedEvolutionRemaining,60);
 });
-
 test("evolved first-set sheets are registered and packed with valid frame bounds", async ()=>{
   const fs=await import("node:fs/promises"),crypto=await import("node:crypto"),zlib=await import("node:zlib");
   const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
@@ -257,13 +333,15 @@ test("erosion tracks distinct summons, refreshes only its own slot, expires inde
   assert.equal(erosionMultiplier({...game},enemy,hit("homun_lif")),1);
   game.time=11;assert.equal(erosionMultiplier(game,enemy,hit("homun_lif")),1);
 });
-test("resonance uses actual source cooldown, excludes self and ready weapons, never casts recursively",()=>{
-  const source={id:"homun_filir",timer:1},other={id:"homun_amistr",timer:5,waiting:false},ready={id:"homun_vanilmirth",timer:0},lif={id:"homun_lif",timer:0,evolutionReadyAt:10};
+test("resonance uses actual source cooldown, excludes ready skills and Lif fixed emergency timer",()=>{
+  const source={id:"homun_filir",timer:1},other={id:"homun_amistr",timer:5,waiting:false},ready={id:"homun_vanilmirth",timer:0},lif={id:"homun_lif",timer:0,fixedEvolutionCooldown:true,fixedEvolutionRemaining:60,evolutionReadyAt:10};
   const game={time:5,stats:{ext:{mochiHomunResonance:1}},weapons:[source,other,ready,lif]};
   assert.equal(resonate(game,source,2,()=>0),other);assert.equal(other.timer,4.4);assert.equal(source.timer,1);
-  assert.equal(resonate(game,source,20,()=>.99),lif);assert.equal(lif.evolutionReadyAt,5);
-  resonate(game,source,20,()=>0);assert.equal(other.timer,0);assert.equal(resonate(game,source,2,()=>0),undefined);
-  assert.equal(resonate(game,source,2,()=>0),undefined);
+  assert.equal(resonate(game,source,20,()=>.99),other);assert.equal(other.timer,0);
+  assert.equal(resonate(game,source,20,()=>.99),undefined);
+  assert.equal(lif.fixedEvolutionRemaining,60);assert.equal(lif.evolutionReadyAt,10);
+  lif.waiting=false;lif.timer=5;assert.equal(resonate(game,source,2,()=>0),lif);assert.equal(lif.timer,4.4);
+  assert.equal(lif.fixedEvolutionRemaining,60);
   assert.equal(new Set(game.weapons.map(w=>companionOffset({...game,stats:{ext:{mochiHomunMode:4}}},w.id).join(","))).size,4);
 });
 test("resonance is installed on native startCooldown only, no triggering hits or repeated cooldown reduction",()=>{
@@ -286,11 +364,15 @@ test("death mark prioritizes MVP; direct evolved strikes mirror 30% once; bleed 
   game.time=11;filirMarkHit(game,enemies[0],100,{src:weapon.id,mochiFilirDirect:true});drain();assert.equal(hits.length,2);
 });
 test("elemental orbit does not stack four hits on an enemy or apply elemental statuses",()=>{
-  const {game,weapon,engine,enemies,hits,setDeity}=fixture("homun_vanilmirth");
+  const {game,weapon,engine,enemies,hits,visuals,setDeity}=fixture("homun_vanilmirth");
   class Sprite {anchor={set(){}};scale={set(){}};}
   engine.Container=class {addChild(){}};engine.Sprite=Sprite;
-  weapon.ensurePet(game);setDeity(1);
+  const pet=weapon.ensurePet(game);pet.x=1000;pet.y=1000;game.player.x=20;game.player.y=30;setDeity(1);
+  const scans=[];game.enemiesInRadius=(x,y,r)=>{scans.push([x,y,r]);return enemies;};
   tickDeities(game,engine);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n===22&&h.options.mochiHomunSecondary&&!h.options.burn));
+  assert.deepEqual(scans[0].slice(0,2),[20,30]);assert.deepEqual(scans[1].slice(0,2),[110,30]);
+  assert.equal(visuals[0].anchor.x,110);game.player.x+=100;assert.equal(visuals[0].anchor.x,210);
+
   game.time=.4;tickDeities(game,engine);assert.equal(hits.length,2);
   game.time=1.1;tickDeities(game,engine);assert.equal(hits.length,4);
   game.time=11;tickDeities(game,engine);assert.equal(hits.length,4);
@@ -320,4 +402,17 @@ test("standalone evolution occupies the actual rightmost column without pushing 
   assert.equal(a.length,6);assert.ok(a.every(n=>n.col===5&&n.row<2));
   assert.equal(Math.max(...Object.values(registry).filter(n=>n.job==="alchemist").map(n=>n.col)),5);
   assert.ok(Object.values(registry).filter(n=>n.job==="assassin"&&n.advanced).every(n=>n.col===6));
+});
+
+test("native COUNT caps remain four cards for target and pulse units; evolution never adds target charge",async()=>{
+  const {game,weapon,evolve}=fixture("homun_vanilmirth");
+  const {readFile}=await import("node:fs/promises");
+  const src=await readFile(new URL("../ro-survivors-frontend-2026-12-02/build/soul_linker-JI7_ZzFw.js",import.meta.url),"utf8");
+  assert.ok(src.includes('GU=4,Rw=4,OU=3,VU=["pulso","andanada"]'));
+  const start=src.indexOf("countLeft(){if(this.id"),end=src.indexOf("rollPart(e,a,o=",start);assert.ok(start>0&&end>start);
+  const native=Function("UU","zw","Rw","VU","GU","Tw","NU","OU","return {"+src.slice(start,end)+"}")([],[],4,["pulso","andanada"],4,[],3,3);
+  weapon.countStep=1;weapon.countCardCap=()=>null;weapon.pulseRoom=()=>Infinity;weapon.up.count=3;
+  assert.equal(native.countLeft.call(weapon),1);
+  evolve();weapon.rollUpgrade(game);assert.equal(weapon.countUnit(),"pulso");assert.equal(native.countLeft.call(weapon),1);
+  weapon.up.count=4;assert.equal(native.countLeft.call(weapon),0);
 });
