@@ -5,7 +5,7 @@ export const PARTY_HEAL_PULSE_ALLY_RATIO = 0.15;
 const potionReceipts = new WeakMap();
 const positive = value => Number.isFinite(value) && value > 0 && value <= 1e9;
 
-function nearbyMates(game, range) {
+export function nearbyMates(game, range) {
   if (game.player.dead) return [];
   const team=game.guildWar ?? game.coop;
   if (!game.guildWar && (!game.standaloneParty || !team?.started || !team.link?.online)) return [];

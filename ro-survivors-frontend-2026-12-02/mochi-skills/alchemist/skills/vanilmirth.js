@@ -23,15 +23,15 @@ export const vanilmirth = {
   type: "multi", cd: 2.4, tags: ["multi", "magic"], cards: ["dmg", "cd", "count"], unit: "objetivo", baseTargets: 3,
   evolution: {
     replace: true, cd: 3.2, baseTargets: 1,
-    text: "Evolution: one elemental bomb replaces ordinary bolts; target upgrades add bombs, skill ranks increase damage and deity ranks expand the blast.",
-    zhText: "進化：以一顆元素炸彈取代元素箭；目標數強化增加炸彈數，技能等級提高傷害，神祇等級擴大爆炸範圍。",
-    act({game, pet, weapon, engine, nearby, targetCount, active, deityRank}) {
+    text: "Evolution: one elemental bomb replaces ordinary bolts; target upgrades add bombs, skill ranks increase damage and global area expands the blast.",
+    zhText: "進化：以一顆元素炸彈取代元素箭；目標數強化增加炸彈數，技能等級提高傷害，全局範圍強化擴大爆炸範圍。",
+    act({game, pet, weapon, engine, nearby, targetCount, active, evolutionRank}) {
       const pool = nearby(380), targets = [];
       while (pool.length && targets.length < targetCount) {
         targets.push(pool.splice(Math.floor(engine.combatRandom(game) * pool.length), 1)[0]);
       }
       if (!targets.length) return false;
-      const radius = (85 + 12 * deityRank) * game.stats.areaMult * (1 + weapon.mod(game).area);
+      const radius = 97 * game.stats.areaMult * (1 + weapon.mod(game).area);
       const colors = {fire: 0xf18b57, water: 0x83c9ff, wind: 0xe9da61};
       pet.attack(targets[0]);
       for (const {x, y} of targets) {

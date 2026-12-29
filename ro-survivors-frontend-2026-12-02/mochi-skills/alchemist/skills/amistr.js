@@ -7,7 +7,7 @@ export const amistr = {
     text: "Evolution: charges toward a nearby group, knocks enemies back, then taunts.",
     zhText: "進化：衝向附近怪群，沿途擊退敵人，抵達後開始嘲諷。"
   },
-  act({game, pet, weapon, engine, nearby, active, deityRank}) {
+  act({game, pet, weapon, engine, nearby, active, evolutionRank}) {
     const mod = weapon.mod(game);
     const radius = 241.5 * game.stats.areaMult * (1 + mod.area);
     if (pet.holdUntil > game.time || game.lure || !nearby(radius).length) return false;
@@ -41,11 +41,11 @@ export const amistr = {
         }
       });
     };
-    if (!deityRank) { startLure(); return true; }
+    if (!evolutionRank) { startLure(); return true; }
     // Choose a nearby cluster, not the owner's facing. Use the existing
     // controlled creature motion and native knockback; do not touch enemy AI.
     const candidates = nearby(radius);
-    const reach = 150 + deityRank * 15;
+    const reach = 165;
     const distance = e => Math.hypot(e.x - pet.x, e.y - pet.y);
     let best = candidates[0], score = -1;
     for (const enemy of [...candidates].sort((a,b) => distance(a)-distance(b)).slice(0,12)) {
@@ -71,8 +71,8 @@ export const amistr = {
         if (Math.hypot(enemy.x-from.x-u*dx,enemy.y-from.y-u*dy)>width) continue;
         const side = Math.sign(dx*(enemy.y-from.y)-dy*(enemy.x-from.x)) || 1;
         const ux = length ? -dy*side/length : 1, uy = length ? dx*side/length : 0;
-        game.damageEnemy(enemy,engine.skillDamage(game,weapon,65+5*deityRank),
-          engine.skillHit(game,weapon,{knock:70+10*deityRank,fromX:enemy.x-ux*10,fromY:enemy.y-uy*10}));
+        game.damageEnemy(enemy,engine.skillDamage(game,weapon,70),
+          engine.skillHit(game,weapon,{knock:80,fromX:enemy.x-ux*10,fromY:enemy.y-uy*10}));
       }
       startLure();
     });

@@ -35,3 +35,6 @@ export function registerMochiNinjaTalents(native) {
 
 export {registerPets, isPet, petId, restorePetIds} from "../alchemist/runtime.js";
 export {chooseHomunculusForm} from "../alchemist/selection.js";
+
+export {reviseBioethics} from "../alchemist/talents.js";
+export {canChooseHomunculus,addHomunculusGroup,grantArmyAtStart,isSummon} from "../alchemist/loadout.js";
