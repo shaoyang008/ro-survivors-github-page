@@ -4,20 +4,24 @@ import {registerPets, petId, isPet, restorePetIds, chooseHomunculusForm} from ".
 
 function fixture(id) {
   const definitions=new Map(), enemies=[{x:100,y:50},{x:1,y:0}], tasks=[], hits=[], visuals=[], sounds=[];
-  const game={time:0, player:{x:0,y:0}, weapons:[], fx:[], stats:{matk:150,areaMult:1},
+  let deity=0;
+  const game={time:0, hp:100, runItems:{deityLevel:skill=>skill===id?deity:0}, player:{x:0,y:0}, weapons:[], fx:[], stats:{maxHp:100,atkRanged:75,matk:75,areaMult:1},
     enemiesInRadius:()=>enemies, schedule:(delay,fn)=>tasks.push({time:game.time+delay,fn}),
     addFx(fx){visuals.push(fx);}, shake(){}, damageEnemy:(enemy,n,options)=>hits.push({enemy,n,options}),
-    addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;}};
+    healPlayer(n){this.healed=n;}, addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;}};
   class Weapon {
-    constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0}});}
-    mod(){return {count:2,duration:.5,area:0};}
+    constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0},baseCd:cd,fire,timer:0});}
+    mod(){return {count:this.count ?? 2,duration:.5,area:0};}
     eff(){return 8;}
+    power(){return 2;}
+    finalCooldown(){return this.baseCd(1)/(1+(this.haste??0));}
+    update(dt,g){this.timer-=dt;if(this.timer<=0&&this.fire(g,1,this))this.timer=this.finalCooldown(g);}
     destroy(){}
   }
-  const engine={translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
+  const engine={deityEffects:{},deityDamage:n=>({damage:n}),deityHaste:n=>({haste:n}),talentValue:()=>0,translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
     skillUpgrades:{aqua_benedicta:[{key:"heal",base:6,step:1.5}]},
     registerJobSkill:(id,name,icon,metadata,desc,make)=>definitions.set(id,{name,metadata,make}),
-    summonCreature(g,options){const effect={view:{}};g.fx.push(effect);return {effect,alive:true,x:0,y:0,scale:options.scale,attack(){}};},
+    summonCreature(g,options){const effect={view:{}};g.fx.push(effect);return {effect,alive:true,x:0,y:0,scale:options.scale,sheet:options.sheet,attack(target,dash){if(dash){this.x=target.x;this.y=target.y;}}};},
     skillHit:(g,w,options)=>({...options,src:w.id}),skillDamage:(g,w,n)=>n,
     hitEffect(){},groundRing(){},groundBurst(){},healEffect(){},
     sound:{play:id=>sounds.push(id)},persistentGroundRing:(g,p,r,c,ms)=>visuals.push({r,ms}),
@@ -28,12 +32,12 @@ function fixture(id) {
   const def=definitions.get(id),weapon=def.make();
   game.weapons.push(weapon);
   const drain=()=>{while(tasks.length){tasks.sort((a,b)=>a.time-b.time);const task=tasks.shift();game.time=task.time;task.fn();}};
-  return {game,engine,weapon,def,enemies,hits,visuals,sounds,drain};
+  return {game,engine,weapon,def,enemies,hits,visuals,sounds,drain,setDeity:n=>deity=n,tasks};
 }
 test("one selection consumes one card, preserves a new save and upgrades a legacy slot",()=>{
   let count=0,picker;const game={skillLevel:()=>0};
   const card={id:"call_homunculus"};chooseHomunculusForm(game,card,c=>{assert.equal(c,card);count++;},p=>picker=p,(a,b)=>b,()=>0);
-  assert.equal(picker.cards.length,4);picker.onPick(2);picker.onPick(1);assert.equal(count,1);
+  assert.equal(picker.cards.length,4);assert.equal(picker.compact,false);assert.ok(picker.cards.every(c=>c.name&&c.lines.length));picker.onPick(2);picker.onPick(1);assert.equal(count,1);
   assert.equal(petId(game.mochiHomunculusSheet),"homun_amistr");
   const legacy={weapons:[{id:card.id,rank:3}],slots:[card.id],other:12};
   const converted=restorePetIds(legacy);assert.equal(converted.weapons[0].rank,3);
@@ -111,4 +115,69 @@ test("native summon controls use i5 follow, timing, animation and retirement", a
   pet.holdUntil=2;const restingX=pet.x;pet.effect.update(100);assert.equal(pet.x,restingX);
   pet.attack({x:130,y:0},true);pet.effect.update(100);assert.ok(pet.x>restingX);assert.ok(played.includes("attack"));
   pet.alive=false;assert.equal(pet.effect.update(16),true);
+});
+
+test("only the chosen deity evolves the existing companion; deity rank upgrades do not respawn it",()=>{
+  const {game,weapon,setDeity,def,engine}=fixture("homun_filir");
+  assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("physical"));
+  const initial=weapon.ensurePet(game);assert.equal(initial.sheet,"homun_filir");
+  setDeity(1);const evolved=weapon.ensurePet(game);assert.equal(initial.alive,false);assert.equal(evolved.sheet,"homun_filir_h");
+  setDeity(5);assert.equal(weapon.ensurePet(game),evolved);assert.equal(engine.deityEffects.homun_filir.length,1);
+});
+test("Filir evolution replaces its native cast; no separate clock, no overlap at high haste",()=>{
+  const {game,weapon,enemies,hits,drain,setDeity,tasks}=fixture("homun_filir");
+  enemies[0].def={boss:"mini"};enemies[1].def={boss:"mvp"};enemies.push({x:0,y:0,elite:true},{x:0,y:1});
+  assert.equal(weapon.finalCooldown(game),1.5);
+  setDeity(2);weapon.haste=5;weapon.update(.01,game);
+  assert.ok(Math.abs(weapon.finalCooldown(game)-.4)<1e-9);
+  assert.ok(tasks.every(t=>t.time<weapon.finalCooldown(game)));
+  assert.equal(weapon.evolutionReadyAt,undefined);
+  weapon.update(.01,game);drain();assert.equal(hits.length,27);
+  assert.deepEqual(hits.slice(0,3).map(h=>h.enemy),[enemies[1],enemies[0],enemies[2]]);
+  assert.ok(hits.every(h=>h.options.bleed===.15&&h.n===34));
+});
+test("Vanilmirth has three distinct base targets and one base bomb; target cards add either",()=>{
+  const {game,weapon,enemies,hits,drain,setDeity,def}=fixture("homun_vanilmirth");
+  assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("magic"));
+  enemies.push({x:2,y:0},{x:3,y:0});weapon.count=0;
+  assert.deepEqual(weapon.targetInfo(),{n:3,grows:true});
+  weapon.act(game);drain();assert.equal(hits.length,3);
+  setDeity(3);weapon.rank=5;assert.ok(Math.abs(weapon.finalCooldown(game)-3.2)<1e-9);
+  // Mock enemiesInRadius returns four targets for each blast.
+  weapon.update(.01,game);drain();
+  assert.equal(hits.length,7);assert.ok(hits.slice(3).every(h=>h.n===160&&h.options.elementOverride==="fire"&&!h.options.burn));
+  assert.equal(weapon.evolutionReadyAt,undefined);
+  weapon.count=1;weapon.act(game);drain();assert.equal(hits.length,15);
+});
+test("Amistr evolved charge precedes its native lure, with knockback and retirement safety",()=>{
+  const {game,weapon,hits,drain,setDeity}=fixture("homun_amistr");
+  setDeity(2);weapon.act(game);assert.equal(game.lure,undefined);assert.equal(hits.length,0);
+  drain();assert.ok(hits.some(h=>h.options.knock===90));assert.ok(hits.some(h=>h.n>115));assert.equal(game.lure,null);
+});
+test("Lif emergency heal has a strict threshold and only consumes cooldown on a cast",()=>{
+  const {game,weapon,setDeity}=fixture("homun_lif");setDeity(1);
+  game.hp=50;weapon.update(.01,game);assert.equal(game.healed,undefined);assert.equal(weapon.evolutionReadyAt,undefined);
+  game.hp=49;weapon.update(.01,game);assert.equal(game.healed,72);assert.ok(weapon.evolutionReadyAt>0);
+  game.healed=0;weapon.update(.01,game);assert.equal(game.healed,0);
+});
+
+test("evolved first-set sheets are registered and packed with valid frame bounds", async ()=>{
+  const fs=await import("node:fs/promises"),crypto=await import("node:crypto"),zlib=await import("node:zlib");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
+  const read=rel=>fs.readFile(new URL(rel,root));
+  const manifest=JSON.parse(await read("manifest.json")),index=JSON.parse(await read("startup-packs.json"));
+  const hash=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
+  assert.equal(index.manifestHash,hash(JSON.stringify(manifest)));
+  const packed=index.startup.packs.at(-1),body=await read(packed.file);
+  assert.equal(hash(body),packed.sha256);const entries=JSON.parse(zlib.gunzipSync(body));
+  for(const form of ["filir","vanilmirth","amistr","lif"]){
+    const rel=manifest.sprites["homun_"+form+"_h"],data=JSON.parse(await read(rel));
+    assert.deepEqual(entries[rel].json,data);
+    const png=await read("sprites/"+data.image),w=png.readUInt32BE(16),h=png.readUInt32BE(20);
+    for(const [x,y,fw,fh] of data.frames)assert.ok(x>=0&&y>=0&&x+fw<=w&&y+fh<=h);
+    for(const action of Object.values(data.actions)){
+      assert.equal(action.dirs.length,8);
+      assert.ok(action.dirs.every(dir=>dir.length&&dir.every(i=>i>=0&&i<data.frames.length)));
+    }
+  }
 });
