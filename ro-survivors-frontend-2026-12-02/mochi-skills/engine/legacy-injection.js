@@ -9,6 +9,7 @@ import { createTalentTree as acolyteTree, createPool as acolytePool, registerSig
 import { createTalentTree as merchantTree, createPool as merchantPool, vendingMastery } from "../merchant/index.js";
 import { createPool as thiefPool } from "../thief/pool.js";
 import { createTalentTree as knightTree, registerKnight, KNIGHT_SKILL_IDS } from "../knight/index.js";
+import { createTalentTree as crusaderTree, registerCrusader, CRUSADER_SKILL_IDS } from "../crusader/index.js";
 
 export { thiefContent };
 export { classMetadata, createThiefIntegration, registerThiefTree } from "../thief/runtime.js";

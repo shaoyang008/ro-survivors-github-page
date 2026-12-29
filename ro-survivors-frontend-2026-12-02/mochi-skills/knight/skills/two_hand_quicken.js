@@ -34,7 +34,7 @@ const riftRatio = rank =>
   (config.riftDamage + config.riftDamagePerRank * (rank - 1)) * RIFT_PENTAGRAM_DAMAGE_MULT;
 
 // 測試用開關：設為 true 時暫時解除「必須裝備雙手劍」的限制；測完改回 false 即可。
-const ALLOW_ANY_WEAPON_FOR_TEST = false;
+const ALLOW_ANY_WEAPON_FOR_TEST = true;
 
 export const wieldsTwoHandSword = game =>
   ALLOW_ANY_WEAPON_FOR_TEST || game.loadout?.weapon?.wtype === TWO_HAND_SWORD;
