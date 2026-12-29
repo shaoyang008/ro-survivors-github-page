@@ -52,6 +52,63 @@ async function resolveBundlePaths(gameRoot, account) {
   return { mainPath, main, enginePath, engine };
 }
 
+const devStarterWeaponsHelper = `
+function __mochiGiveDevStarterWeapons(created) {
+  const c = st(created.id);
+  if (!c) return;
+  const baseJob = _e(c.job)?.base ?? c.job;
+  const baseWeapons = {
+    swordsman: ["검", "양손검", "창", "한손창", "양손창"],
+    acolyte: ["롯드", "클럽"],
+    thief: ["단검"],
+    merchant: ["도끼", "양손도끼"],
+    mage: ["롯드"],
+    archer: ["활"],
+  };
+  const secondJobExtras = {
+    assassin: ["카타르"],
+    monk: ["너클"],
+    bard: ["악기"],
+    dancer: ["채찍"],
+  };
+  const wantedTypes = [
+    ...(baseWeapons[baseJob] ?? []),
+    ...(secondJobExtras[c.job] ?? []),
+  ];
+  if (!wantedTypes.length) return;
+
+  const ownedTypes = new Set(
+    c.inventory
+      .filter(item => item.owner === c.id)
+      .map(item => Ae[item.itemId])
+      .filter(def => def && def.slot === "weapon")
+      .map(def => def.wtype)
+  );
+
+  let changed = false;
+  for (const wtype of wantedTypes) {
+    if (ownedTypes.has(wtype)) continue;
+    const candidates = Object.entries(Ae)
+      .map(([rawId, def]) => ({ id: Number(rawId), def }))
+      .filter(({ def }) => def && def.slot === "weapon" && def.wtype === wtype && Ao(c, def))
+      .sort((a, b) =>
+        (a.def.starter ? 0 : 1) - (b.def.starter ? 0 : 1) ||
+        (Du(a.id) ? 1 : 0) - (Du(b.id) ? 1 : 0) ||
+        a.id - b.id
+      );
+    const pick = candidates[0];
+    if (!pick) continue;
+    const item = pick.def.starter
+      ? { ...Lh(pick.id, pick.def.cardSlots ?? 0), owner: c.id }
+      : { ...Lh(pick.id, ig(pick.id, 0)), quality: 0, affixes: [], ilvl: 1, tier: 1, owner: c.id };
+    c.inventory.push(item);
+    ownedTypes.add(wtype);
+    changed = true;
+  }
+  if (changed) io(c);
+}
+`;
+
 export async function validatedBundle(gameRoot) {
   const [account, html, bridge] = await Promise.all([
     readFile(join(gameRoot, "private-account.js"), "utf8"),
@@ -99,8 +156,9 @@ export async function validatedBundle(gameRoot) {
     path: `/${mainPath}`,
     body: `${main
       .replace(creationJobs, "s=[...Wt,...za]")
-      .replace(creationEquipment, "io(p)")
+      .replace(creationEquipment, "(io(p),__mochiGiveDevStarterWeapons(p))")
       .replace(creationEquipmentNote, 'G=""')}
+${devStarterWeaponsHelper}
 ${bridge}`,
     engine: { path: `/${enginePath}`, body: engine },
   };

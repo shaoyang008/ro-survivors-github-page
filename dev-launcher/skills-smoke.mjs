@@ -274,7 +274,10 @@ try {
   await knight.locator("#charselect:not(.hidden)").waitFor();
   const knightGear = await knight.evaluate(() => globalThis.__devSkillTest.starterGear());
   assert.deepEqual(knightGear.expected, [1101, 2101, 2301]);
-  assert.deepEqual(knightGear.actual, knightGear.expected);
+  for (const itemId of knightGear.expected) {
+    assert.ok(knightGear.actual.includes(itemId), `expected starter item ${itemId} in knight inventory`);
+  }
+  assert.ok(knightGear.actual.length > knightGear.expected.length, "expected extra dev starter weapons for knight");
   assert.deepEqual(knightGear.equipped.sort(), [...knightGear.expected].sort());
   assert.equal(knightGear.starterGiven, true);
   await knight.evaluate(() => globalThis.__devSkillTest.start());
