@@ -43,10 +43,6 @@ export function enemiesInCircle(game, x, y, radius) {
   return game.enemiesInRadius(x, y, radius).filter(alive);
 }
 
-<<<<<<< HEAD
-// --- Skill helpers ---
-=======
->>>>>>> origin/private-server
 // Helpers shared by Knight skills.
 export const talent = (game, key) => game.stats.ext[key] ?? 0;
 export const deityRank = (game, id) => game.runItems.deityLevel(id) || 0;
@@ -91,10 +87,6 @@ export function withDynamicCards(Base) {
   };
 }
 
-<<<<<<< HEAD
-// --- State ---
-=======
->>>>>>> origin/private-server
 // Per-run Knight state. A WeakMap keeps it off the native game object and out of saves.
 const states = new WeakMap();
 
@@ -102,11 +94,7 @@ function createState() {
   return {
     quicken: { riposteAt: 0, scars: [] },
     bowling: { rhythmAt: -1 },
-<<<<<<< HEAD
-    boomerang: { tracked: [], markers: [] },
-=======
     boomerang: { tracked: [], marker: null },
->>>>>>> origin/private-server
     riding: {
       active: false, stepped: false, movedAt: -Infinity, heading: { x: 1, y: 0 },
       touching: new Set(), records: new WeakMap(),
