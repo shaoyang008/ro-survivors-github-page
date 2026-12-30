@@ -22,9 +22,9 @@ export const vanilmirth = {
   zhDescription: "基礎詠唱0.6秒，對最多三個不同敵人施放由上方落下的隨機元素箭。每四次技能升級增加每個目標一段攻擊；目標數卡只增加攻擊對象。",
   type: "multi", cd: 2.4, castTime: .6, castRange: 380, tags: ["multi", "magic", "cast"], cards: ["dmg", "cd", "count"], unit: "objetivo", baseTargets: 3,
   evolution: {
-    replace: true, cd: 3.2, castTime: .8, castKind: "area", unit: "pulso", baseTargets: 1,
-    text: "Evolution: base 0.8 s cast, one elemental bomb at a fixed location. Pulse cards and every four skill upgrades add explosion pulses. Global area expands the blast.",
-    zhText: "進化：基礎詠唱0.8秒，在單一落點投擲元素炸彈。脈衝卡與每四次技能升級增加爆炸段數；全局範圍強化擴大爆炸範圍。",
+    replace: true, cd: 3.2, castTime: .8, castKind: "area", unit: "pulso", type: "aoe", cards: ["dmg","cd","count","area"], baseTargets: 1,
+    text: "Evolution: base 0.8 s cast, one elemental bomb at a fixed location. Pulse cards and every four skill upgrades add explosion pulses. Area upgrades expand the blast.",
+    zhText: "進化：基礎詠唱0.8秒，在單一落點投擲元素炸彈。脈衝卡與每四次技能升級增加爆炸段數；範圍強化擴大爆炸範圍。",
     act({game, pet, weapon, engine, nearby, active}) {
       const pool=nearby(380);
       if(!pool.length)return false;

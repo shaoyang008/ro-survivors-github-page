@@ -11,7 +11,9 @@ function fixture(id) {
     healPlayer(n){this.healed=n;}, addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;}};
   class Weapon {
     constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0},baseCd:cd,fire,timer:0});}
-    mod(){return {count:this.count ?? 2,duration:.5,area:0};}
+    aspects(){return this.cards;}
+    upgradeAspects(){return this.aspects().filter(x=>({multi:["dmg","cd","count"],aoe:["dmg","cd","count","area"]}[this.type]??this.cards).includes(x));}
+    mod(){return {count:this.count ?? 2,duration:.5,area:this.area??0};}
     eff(){return 8;}
     aim(){return {kind:"self",r:0};}
     claimHold(){return 0;}
@@ -415,4 +417,62 @@ test("native COUNT caps remain four cards for target and pulse units; evolution 
   assert.equal(native.countLeft.call(weapon),1);
   evolve();weapon.rollUpgrade(game);assert.equal(weapon.countUnit(),"pulso");assert.equal(native.countLeft.call(weapon),1);
   weapon.up.count=4;assert.equal(native.countLeft.call(weapon),0);
+});
+
+
+import {beginFilirFlight,filirTiming,filirClaw,filirDeathMark} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/fx.js";
+test("P7 balance: Amistr 15 seconds; Vanilmirth area is evolved only",()=>{
+  const am=fixture("homun_amistr");assert.equal(am.def.metadata.cd,15);assert.equal(am.weapon.finalCooldown(am.game),15);
+  am.evolve();assert.equal(am.weapon.finalCooldown(am.game),15);
+  const {game,weapon,evolve,enemies,drain}=fixture("homun_vanilmirth");
+  weapon.mod(game);assert.equal(weapon.type,"multi");assert.deepEqual(weapon.upgradeAspects(),["dmg","cd","count"]);
+  evolve();weapon.mod(game);assert.equal(weapon.type,"aoe");assert.deepEqual(weapon.upgradeAspects(),["dmg","cd","count","area"]);
+  weapon.area=.5;
+  const radii=[];game.enemiesInRadius=(x,y,r)=>{if(r!==380)radii.push(r);return enemies;};
+  weapon.act(game);drain();assert.ok(radii.length&&radii.every(r=>r===145.5));
+});
+function filirRenderer(){
+  class Rectangle{constructor(x,y,width,height){Object.assign(this,{x,y,width,height});}}
+  class Texture{constructor(opts){Object.assign(this,opts);}}
+  const point=(x=0,y=x)=>({x,y,set(a,b=a){this.x=a;this.y=b;}});
+  class Sprite{constructor(texture){Object.assign(this,{texture,anchor:point(.5,1),scale:point(1),alpha:1,speed:1,duration:500});}}
+  class Container{constructor(){this.children=[];}addChild(s){this.children.push(s);}destroy(){this.destroyed=true;}}
+  const tex=new Texture({source:{},frame:new Rectangle(0,0,512,1408)});
+  const engine={Container,Sprite,effectTexture:()=>tex};
+  const game={time:0,stageId:1,fx:[],state:"run",addFx(f){this.fx.push(f);},fxRoom:()=>true};
+  const sprite=new Sprite(tex),pet={x:0,y:0,effect:{view:{children:[sprite]}},attack(){},alive:true};
+  return {game,engine,pet,sprite};
+}
+test("Filir body flies to first target, ghosts use other anchors, returns to moving owner",()=>{
+  const {game,engine,pet,sprite}=filirRenderer();
+  const targets=[{x:200,y:10},{x:-120,y:70}],home={x:10,y:20};
+  const t=filirTiming(.4,true);assert.ok(t.finish<.4);assert.equal(t.interval,.04);
+  beginFilirFlight(game,engine,pet,targets,()=>home,()=>true,t);
+  assert.equal(game.fx.length,6);
+  const driver=game.fx.at(-1);
+  game.time=t.travel/2;assert.equal(driver.update(16),false);assert.ok(pet.x>0&&pet.x<200);
+  const ghost=game.fx[2];ghost.update(16);assert.ok(ghost.anchor.x<0);
+  game.time=t.travel;driver.update(16);assert.equal(pet.x,200);
+  game.time=t.last+.01;driver.update(16);assert.ok(pet.x<200);
+  home.x=50;game.time=t.finish+.001;assert.equal(driver.update(16),true);assert.equal(pet.x,50);assert.equal(pet.y,20);
+  driver.destroy();driver.destroy();assert.equal(sprite.speed,1);
+});
+test("Filir original atlas attaches correct frames and expires across stage/mark death",()=>{
+  const {game,engine}=filirRenderer(),target={x:10,y:20};
+  filirClaw(game,engine,target,()=>true);
+  const claw=game.fx[0];assert.equal(claw.view.children[0].texture.frame.y,0);
+  claw.update(80);assert.ok(claw.view.children[0].texture.frame.x||claw.view.children[0].texture.frame.y);
+  assert.equal(claw.update(200),true);claw.destroy();claw.destroy();
+  filirClaw(game,engine,target,()=>true,{evolved:true,hit:2,interval:.1});assert.equal(game.fx[1].view.children[0].texture.frame.y,1024);
+  filirDeathMark(game,engine,target,()=>!target.dead);const mark=game.fx[2];
+  target.x=99;assert.equal(mark.anchor.x,99);assert.equal(mark.update(500),false);
+  target.dead=true;assert.equal(mark.update(16),true);
+  game.stageId++;assert.equal(game.fx[1].update(16),true);
+});
+test("Filir atlas is registered with valid grid dimensions",async()=>{
+  const fs=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
+  const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
+  const png=await fs.readFile(new URL(manifest.fxTextures.tex_mochi_filir_combat,root));
+  assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),1408);
 });

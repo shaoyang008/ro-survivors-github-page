@@ -1,3 +1,4 @@
+import {filirClaw,filirDeathMark} from "../fx.js";
 import {isPet} from "../loadout.js";
 import {erosionMultiplier,recordErosion} from "./synergy.js";
 
@@ -8,6 +9,7 @@ export const LIF_STEALTH_SECONDS=2;
 export const LIF_HEAL_PER_RANK=.10;
 const states=new WeakMap();
 const installed=new WeakSet();
+const markEngines=new WeakMap();
 const valid=(game,e)=>e&&!e.dead&&!e.removed&&!(e.hp<=0)&&!(e.hiddenUntil>game.time);
 const level=(game,id)=>game.runItems.deityLevel(id);
 function state(game) {
@@ -86,7 +88,9 @@ export function tickDeities(game,engine) {
   if(weapon.id==="homun_filir") {
     const target=markTarget(game,weapon.pet);if(!target)return;
     s.target=target;s.until=game.time+DEITY_WINDOW;s.next=game.time+DEITY_CYCLE;
-    engine.groundRing(game,target,50,0xc63b69,600);
+    markEngines.set(game,engine);
+    const stage=game.stageId,until=s.until;
+    filirDeathMark(game,engine,target,()=>game.stageId===stage&&state(game)===s&&s.target===target&&game.time<until&&valid(game,target)&&weapon.pet?.alive&&level(game,weapon.id)>0);
   } else if(weapon.id==="homun_vanilmirth") {
     if(!game.enemiesInRadius(game.player.x,game.player.y,orbitRadius(game,weapon)+100).some(e=>valid(game,e)))return;
     s.start=game.time;s.until=game.time+DEITY_WINDOW;s.next=game.time+DEITY_CYCLE;s.scan=0;s.hits=new WeakMap();
@@ -109,6 +113,9 @@ export function filirMarkHit(game,enemy,damage,hit) {
   const stage=game.stageId;
   game.schedule(0,()=>{
     if(game.stageId!==stage||game.player.dead||game.state==="over"||!valid(game,target)||!level(game,hit.src))return;
+    // Echo uses a separate small crimson claw, not a new attack.
+    const engine=markEngines.get(game);
+    if(engine)filirClaw(game,engine,target,()=>game.stageId===stage&&!game.player.dead&&game.state!=="over",{echo:true});
     game.damageEnemy(target,damage*FILIR_MARK_RATIO,{
       src:hit.src,final:true,mochiFinalExact:true,mochiHomunSecondary:true,part:"Death Mark",bossTaken:true
     });

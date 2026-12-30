@@ -1,3 +1,8 @@
+import {beginFilirFlight,filirClaw,filirTiming} from "../fx.js";
+import {companionOffset} from "../mechanics/synergy.js";
+
+const home=(game,weapon)=>()=>{const [x,y]=companionOffset(game,weapon.id);return {x:game.player.x+x,y:game.player.y+y};};
+
 export const filir = {
   id: "homun_filir", name: "Filir", zhName: "飛裡勒",
   description: "Strikes nearby enemies once each with +20% critical chance. Target upgrades add distinct enemies.",
@@ -11,16 +16,18 @@ export const filir = {
       const tier = e => e.def?.boss === "mvp" ? 3 : e.def?.boss ? 2 : e.elite ? 1 : 0;
       const targets = nearby(300).sort((a, b) => tier(b) - tier(a)).slice(0, targetCount);
       if (!targets.length) return false;
-      pet.attack(targets[0]);
       const hits = 7;
+      const timing=filirTiming(weapon.finalCooldown(game),true);
+      beginFilirFlight(game,engine,pet,targets,home(game,weapon),active,timing);
       // Fit the entire hit chain inside this cast's native cooldown;
       // high haste must not leave previous volleys running.
-      const interval = Math.min(.10, weapon.finalCooldown(game) * .75 / (hits - 1));
-      for (let i = 0; i < hits; i++) game.schedule(i * interval, () => {
+      const interval = timing.interval;
+      for (let i = 0; i < hits; i++) game.schedule(timing.travel + i * interval, () => {
         if (!active()) return;
+        engine.sound.play(i===6?"hit_sword":"sonicblow",i===6?.48:.23,2);
         for (const target of targets) {
           if (target.dead || target.removed) continue;
-          game.addFx(engine.hitEffect(target.x, target.y));
+          filirClaw(game,engine,target,active,{evolved:true,hit:i,interval});
           game.damageEnemy(target, engine.skillDamage(game, weapon, 34),
             engine.skillHit(game, weapon, {critBonus: .2, bleed: .15, mochiFilirDirect:true}));
         }
@@ -32,13 +39,14 @@ export const filir = {
     const distance = enemy => Math.hypot(enemy.x - pet.x, enemy.y - pet.y);
     const targets = nearby(300).sort((a, b) => distance(a) - distance(b)).slice(0, targetCount);
     if (!targets.length) return false;
-    pet.attack(targets[0]);
-    engine.sound.play("ef_bash", .45, 3);
-    game.schedule(.18, () => {
+    const timing=filirTiming(weapon.finalCooldown(game),false);
+    beginFilirFlight(game,engine,pet,targets,home(game,weapon),active,timing);
+    game.schedule(timing.travel, () => {
       if (!active()) return;
+      engine.sound.play("hit_sword", .48, 3);
       for (const target of targets) {
         if (target.dead || target.removed) continue;
-        game.addFx(engine.hitEffect(target.x, target.y));
+        filirClaw(game,engine,target,active);
         game.damageEnemy(target, engine.skillDamage(game, weapon, 90), engine.skillHit(game, weapon, {critBonus: .2, mochiFilirDirect:true}));
       }
     });

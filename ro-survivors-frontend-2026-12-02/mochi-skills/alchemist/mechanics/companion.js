@@ -13,11 +13,13 @@ export function makeCompanion(engine, spec) {
     syncForm(game) {
       if(!game)return;
       this.formEvolved=!!this.evolutionRank(game);
+      if(spec.evolution.type)this.type=this.formEvolved?spec.evolution.type:spec.type;
       if(spec.castTime) {
         this.castTime=this.formEvolved ? spec.evolution.castTime??spec.castTime : spec.castTime;
         this.castKind=this.formEvolved ? spec.evolution.castKind??"single" : "single";
       }
     }
+    aspects() {return this.formEvolved&&spec.evolution.cards?spec.evolution.cards:super.aspects();}
     countUnit() { return (this.formEvolved && spec.evolution.unit) || spec.unit || super.countUnit(); }
     targetInfo() {
       if(this.formEvolved&&spec.evolution.unit==="pulso")return "area";

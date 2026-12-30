@@ -4,7 +4,7 @@ export const amistr = {
   id: "homun_amistr", name: "Amistr", zhName: "艾咪斯可魯",
   description: "Draws up to 40 monsters to itself, then releases a damaging shockwave. Area affects the call and burst.",
   zhDescription: "停下吸引最多 40 隻附近怪物，嘲諷結束時釋放震擊。範圍同時影響嘲諷與震擊。",
-  type: "zone", cd: 10, tags: ["ground", "area", "physical", "neutral"], cards: ["dmg", "cd", "area", "duration"],
+  type: "zone", cd: 15, tags: ["ground", "area", "physical", "neutral"], cards: ["dmg", "cd", "area", "duration"],
   evolution: {
     text: "Evolution: charges toward a nearby group, knocks enemies back, then taunts.",
     zhText: "進化：衝向附近怪群，沿途擊退敵人，抵達後開始嘲諷。"
