@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { findWikiMatches, fold } from "../ro-survivors-frontend-2026-12-02/standalone-wiki.js";
+import { skillDamageFactor, poisonDamageFactor } from "../ro-survivors-frontend-2026-12-02/standalone-skill-damage.js";
+import { ADVANCED_DAMAGE_NEWS, SKILL_DAMAGE_NEWS, KICK_DAMAGE_NEWS } from "../ro-survivors-frontend-2026-12-02/standalone-wiki-news.js";
+import { isAdvancedSkill } from "../ro-survivors-frontend-2026-12-02/standalone-advanced-skills.js";
 
 function entry(title, body = "", position = 1) {
   return { title, heading:fold(title), key:fold(title + " " + body), position };
@@ -16,6 +19,16 @@ test("wiki search prioritizes names over references, retaining duplicates in dif
   assert.deepEqual(findWikiMatches(index," \t "),[]);
 });
 
+test("stage names precede matching achievements without hiding them or outranking an exact match", () => {
+  const achievement = { ...entry("古城騎士團 1 樓","首次通關"), page:{id:"more"} };
+  const stage = { ...entry("古城騎士團 1 樓","GS 580"), page:{id:"stages"} };
+  const exact = entry("古城");
+  const rows = [achievement,stage,exact];
+  assert.deepEqual(findWikiMatches(rows,"古城騎士團 1 樓"),[stage,achievement]);
+  assert.deepEqual(findWikiMatches(rows,"古城"),[exact,stage,achievement]);
+  assert.deepEqual(findWikiMatches(rows,"首次通關"),[achievement]);
+});
+
 test("wiki search handles localized names, full-width text and literal punctuation", () => {
   const rows = [entry("Glást Heim","GS 460"),entry("卡片 [獎品]")];
   for (const query of ["glast","GLaST  ＧＳ","４６０ heim"]) {
@@ -23,4 +36,36 @@ test("wiki search handles localized names, full-width text and literal punctuati
   }
   assert.deepEqual(findWikiMatches(rows,"[獎"),[rows[1]]);
   assert.deepEqual(findWikiMatches(rows,".*"),[]);
+});
+
+test("the advanced damage notes list each attack once and only raise the listed ones", () => {
+  const { date, raised, unchanged, strength } = ADVANCED_DAMAGE_NEWS;
+  assert.match(date,/^\d{4}-\d{2}-\d{2}$/);
+  const ids = [...raised.map(([id])=>id),...unchanged];
+  assert.equal(new Set(ids).size,41);
+  assert.equal(ids.length,41);
+  assert.ok(ids.every(isAdvancedSkill));
+  assert.ok(raised.every(([,before,after])=>after / before > 1.45 && after / before <= 3));
+  assert.equal(new Set(strength.map(([job])=>job)).size,12);
+});
+
+test("December 28 wiki multipliers match the hit and poison rules for each target", () => {
+  const { date, factors } = SKILL_DAMAGE_NEWS;
+  assert.equal(date,"2026-12-28");
+  assert.equal(factors.length,66);
+  assert.equal(new Set(factors.map(([id])=>id)).size,66);
+  assert.equal(factors.filter(([id])=>isAdvancedSkill(id)).length,29);
+  const target = { x:0, y:0, hp:100 };
+  const nearby = Array.from({length:4},(_,x)=>({x,y:1,hp:10}));
+  for (const [src,isolated,crowded=isolated] of factors) {
+    const factor = src==="venom_dust" ? poisonDamageFactor : skillDamageFactor;
+    const hit = { src, finisher:src==="advanced_chain_crush" };
+    const solo = { time:0, enemies:[target] };
+    const group = { time:0, enemies:[target,...nearby] };
+    assert.equal(factor(solo,target,hit),isolated,src);
+    assert.equal(factor(group,target,{...hit,pierced:src==="advanced_sharpshot"}),crowded,src);
+    if (src==="bowling_bash") assert.equal(factor(group,target,{src,part:"Bolos"}),crowded*1.75);
+    if (hit.finisher) assert.equal(factor(group,target,{src}),1);
+  }
+  assert.equal(new Set(KICK_DAMAGE_NEWS.flatMap(([ids])=>ids)).size,12);
 });

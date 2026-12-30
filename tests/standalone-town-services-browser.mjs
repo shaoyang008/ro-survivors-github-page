@@ -8,8 +8,7 @@ import {createTownRoomService} from '../services/town-rooms/server.mjs';
 import {townRealtimeFixture} from './fixtures/town-realtime.mjs';
 import {TOWN_ARRIVAL,TOWN_GATE_DX} from '../ro-survivors-frontend-2026-12-02/standalone-town-services.js';
 
-// Walk to each central-plaza service NPC repeated at the south gate, open its
-// usual panel, close it, and come back to the same online south gate.
+// Open and close each service panel without leaving the online south gate.
 const root=new URL('../',import.meta.url),results=new URL('../test-results/town-services/',import.meta.url);await mkdir(results,{recursive:true});
 const bus=await townRealtimeFixture();
 const rooms=await createTownRoomService({passwordIterations:1000,messageInterval:0});
@@ -20,6 +19,9 @@ const main=await readFile(new URL('../ro-survivors-frontend-2026-12-02/build/mai
 const town=JSON.parse(await readFile(new URL('../ro-survivors-frontend-2026-12-02/standalone-town-config.json',import.meta.url),'utf8'));town.room+='-services-'+crypto.randomUUID().slice(0,8);town.chatRelay.enabled=false;
 const hook=`
 window.__servicesTest={lobby:()=>ce,world:()=>W,
+  seedGacha(){Yo({...Pt(),kafra:500_001,cards:{4001:40,4147:1,94147:1,94148:1}});},
+  cards:()=>Pt().cards,
+  kafra:()=>Pt().kafra,
   seedSmith(){
     const stash=Pt();
     for(const [uid,itemId,refine] of [['first',1105,0],['second',1105,0],['risky',2303,4]]){
@@ -54,6 +56,8 @@ window.__servicesTest={lobby:()=>ce,world:()=>W,
 };`;
 // The overlay each NPC opens and the control that closes it again.
 const PANELS={
+  postman:['#mailbox','#mb-close'],
+  'card-gacha':['#npc-dialog','#npc-options button:not(.primary)'],
   vendor:['#shop','#shop-close'],armory:['#npc-dialog','#npc-options button:last-child'],smith:['#smith','#smith-close'],
   jeweler:['#jeweler','#jw-close'],chronicle:['#chronicle','#chr-close'],petkeeper:['#petkeeper','#pk-close'],
   presets:['#presets','#ps-close'],stylist:['#stylist','#st-close'],librarian:['#wiki','#wk-close'],
@@ -115,7 +119,7 @@ async function selectCharacter(options){
 
 async function checkChatControls(page,keyboard=0){
   const blocked=await page.evaluate(kb=>{
-    const selectors=['#town-room-open','#town-character','#town-party','#town-exit','#town-quick','#town-quick-pvp','#chat-input','#chat-emote'];
+    const selectors=['#town-room-open','#town-character','#town-party','#town-exit','#lobby-options','#town-quick','#town-quick-pvp','#chat-input','#chat-emote','#chat-form .phone-send'];
     if(!kb)selectors.push('#chat-toggle','#lobby-prompt');
     if(innerHeight-kb>=250)selectors.push('#chat-tabs .general','#chat-tabs .whisper');
     if(!document.querySelector('#emote-panel').classList.contains('hidden'))selectors.push('#emote-panel .emote-cell');
@@ -136,13 +140,25 @@ async function verifyMobileChat(){
   await page.locator('#loading').waitFor({state:'hidden'});
   await page.locator('#chat-toggle').tap();
   await page.locator('#lobby-chat').waitFor();
+  const send=page.locator('#chat-form .phone-send');
+  assert.ok(await send.isHidden(),'the plaza keeps its existing chat controls');
   await page.locator('#lobby-town').tap();
   await page.locator('#south-gate-town[data-connection="online"]').waitFor({timeout:60000});
   await page.locator('#loading').waitFor({state:'hidden'});
+  const settings=page.locator('.town-actions #lobby-options');
+  assert.equal(await settings.locator('svg').count(),1);
+  assert.ok(await settings.locator('kbd').isHidden());
+  await settings.tap();
+  await page.locator('#options:not(.hidden)').waitFor();
+  await page.locator('#opt-close').tap();
   await page.evaluate(()=>window.__servicesTest.near('armory'));
   const prompt=page.locator('#lobby-prompt'),input=page.locator('#chat-input');
   await prompt.waitFor();
   await page.locator('#chat-toggle').tap();
+  await input.fill('南門手機送出測試');
+  await send.tap();
+  await page.locator('#chat-log .self').filter({hasText:'南門手機送出測試'}).waitFor();
+  assert.equal(await input.inputValue(),'');
   await page.evaluate(()=>{
     const chat=window.__servicesTest.lobby().chat;
     for(let i=0;i<8;i++)chat.system('聊天版面測試 '+i);
@@ -192,6 +208,20 @@ async function verifyMobileChat(){
   await page.locator('#npc-options button:last-child').tap();
   await page.locator('#chat-toggle').waitFor();
   assert.ok(await input.isHidden(),'closing an overlay keeps a collapsed chat collapsed');
+  await page.evaluate(()=>window.__servicesTest.near('postman'));
+  await page.waitForFunction(()=>window.__servicesTest.lobby().near?.id==='postman');
+  await prompt.tap();
+  await page.locator('#mailbox:not(.hidden)').waitFor();
+  await page.locator('#mb-read .mb-body').waitFor();
+  await page.locator('#mb-list .mb-row').last().tap();
+  await page.screenshot({path:fileURLToPath(new URL('mail-mobile.png',results)),animations:'disabled'});
+  await page.locator('#mb-close').tap();
+  await prompt.waitFor();
+  await page.evaluate(()=>window.__servicesTest.near('card-gacha'));
+  await page.locator('[data-town-service="card-gacha"]').tap();
+  await page.locator('#npc-dialog .cg-pick').waitFor();
+  await page.locator('#npc-options button:not(.primary)').tap();
+  await prompt.filter({hasText:'卡片轉蛋機'}).waitFor();
   await page.context().close();
   report.mobileChat=true;
 }
@@ -199,9 +229,27 @@ try{
   const chrome=process.env.CHROME_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   browser=await chromium.launch({...(existsSync(chrome)?{executablePath:chrome}:{}),headless:true,args:['--enable-unsafe-swiftshader','--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets','--disable-background-timer-throttling','--disable-renderer-backgrounding']});
   await verifyMobileChat();
-  const page=await selectCharacter({viewport:{width:1280,height:900}});
+  const page=await selectCharacter({viewport:{width:1280,height:900},locale:'zh-TW'});
   await page.locator('#btn-town').click();
   await page.locator('#south-gate-town[data-connection="online"]').waitFor({timeout:60000});await page.locator('#loading').waitFor({state:'hidden'});
+  const settings=page.locator('.town-actions #lobby-options');
+  assert.ok(await settings.locator('kbd').isVisible());
+  await settings.click();
+  await page.locator('#options:not(.hidden)').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#options').waitFor({state:'hidden'});
+  await page.locator('#chat-input').focus();
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#options').isHidden(),'Escape in chat only leaves the input');
+  await page.keyboard.press('Escape');
+  await page.locator('#options:not(.hidden)').waitFor();
+  await page.locator('#opt-close').click();
+  assert.ok(await page.locator('#south-gate-town[data-connection="online"]').isVisible());
+  await page.setViewportSize({width:1024,height:768});
+  const actions=await page.locator('.town-actions').boundingBox();
+  const quick=await page.locator('.town-quick-actions').boundingBox();
+  assert.ok(quick.x+quick.width<=actions.x || actions.y+actions.height<=quick.y,'the settings button leaves space for both quick actions');
+  await page.setViewportSize({width:1280,height:900});
   await page.locator('[data-town-service]').first().waitFor();
   const kafraAlert=page.locator('[data-town-service="presets"] .npc-alert');
   await kafraAlert.locator('.emote-loop > span').waitFor();
@@ -214,9 +262,11 @@ try{
   }
   await page.evaluate(()=>window.__servicesTest.arrive(0,0));await page.waitForTimeout(300);
   report.npcs=await page.evaluate(()=>window.__servicesTest.npcs());
-  assert.deepEqual(report.npcs.map(npc=>npc.id).sort(),['armory','captain','chronicle','event','festival','jeweler','librarian','petkeeper','presets','smith','stylist','vendor','xmas']);
+  assert.deepEqual(report.npcs.map(npc=>npc.id).sort(),['armory','captain','card-gacha','chronicle','costume-designer','event','festival','jeweler','librarian','petkeeper','pk-arena','postman','presets','smith','stylist','vendor','xmas']);
   // East and west arcs mirror each other across the gate path.
   const at=Object.fromEntries(report.npcs.map(npc=>[npc.id,npc])),axis=(at.chronicle.x+at.captain.x)/2;
+  const machine=at['card-gacha'];
+  assert.ok(machine.x<at.stylist.x && at.petkeeper.y<machine.y && machine.y<at.stylist.y);
   for(const [west,east]of [['chronicle','captain'],['petkeeper','smith'],['stylist','jeweler'],['presets','vendor'],['librarian','armory']]){
     assert.ok(Math.abs((axis-at[west].x)-(at[east].x-axis))<1&&Math.abs(at[west].y-at[east].y)<1,`${west} mirrors ${east}`);
   }
@@ -224,7 +274,13 @@ try{
   await page.screenshot({path:fileURLToPath(new URL('south-gate-services.png',results)),animations:'disabled'});
   for(const [id,[panel,close]]of Object.entries(PANELS)){
     if(id==='smith')await page.evaluate(()=>window.__servicesTest.seedSmith());
-    if(id==='event'){
+    if(id==='postman'){
+      // From the arrival point, follow the name label to the postman.
+      await page.locator('[data-town-service="postman"] .npc-alert').waitFor();
+    }else if(id==='card-gacha'){
+      // Approach the machine from the west edge of the arrival area.
+      await page.evaluate(()=>{window.__servicesTest.seedGacha();window.__servicesTest.arrive(-.5,0);});
+    }else if(id==='event'){
       // Approach the dungeon from the gate path, past the festival host.
       await page.evaluate(([x,y])=>{
         const lobby=window.__servicesTest.lobby();
@@ -237,6 +293,49 @@ try{
     }
     await page.locator(`[data-town-service="${id}"]`).click();
     await page.locator(`${panel}:not(.hidden)`).waitFor({timeout:20000});
+    if(id==='card-gacha'){
+      const picker=page.locator('#npc-dialog .cg-pick');
+      assert.equal(await picker.locator('.cg-row').count(),2,'prize cards are not selectable');
+      await picker.locator('[data-sort="gs"]').click();
+      await picker.locator('.cg-exclude input').check();
+      assert.equal(await picker.locator('.cg-row:visible').count(),1);
+      await picker.locator('.cg-inspect').click();
+      assert.match(await picker.locator('.cg-details').innerText(),/護甲/);
+      await picker.locator('[data-card="4001"] [data-op="max"]').click();
+      assert.equal(await picker.locator('.cg-slots img').count(),40);
+      const primary=page.locator('#npc-options .primary');
+      await primary.click();
+      assert.equal(await page.evaluate(()=>window.__servicesTest.cards()[4001]),40);
+      assert.equal(await page.evaluate(()=>window.__servicesTest.kafra()),500_001);
+      await primary.click();
+      const reward=Number(await page.locator('.cg-result').getAttribute('data-reward'));
+      assert.ok(reward>0 && ![94147,94148].includes(reward));
+      assert.equal(await page.evaluate(()=>window.__servicesTest.kafra()),1);
+      const remaining={4147:1,94147:1,94148:1};
+      remaining[reward]=(remaining[reward]??0)+1;
+      assert.deepEqual(await page.evaluate(()=>window.__servicesTest.cards()),remaining);
+    }
+    if(id==='postman'){
+      assert.equal(await page.locator('#mb-support').count(),0,'guests see public notices only');
+      assert.equal(await page.locator('#mailbox .ro-title').textContent(),'郵差');
+      const rows=page.locator('#mb-list .mb-row'),alert=page.locator('[data-town-service="postman"] .npc-alert');
+      await page.locator('#mb-read .mb-body').waitFor();
+      assert.ok(await rows.count()>=2);
+      assert.equal(await page.locator('#mb-list .mb-tag').count(),await rows.count()-1,'only the displayed letter is read');
+      assert.ok(await alert.isVisible());
+      assert.ok(await page.locator('#mb-claim').isHidden() && await page.locator('#mb-delete').isVisible());
+      await page.screenshot({path:fileURLToPath(new URL('mail-unread.png',results)),animations:'disabled'});
+      for(const row of (await rows.all()).slice(1))await row.click();
+      assert.equal(await alert.count(),0);
+      const deleted=await page.locator('#mb-list .sel').getAttribute('data-id');
+      await page.locator('#mb-delete').click();
+      await page.locator('#npc-options button:first-of-type').click();
+      assert.ok(await page.locator(`#mb-list [data-id="${deleted}"]`).isVisible());
+      await page.locator('#mb-delete').click();
+      await page.locator('#npc-options button.primary').click();
+      assert.equal(await page.locator(`#mb-list [data-id="${deleted}"]`).count(),0);
+      report.deletedLetter=deleted;
+    }
     if(id==='presets'){
       assert.equal(await kafraAlert.count(),0,'talking clears the alert before saving or loading');
       await page.locator("#ps-list [data-save='4']:enabled").click();
@@ -247,6 +346,11 @@ try{
     if(id==='smith')await verifySmith(page);
     await page.screenshot({path:fileURLToPath(new URL(`panel-${id}.png`,results)),animations:'disabled'});
     await page.locator(close).click();await page.locator(panel).waitFor({state:'hidden'});
+    if(id==='card-gacha')await page.locator('#lobby-prompt').filter({hasText:'卡片轉蛋機'}).waitFor();
+    if(id==='postman'){
+      assert.equal(await page.locator('[data-town-service="postman"] .npc-alert').count(),0);
+      assert.equal(await page.evaluate(()=>window.__servicesTest.lobby().near?.id),'postman','the next talk prompt still targets the postman');
+    }
     assert.equal(await page.evaluate(()=>!!document.querySelector('#south-gate-town[data-connection="online"]')),true,`${id} keeps the south gate open`);
     report.opened.push(id);
   }
@@ -276,6 +380,31 @@ try{
     await page.locator(`[data-town-service="${id}"]`).waitFor();report[`${id}Return`]=true;
     assert.equal(await kafraAlert.count(),0,'returning from battle keeps the notice dismissed');
   }
+  // Returning from a battle preserves mail status. Check the next delivery
+  // on this same visit without a game reload or a live mail server.
+  await page.evaluate(()=>window.__servicesTest.near('postman'));
+  await page.waitForFunction(()=>window.__servicesTest.lobby().near?.id==='postman');
+  await page.locator('#lobby-prompt').click();
+  await page.locator('#mb-read .mb-body').waitFor();
+  assert.equal(await page.locator(`#mb-list [data-id="${report.deletedLetter}"]`).count(),0,'discarded letters stay deleted after returning from battle');
+  assert.equal(await page.locator('#mb-list .mb-tag').count(),0);
+  await page.keyboard.press('Escape');
+  await page.locator('#mailbox').waitFor({state:'hidden'});
+  const delivery={id:'fresh-notice',date:'2026-12-21',title:{en:'New <b>letter</b>'},body:{en:'<img src="bad">Hello'}};
+  await page.route('**/mail.json',route=>route.fulfill({json:[delivery]}),{times:1});
+  await page.locator('#lobby-prompt').click();
+  await page.locator('#mb-list [data-id="fresh-notice"]').waitFor();
+  assert.equal(await page.locator('#mb-read .mb-body').textContent(),delivery.body.en);
+  assert.equal(await page.locator('#mb-read img').count(),0);
+  await page.locator('#mb-close').click();
+  await page.route('**/mail.json',route=>route.abort(),{times:1});
+  await page.locator('#lobby-prompt').click();
+  await page.locator('#mb-list [data-id="fresh-notice"]').waitFor();
+  await page.locator('#mb-delete').click();
+  await page.locator('#npc-options button.primary').click();
+  await page.locator('#mb-list .empty-note').waitFor();
+  assert.ok(await page.locator('#mb-delete').isHidden());
+  await page.locator('#mb-close').click();
   // Keyboard: focus a name and press Enter to walk over and talk.
   await page.evaluate(()=>window.__servicesTest.near('librarian'));await page.waitForTimeout(150);
   await page.locator('[data-town-service="librarian"]').focus();await page.keyboard.press('Enter');await page.locator('#wiki:not(.hidden)').waitFor({timeout:20000});await page.locator('#wk-close').click();
@@ -283,9 +412,11 @@ try{
   await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);
   await page.screenshot({path:fileURLToPath(new URL('south-gate-services-mobile.png',results)),animations:'disabled'});
   await page.locator('#town-exit').click();await page.waitForFunction(()=>!document.querySelector('#south-gate-town'));
+  assert.equal(await page.locator('#lobby-actions #lobby-options').count(),1);
   await page.setViewportSize({width:1280,height:900});
   await page.locator('#btn-play').click();
   await page.waitForFunction(()=>window.__servicesTest.lobby()?.map.name==='prontera_plaza');
+  assert.equal(await page.evaluate(()=>window.__servicesTest.npcs().some(npc=>npc.id==='postman')),false,'the postman left the fountain plaza');
   const plazaAlert=()=>page.evaluate(()=>window.__servicesTest.lobby().npcs.find(npc=>npc.id==='presets').label.querySelectorAll('.npc-alert').length);
   assert.equal(await plazaAlert(),0,'the fountain plaza shares the south gate dismissal');
 

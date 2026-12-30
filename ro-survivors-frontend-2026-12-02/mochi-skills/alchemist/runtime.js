@@ -4,24 +4,29 @@ import {amistr} from "./skills/amistr.js";
 import {lif} from "./skills/lif.js";
 import {makeCompanion} from "./mechanics/companion.js";
 
+import {isPet} from "./loadout.js";
+import {deityEffects,installHomunculusHooks} from "./mechanics/deities.js";
+export {isPet};
 const forms = [filir, vanilmirth, amistr, lif];
-export const isPet = id => forms.some(form => form.id === id);
 export const petId = sheet => isPet(sheet) ? sheet : vanilmirth.id;
 export function registerPets(engine) {
+  const label = "Choose an artificial lifeform. The talent path determines whether you choose one, two, or start with all four.";
+  engine.translations["zh-TW"][label] = "選擇人工生命體。依天賦選擇一隻、兩隻，或開局取得全部四隻。";
+  engine.translations["zh-TW"]["Call Homunculus"] = "人工生命體";
+  engine.translations["zh-TW"]["Summoned skill"] = "召喚物";
+  engine.translations["zh-TW"]["Artificial lifeform"] = "人工生命體";
+  engine.skills.call_homunculus.desc = () => engine.translateDynamic(label);
+  installHomunculusHooks(engine);
   for (const form of forms) {
     const name = "Homunculus:" + form.name;
     engine.translations["zh-TW"][name] = "人工生命體:" + form.zhName;
-    engine.translations["zh-TW"][form.description] = form.zhDescription;
-    // Evolution is owned by the existing single-skill deity slot.
+    const description = form.description + " " + form.evolution.text;
+    engine.translations["zh-TW"][description] = form.zhDescription + " " + form.evolution.zhText;
     engine.translations["zh-TW"][form.evolution.text] = form.evolution.zhText;
-    // Filir's extra hit count itself supplies its deity damage scaling.
-    const damage = form.evolution.deityDamage ?? .15;
-    const growth = form.id === "homun_lif" ? [engine.deityHaste(.06)]
-      : damage > 0 ? [engine.deityDamage(damage)] : [];
-    engine.deityEffects[form.id] = [...growth, {text: () => form.evolution.text, mod() {}}];
+    engine.deityEffects[form.id] = deityEffects(engine,form.id);
     engine.registerJobSkill(form.id, name, "am_callhomun", {
-      cd: form.cd, type: form.type, tags: [...form.tags.filter(tag => tag !== "physical" && tag !== "magic"), "hybrid"], effects: form.effects?.(engine)
-    }, () => form.description, () => makeCompanion(engine, form), 6);
+      cd: form.cd, type: form.type, tags: [...form.tags.filter(tag => tag !== "physical" && tag !== "magic"), "hybrid", "summon", "homunculus"], effects: form.effects?.(engine)
+    }, () => description, () => makeCompanion(engine, form), 6);
   }
 }
 export function restorePetIds(save) {

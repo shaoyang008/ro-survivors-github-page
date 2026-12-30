@@ -363,7 +363,7 @@ async function run() {
       status:403,headers:{"access-control-allow-origin":officialSite},json:{code:"42501",message:"lease_required"},
     });
     const response = db.rpc(name,alice,body);
-    if (name === "ro_cloud_claim") released = false;
+    if (name === "ro_cloud_claim") { released = false; response.full_text = 1; }
     if (name === "ro_cloud_claim" && saved) response.head = {revision:saved.revision,updated_at:saved.updated_at};
     return reply(response);
   });
@@ -549,8 +549,22 @@ async function run() {
   console.log("Friend and guild whispers, drafts and history stay inside the official origin.");
   await page.locator("#btn-create").click();
   await page.locator("#cc-name").fill("ForkHero");
+  const firstUpload = page.waitForResponse(r => r.url().endsWith("/rpc/ro_cloud_commit") && r.request().method()==="POST");
   await page.locator("#cc-ok").click();
   await page.waitForFunction(() => document.querySelector("#pb-name").textContent === "fork_player");
+  assert.match((await firstUpload).request().headers()["content-type"], /^application\/json/);
+  const largeUpload = page.waitForResponse(r => r.url().endsWith("/rpc/ro_cloud_commit") &&
+    r.request().method()==="POST" && r.request().postDataJSON()?.p_save?.data?.["ro-survivors.characters.v1"]?.[0]?.future);
+  await page.evaluate(async () => {
+    const {progressStorage} = await import("./save-storage.js");
+    const {saveKey} = await import("./save-slots.js");
+    const key = saveKey("ro-survivors.characters.v1");
+    const chars = JSON.parse(progressStorage.getItem(key));
+    chars[0].future = "倉".repeat(100000);
+    progressStorage.setItem(key,JSON.stringify(chars));
+    window.dispatchEvent(new Event("ro-save-important"));
+  });
+  assert.equal((await largeUpload).request().headers()["content-type"], "text/plain");
   await page.locator("#save-cloud").click();
   assert.equal(await page.getByRole("button",{name:/設定.*密碼/}).count(),0);
   await page.evaluate(() => {

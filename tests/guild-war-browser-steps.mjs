@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {createGuildWar} from "../server/guild-war.mjs";
+import {walkPace} from "../server/guild-war-combat.mjs";
 import {defaults} from "../server/guild-war-settings.mjs";
 import {sniperTree} from "./fixtures/guild-war-sniper.mjs";
 import {WAR_CARDS, cardType, SLOTS, PVP_RATIO, METAL_HP, CENTER, CELL, freshBuild} from "../ro-survivors-frontend-2026-12-02/standalone-guild-war-rules.js";
-const save=page=>page.evaluate(()=>[localStorage.getItem("ro-survivors.characters.v1"),localStorage.getItem("ro-survivors.account.v1")]);
+const save = page => page.evaluate(async () => {
+  const {progressStorage} = await import("./save-storage.js");
+  const {saveKey} = await import("./save-slots.js");
+  return ["ro-survivors.characters.v1", "ro-survivors.account.v1"].map(key => progressStorage.getItem(saveKey(key)));
+});
 // Interleave equipment types and fill both independent accessory pools.
 const fullSet=[4004,4021,4123,4006,4002,4075,4010,4100,4009,4007,4090,4033,4077,4093,4625,4291,4019,4023];
 const secondWeapon=[4147,4025,4026,4030];
@@ -77,6 +83,8 @@ async function checkWarCrests(a,b,war){
 
 // Seed resolved strikes to advance the isolated ledger to specific battle states.
 // Advance only the disposable arena clock between hits, never the browser's.
+// HP a resolved blow takes from a player at the default ratio, below the cap.
+const PVP_HIT=300;
 function attack(war, target, epoch, hits, guild="other") {
   const {id} = war.arena.join(
     {seat:"attacker-"+guild, guild, name:guild==="other"?"遠征騎士團":"攻城旅團", emblem:5,pixels:war.pixels},
@@ -86,7 +94,7 @@ function attack(war, target, epoch, hits, guild="other") {
   assert.ok(id);
   for (let seq=1; seq<=hits; seq++) {
     war.advance(2000);
-    war.arena.resolve(id, {t:"native", seq, life:1, hits:[[target,3000,epoch]]});
+    war.arena.resolve(id, {t:"native", seq, life:1, hits:[[target,target>0?PVP_HIT/PVP_RATIO:3000,epoch]]});
   }
   war.arena.leave(id);
 }
@@ -118,9 +126,45 @@ function farmTo(war,target){
   arena.tick();
 }
 
+// The service must know how fast each player really walks, battle loot included,
+// or it would hold back honest ones.
+async function verifyWalking(page,war,label){
+  const speed=()=>page.evaluate(()=>{const g=window.__warGame();return {me:g.guildWar.me,own:g.classDef.speed*1.3*g.stats.speedMult,artifact:g.guildArtifact};});
+  const {me,own,artifact}=await speed(),p=war.arena.player(me);
+  assert.ok(!artifact,`${label}: the recalled boots no longer boost guild war movement`);
+  assert.ok(Math.abs(walkPace(p)-own)<.01,`${label}: the game walks ${own}, the service expects ${walkPace(p)}`);
+  const {control}=war.arena;let steps=0,refused=0,far=0;
+  war.arena.control=(id,input)=>{
+    const from=[p.x,p.y],reply=control(id,input);
+    if(id===me&&input?.life===p.life&&p.hp>0&&Math.hypot(input.x-from[0],input.y-from[1])>1){
+      steps++;far+=Math.hypot(p.x-from[0],p.y-from[1]);
+      if(p.x!==input.x||p.y!==input.y)refused++;
+    }
+    return reply;
+  };
+  // Nobody is hurt or slowed meanwhile.
+  const peace=setInterval(()=>{p.protect=Infinity;p.hp=p.mhp;},40);
+  try{
+    for(const key of ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"]){
+      await page.keyboard.down(key);await page.waitForTimeout(900);await page.keyboard.up(key);
+    }
+    await page.waitForTimeout(250);
+  }finally{clearInterval(peace);war.arena.control=control;p.protect=0;}
+  console.log("Walking",label,Math.round(own),"a second:",steps,"steps,",Math.round(far),"px,",refused,"refused");
+  assert.ok(steps>15&&far>200,`${steps} steps, ${far} px`);
+  assert.equal(refused,0);
+}
+async function verifySoloCorner(page,reason){
+  const [x,y]=await page.evaluate(()=>{
+    const {player}=window.__warGame();
+    return [player.x,player.y];
+  });
+  assert.ok([53,86].some(col=>x===(col+.5)*CELL)&&[18,76].some(row=>y===(row+.5)*CELL),
+    `${reason} placed the player at (${x}, ${y}), expected a corner`);
+}
 async function verifyProgression(a,b,war){
   // Keep the shared room live. Isolate a single player's kills from incidental
-  // attacks, and collect their drops only once the first elite has died.
+  // attacks, and collect enough XP to reach the five personal levels asserted below.
   await Promise.all([a,b].map(page=>page.evaluate(()=>{
     const g=window.__warGame();
     g.god=true;
@@ -141,7 +185,10 @@ async function verifyProgression(a,b,war){
   try{
     await b.waitForFunction(()=>{
       const drops=window.__warGame().pickups;
-      return drops.some(p=>p.kind==="chest")&&drops.some(p=>p.kind==="meat")&&drops.some(p=>p.kind==="zeny"&&p.value>=30);
+      // An early chest can arrive with only four personal levels. Count kill IDs
+      // because multiple gems can merge into one pickup.
+      const gems=drops.reduce((n,p)=>n+(p.warGems?.length??0),0);
+      return gems>=14&&drops.some(p=>p.kind==="chest")&&drops.some(p=>p.kind==="meat")&&drops.some(p=>p.kind==="zeny"&&p.value>=30);
     },null,{timeout:45000});
   }finally{clearInterval(harvest);}
   const drops=await b.evaluate(()=>{
@@ -218,6 +265,7 @@ async function verifyProgression(a,b,war){
   });
   await b.waitForFunction(()=>window.__warGame()?.guildWar.waiting);
   await b.waitForFunction(()=>window.__warGame()?.guildWar.waiting===false,null,{timeout:15000});
+  await verifySoloCorner(b,"reconnect with chest open");
   assert.ok(await b.evaluate(()=>window.__warGame().hand===window.__originalWarHand));
   assert.deepEqual(await b.evaluate(()=>[window.__warGame().zeny,window.__warGame().chestsOpened]),paid);
   console.log("Reconnect preserved the open, paid chest.");
@@ -276,8 +324,8 @@ async function verifyProgression(a,b,war){
   const beforeDeath=await progress();
   const source=await a.evaluate(()=>window.__warGame().guildWar.me);
   const victim=war.arena.tick().entities.find(q=>q[0]===killer);
-  for(let i=0;i<Math.ceil(victim[3]/(3000*PVP_RATIO));i++){
-    war.advance(2000);war.arena.blow(source,[[killer,3000,victim[6]]]);
+  for(let i=0;i<Math.ceil(victim[3]/PVP_HIT);i++){
+    war.advance(2000);war.arena.blow(source,[[killer,PVP_HIT/PVP_RATIO,victim[6]]]);
   }
   await b.waitForFunction(()=>window.__warGame().player.dead,null,{timeout:5000});
   await b.locator("#guild-war-respawn").filter({hasText:"第 1 次陣亡"}).waitFor();
@@ -371,7 +419,7 @@ async function verifyHunter(page,screen){
   for(const id of bowCards)await dialog.locator('[data-card="'+id+'"]').click();
   await checkSockets(dialog,bowCards,16);
   await dialog.locator('[data-equipment="weapon"] .war-socket-gear').click();
-  await dialog.getByRole("button",{name:"只看王卡"}).click();
+  await dialog.getByRole("button",{name:"只看 MVP 卡片"}).click();
   await screen(page,"hunter-cards");
   await page.setViewportSize({width:390,height:740});
   await dialog.locator(".war-back-to-gear").click();
@@ -732,7 +780,7 @@ async function verifyGuildPotion(a,b,war,screen){
   const target=await enter(b,"archer",["arrow_shower","arrow_rain","fire_arrow"]);
   await a.waitForFunction(()=>[...window.__warGame().guildWar.mates.values()].some(m=>m.avatar?.player));
   war.advance(3000);
-  attack(war,target,1,Math.ceil(300/(3000*PVP_RATIO)));
+  attack(war,target,1,Math.ceil(300/PVP_HIT));
   war.advance(1000);
   await b.waitForFunction(()=>window.__warGame().hp<window.__warGame().stats.maxHp-150);
   // A raw support claim no longer reaches a teammate, even with the right skill.
@@ -983,7 +1031,7 @@ async function verifyWarParty({a,b,alice,bob,guildDB,war,click,guild,screen}){
   assert.equal(war.arena.status().rules.regenPercent,2);
   await b.locator(".war-skills [data-skill=guardian]:enabled").click();
   for(const p of [a,b]){
-    await p.locator(".war-skills [data-skill=guardian]:disabled").waitFor();
+    await p.locator(".war-skills [data-skill=guardian]:disabled").filter({hasText:"已用"}).waitFor();
     await p.locator(".war-guardian").filter({hasText:"守城"}).waitFor();
     await p.locator(".war-mvp:not(.war-rival)").waitFor({state:"attached"});
     assert.equal(await p.evaluate(()=>window.__warGame().enemies.some(e=>!!e.guardianGuild)),false);
@@ -1060,6 +1108,61 @@ async function checkWarAvailability(page,dialog,size,ownerId){
   await waitFor("戰鬥中");
   await dialog.locator(".war-round span").filter({hasText:/遠征騎士團/}).waitFor();
   assert.ok(await view.locator(".war-upcoming").isHidden());
+}
+
+async function checkWarCardSync(page,dialog,war){
+  const ids=Object.keys(WAR_CARDS).map(Number);
+  const archer=dialog.locator('[data-card="4187"]');
+  const review=dialog.getByRole("dialog",{name:"確認公會戰卡片"});
+  const enter=dialog.locator("#war-enter");
+  let legacy=false;
+  const intercept=route=>route.fulfill({json:{...war.arena.status(),...legacy?{}:{cardIds:ids}}});
+  const refresh=async()=>{
+    const response=page.waitForResponse(r=>r.url().endsWith("/guild-war"));
+    await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+    await response;
+  };
+  await page.route("**/guild-war",intercept);
+  try{
+    await refresh();
+    await dialog.locator('[data-card="4187"]:enabled').waitFor();
+    await dialog.getByLabel("卡片部位").selectOption("accessory2");
+    await archer.click();
+    await dialog.getByLabel("卡片部位").selectOption("");
+    await dialog.locator('[data-card="4253"]').click();
+    legacy=true;
+    await refresh();
+    await dialog.locator('[data-card="4169"]:disabled').waitFor();
+    for(const id of [4133,4169,4303])assert.ok(await dialog.locator('[data-card="'+id+'"]').isDisabled());
+    for(const id of [4136,4185])assert.ok(await dialog.locator('[data-card="'+id+'"]').isEnabled());
+    assert.match(await archer.innerText(),/尚未開放/);
+    assert.ok(await archer.isEnabled(),"a saved card must remain removable");
+    await enter.click();
+    await review.getByText(/尚未開放.*愛麗絲女僕.*幽靈弓箭手/).waitFor();
+    if(process.env.GUILD_SCREENSHOTS)await dialog.screenshot({path:process.env.GUILD_SCREENSHOTS+"/war-card-review.png"});
+    await review.getByRole("button",{name:"取消"}).click();
+    await checkSockets(dialog,[4146,4147,4187,4253]);
+    await enter.click();
+    await review.getByRole("button",{name:"卸下卡片"}).click();
+    await checkSockets(dialog,[4146,4147]);
+    // Every card added since that list stays locked until the service reports its own.
+    const source=readFileSync(new URL("../ro-survivors-frontend-2026-12-02/standalone-guild-war.js",import.meta.url),"utf8");
+    const supported=source.match(/const legacyCards=new Set\(\[([\d,\s]+)\]\)/)[1].split(",").map(Number);
+    assert.deepEqual((await dialog.locator("[data-card]:disabled").evaluateAll(all=>all.map(b=>+b.dataset.card))).sort((x,y)=>x-y),
+      ids.filter(id=>!supported.includes(id)).sort((x,y)=>x-y));
+    if(process.env.GUILD_SCREENSHOTS){
+      const query=dialog.getByLabel("搜尋卡名或效果");
+      await query.fill("幽靈");
+      await dialog.screenshot({path:process.env.GUILD_SCREENSHOTS+"/war-card-availability.png"});
+      await query.fill("");
+    }
+    legacy=false;
+    await refresh();
+    await dialog.locator('[data-card="4253"]:enabled').waitFor();
+  }finally{
+    await page.unroute("**/guild-war",intercept);
+    await refresh();
+  }
 }
 
 export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
@@ -1140,12 +1243,6 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
     const status=war.arena.status();
     await dialog.locator(".war-merit").filter({hasText:"可用戰功 0"}).waitFor();
     assert.match(await dialog.locator(".war-merit-summary").innerText(),/擊破華麗金屬 \+5，擊殺敵方玩家 \+1，結算城主 \+100/);
-    const combatRules=dialog.getByText(/傷害、減傷、閃避、回血和技能冷卻由伺服器判定/);
-    assert.match(await combatRules.innerText(),/重連都會保留剩餘冷卻時間/);
-    if(process.env.GUILD_SCREENSHOTS){
-      await combatRules.evaluate(node=>node.scrollIntoView({block:"center"}));
-      await page.screenshot({path:process.env.GUILD_SCREENSHOTS+"/combat-rules-"+size+".png"});
-    }
     await checkRanking(tables.nth(0),status.rows);
     assert.equal(status.maxMetal,182000);
     const maximum=dialog.locator(".war-defense span:last-child");
@@ -1154,7 +1251,7 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
     assert.ok(await maximum.evaluate(node=>node.scrollWidth<=node.clientWidth));
     await checkRanking(tables.nth(1),status.previous.rows);
     assert.match(await dialog.innerText(),/整點時的守方另得 5 分/);
-    assert.match(await dialog.innerText(),/來自敵方玩家的傷害降至原本的 10%/);
+    assert.doesNotMatch(await dialog.innerText(),/來自敵方玩家的傷害降至|技能冷卻由伺服器判定/);
     assert.equal(await dialog.getByText(/總分|原城主加分/).count(),0);
     if(process.env.GUILD_SCREENSHOTS)await page.screenshot({path:process.env.GUILD_SCREENSHOTS+"/standings-"+size+".png"});
     await checkWarAvailability(page,dialog,size,guildDB.rpc("ro_guild_snapshot",alice).guild.war_merit.guild);
@@ -1270,12 +1367,15 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
     assert.equal(await filter.inputValue(),"weapon");
     assert.equal(await dialog.locator('[data-card="4146"]:visible').count(),0);
     await filter.selectOption("");
-    await dialog.getByRole("button",{name:"只看王卡"}).click();
+    await dialog.getByRole("button",{name:"只看 MVP 卡片"}).click();
+    const shown=await dialog.locator(".war-cards [data-card]:visible").evaluateAll(cards=>cards.map(c=>c.dataset.card));
+    assert.deepEqual(shown.sort(),Object.keys(WAR_CARDS).filter(id=>WAR_CARDS[id].mvp).sort());
     const maya=dialog.locator('[data-card="4146"]');
+    assert.equal(await maya.locator(".war-mvp").textContent(),"MVP");
     await maya.click();
     assert.equal(await maya.getAttribute("aria-pressed"),"true");
     await dialog.locator('[data-card="4128"]').click();
-    await dialog.getByRole("button",{name:"只看王卡"}).click();
+    await dialog.getByRole("button",{name:"只看 MVP 卡片"}).click();
     await dialog.locator('[data-card="4075"]').click();
     await dialog.getByText(/盾牌插槽已滿/).waitFor();
     await dialog.locator('[data-equipment="shield"] [data-equipped-card="4128"] .war-eject').click();
@@ -1289,6 +1389,7 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
     await dialog.locator(".war-rack").evaluate(node=>node.scrollTop=0);
     await screen(page,"war-cards-"+size);
     assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.querySelector("section").scrollWidth<=d.querySelector("section").clientWidth+1));
+    if(desktop)await checkWarCardSync(page,dialog,war);
     await dialog.locator("#war-enter").click();
     await page.locator("#hud:not(.hidden) #guild-war-hud[data-hp]").waitFor({timeout:60000});
     assert.ok(await page.locator("#game-guild").isHidden());
@@ -1350,6 +1451,23 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
       peer.player.sprite.sprites.get("hg0")?.visible),hat,{timeout:15000});
   }
   console.log("Both players retained their town headgear in the HUD portrait, local and remote sprites.");
+  // Both sides must see an authenticated rental, with no change to the
+  // other player's stats. The original gear returns on a live recall.
+  const movement=page=>page.evaluate(()=>window.__warGame().stats.speedMult);
+  const beforeBoot=await movement(a),otherSpeed=await movement(b);
+  war.testRental=2410;
+  await a.waitForFunction(()=>window.__warGame().guildArtifact===2410,null,{timeout:10000});
+  await b.waitForFunction(()=>[...window.__warPeers.values()].some(peer=>peer.player?.sprite.guildOutfit?.item===2410),null,{timeout:10000});
+  assert.ok(Math.abs(await movement(a)-beforeBoot*1.12)<1e-6);
+  assert.equal(await movement(b),otherSpeed);
+  war.testRental=5022;
+  await a.waitForFunction(()=>window.__warGame().player.sprite.guildOutfit?.parts?.headgear.length>0,null,{timeout:10000});
+  await b.waitForFunction(()=>[...window.__warPeers.values()].some(peer=>peer.player?.sprite.guildOutfit?.item===5022&&peer.player.sprite.guildOutfit.parts),null,{timeout:10000});
+  war.testRental=null;
+  await a.waitForFunction(()=>!window.__warGame().guildArtifact&&!window.__warGame().player.sprite.guildOutfit,null,{timeout:10000});
+  await b.waitForFunction(()=>![...window.__warPeers.values()].some(peer=>peer.player?.sprite.guildOutfit),null,{timeout:10000});
+  assert.equal(await movement(a),beforeBoot);
+  console.log("Verified boots, helmet and live recall updated both war clients.");
   for(const page of [a,b]){
 
     await page.locator(".war-ranks").click();
@@ -1377,7 +1495,7 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
   await checkWarCrests(a,b,war);
   const me=await a.evaluate(()=>window.__warGame().guildWar.me);
   const maxHp=war.arena.roster().find(p=>p.id===me).mhp;
-  attack(war,me,1,Math.ceil(maxHp/(3000*PVP_RATIO)));
+  attack(war,me,1,Math.ceil(maxHp/PVP_HIT));
   // The lethal hit starts the server countdown immediately.
   war.advance(1000);
   const countdown=a.locator("#guild-war-respawn");
@@ -1398,8 +1516,15 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
   if(process.env.GUILD_SCREENSHOTS)await a.screenshot({path:process.env.GUILD_SCREENSHOTS+"/death.png"});
   await a.locator(".war-ranks").click();
   const recall=a.locator(".war-skills [data-skill=recall]");
+  // The click must give feedback synchronously, even before the next frame.
+  await recall.evaluate(button=>button.addEventListener("click",()=>{
+    const current=document.querySelector(".war-skills [data-skill=recall]");
+    window.recallPending=current.disabled && current.getAttribute("aria-busy")==="true";
+  },{once:true}));
   await recall.click();
-  await a.locator(".war-skills [data-skill=recall]:disabled").waitFor();
+  assert.equal(await a.evaluate(()=>window.recallPending),true);
+  await recall.filter({hasText:"已用"}).waitFor();
+  assert.ok(await recall.isDisabled());
   await a.locator(".war-ranks").click();
   await countdown.waitFor({state:"hidden",timeout:10000});
   assert.ok(await a.evaluate(()=>!window.__warGame().player.dead && window.__warGame().hp>0));
@@ -1409,6 +1534,8 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
   await a.waitForFunction(([x,y])=>Math.hypot(window.__warGame().player.x-x,window.__warGame().player.y-y)>8,pos);
   await a.keyboard.up("ArrowRight");
   const rolls=await verifyProgression(a,b,war);
+  await verifyWalking(a,war,"desktop");
+  await verifyWalking(b,war,"mobile, after chests");
   // Die again and leave. The same account must wait in town for the remainder
   // of the ten seconds, without restarting the clock on each dialog visit.
   // Let the client resume and the 2.2s spawn protection expire.
@@ -1418,7 +1545,7 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
   const pose=peerPose();
   assert.equal(pose[8],1,"revived client should be ready");
   const peerHP=war.arena.roster().find(p=>p.id===peer).mhp;
-  attack(war,peer,pose[6],Math.ceil(peerHP/(3000*PVP_RATIO)));
+  attack(war,peer,pose[6],Math.ceil(peerHP/PVP_HIT));
   war.advance(1000);
   assert.equal(peerPose()[9],2,"server has recorded the second death");
   const secondDeath=b.locator("#guild-war-respawn").filter({hasText:"第 2 次陣亡"});
@@ -1455,6 +1582,7 @@ export async function verifyWar({a,b,alice,bob,guildDB,war,click,guild,screen}){
   }finally{release();}
   await b.locator("#guild-war-hud[data-hp]").waitFor({timeout:50000});
   await b.unroute("**/guild-war",slowStatus);
+  await verifySoloCorner(b,"entry after the death countdown");
   assert.deepEqual(await b.evaluate(()=>window.__warGame().slots),["lightning","soul_strike","napalm","firebolt"]);
   assert.equal(requests,1,"opening and joining share the same pending status lookup");
   assert.equal(war.arena.roster().filter(r=>r.id>0).length,2);

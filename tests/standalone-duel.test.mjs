@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import {createDuelMatch} from "../server/duel-match.mjs";
 import {DUEL_PICKS,DUEL_SECONDS,duelDamage,validDuelCast} from "../ro-survivors-frontend-2026-12-02/standalone-duel-protocol.js";
 import {validPvpChallenge,challengeIdentity} from "../ro-survivors-frontend-2026-12-02/standalone-town-pvp-protocol.js";
-function fixture(){
+function fixture(random){
  let time=1000000;const packets=[],members=new Map([1,2].map((mid,team)=>[mid,{mid,team,running:true,preparing:false,online:true}])),room={members,phase:"running"};
- const match=createDuelMatch(room,{now:()=>time,send:(m,p)=>packets.push({to:m.mid,...p}),broadcast:(r,p)=>packets.push(p),live:m=>m?.online});
- const build=(mid,skills=20,chests=20,ready=true)=>match.handle(members.get(mid),{t:"duelBuild",skills,chests,ready,mhp:1000,stats:{def:0,mdef:0,armor:0,reduction:0}});
+ const match=createDuelMatch(room,{now:()=>time,send:(m,p)=>packets.push({to:m.mid,...p}),broadcast:(r,p)=>packets.push(p),live:m=>m?.online,random});
+ const build=(mid,skills=20,chests=20,ready=true,cards={})=>match.handle(members.get(mid),{t:"duelBuild",skills,chests,ready,mhp:1000,stats:{def:0,mdef:0,armor:0,reduction:0,...cards}});
  const hit=(mid,seq,damage=100,control=0,slow=0)=>match.handle(members.get(mid),{t:"duelHit",seq,damage,control,slow});
  const start=()=>{build(1);build(2);time+=3000;match.tick();};
  return {room,match,members,packets,build,hit,start,advance:ms=>{time+=ms;match.tick();},player:mid=>match.view().players.find(p=>p.mid===mid)};
@@ -28,6 +28,76 @@ test("burst damage, healing and control have independent duel limits",()=>{
  f.advance(700);f.hit(1,11,0,30);assert.equal(f.player(2).controlUntil,first.controlUntil,"control immunity prevents indefinite refresh");
  f.match.handle(f.members.get(2),{t:"duelHeal",seq:1,amount:1e9});assert.equal(f.player(2).hp,750);f.match.handle(f.members.get(2),{t:"duelHeal",seq:2,amount:1e9});assert.equal(f.player(2).hp,750);
  assert.equal(duelDamage(100,{mhp:1000,armor:5,reduction:.5}),7.5);
+});
+test("the dragon cards resist, ward and break an opponent's magic only",()=>{
+ const spell=(f,seq,magic=true,extra={})=>f.match.handle(f.members.get(1),{t:"duelHit",seq,damage:100,control:0,slow:0,...magic===null?{}:{magic},...extra});
+ const duel=(cards,random=()=>.99)=>{const f=fixture(random);f.build(1);f.build(2,20,20,true,cards);f.advance(3000);return f;};
+ const resist=duel({magicResist:.1});spell(resist,1);assert.equal(resist.player(2).hp,982);spell(resist,2,false);assert.equal(resist.player(2).hp,962);
+ spell(resist,3,null);assert.equal(resist.player(2).hp,942,"a hit from an older client is not magic");spell(resist,4,"yes");assert.equal(resist.player(2).hp,942);
+ let roll=.05;const ward=duel({magicWardChance:.05},()=>roll);spell(ward,1);assert.equal(ward.player(2).hp,980);
+ roll=.049;spell(ward,2,false);assert.equal(ward.player(2).hp,960);spell(ward,3,true,{control:.5,slow:1});assert.equal(ward.player(2).hp,960);assert.equal(ward.player(2).controlUntil,0);assert.equal(ward.player(2).slowUntil,0);
+ assert.equal(ward.packets.findLast(p=>p.t==="duelImpact").d.warded,true);
+ roll=.99;ward.advance(1999);spell(ward,4);assert.equal(ward.player(2).hp,960);spell(ward,5,false);assert.equal(ward.player(2).hp,940);ward.advance(1);spell(ward,6);assert.equal(ward.player(2).hp,920);
+ roll=.079;const breaker=duel({spellBreakChance:.08},()=>roll);spell(breaker,1);assert.equal(breaker.player(2).hp,1000);roll=.08;spell(breaker,2);assert.equal(breaker.player(2).hp,980);
+ const forged=fixture();forged.build(2,20,20,true,{magicResist:2});assert.equal(forged.player(2).ready,false);
+});
+test("the Sphinx shield cards resist physical hits only, and never hits of unknown kind",()=>{
+ const f=fixture();f.build(1);f.build(2,20,20,true,{physicalResist:.1});f.advance(3000);
+ const hit=(seq,kind)=>{const before=f.player(2).hp;f.match.handle(f.members.get(1),{t:"duelHit",seq,damage:100,control:0,slow:0,...kind});return before-f.player(2).hp;};
+ assert.deepEqual([hit(1,{magic:false}),hit(2,{magic:true}),hit(3,{})],[18,20,20]);
+ const forged=fixture();forged.build(2,20,20,true,{physicalResist:2});assert.equal(forged.player(2).ready,false);
+});
+test("the Pasana card resists fire hits of either kind, on top of the physical shield",()=>{
+ const f=fixture();f.build(1);f.build(2,20,20,true,{physicalResist:.1,fireResist:.2});f.advance(3000);
+ const hit=(seq,kind)=>{const before=f.player(2).hp;f.match.handle(f.members.get(1),{t:"duelHit",seq,damage:100,control:0,slow:0,...kind});return +(before-f.player(2).hp).toFixed(6);};
+ assert.deepEqual([hit(1,{magic:true,fire:true}),hit(2,{magic:true,fire:false}),hit(3,{magic:false,fire:true}),hit(4,{})],[16,20,14.4,20]);
+ assert.equal(hit(5,{magic:true,fire:1}),0,"a malformed kind is dropped");
+ const forged=fixture();forged.build(2,20,20,true,{fireResist:2});assert.equal(forged.player(2).ready,false);
+});
+test("a duel stun uses the defender's locked VIT and server coordinates through the last millisecond",()=>{
+ const f=fixture();
+ f.build(1,20,20,true,{vit:100});f.build(2,20,20,true,{vit:30});
+ f.build(2,20,20,true,{vit:100});
+ assert.equal(f.player(2).vit,30);
+ f.advance(3000);
+ const send=(mid,msg)=>f.match.handle(f.members.get(mid),msg);
+ const move=x=>send(2,{t:"duelFrame",x,y:100,f:1});
+ const stun=(mid,seq,seconds)=>send(mid,{t:"duelHit",seq,damage:0,stun:seconds,control:0,slow:0});
+ move(100);stun(1,1,1.4);
+ assert.equal(f.player(2).controlUntil,1003980);
+ assert.equal(f.player(2).stunnedUntil,1003980);
+ f.advance(979);move(120);f.hit(2,1);
+ assert.equal(f.player(2).x,100);
+ assert.equal(f.player(1).hp,1000);
+ send(2,{t:"duelCast",cast:["coldbolt",1,null]});
+ assert.ok(!f.packets.some(p=>p.t==="duelCast"));
+ f.advance(1);move(120);f.hit(2,2);
+ assert.equal(f.player(2).x,120);
+ assert.equal(f.player(1).hp,980);
+ stun(2,3,1.4);
+ assert.equal(f.player(1).controlUntil,0);
+ assert.equal(f.player(1).immuneUntil,0);
+ stun(1,2,1.4);
+ assert.equal(f.player(2).controlUntil,1003980);
+ f.advance(2500);stun(1,3,.7);
+ assert.equal(f.player(2).controlUntil,1006970);
+});
+test("invalid VIT and stun times are rejected and immunity does not grant a free hit",()=>{
+ const f=fixture();
+ for(const vit of [NaN,-1,Infinity,"30"])f.build(1,20,20,true,{vit});
+ assert.equal(f.player(1).ready,false);
+ f.start();
+ for(const stun of [NaN,-1,Infinity,"1",6,30])f.match.handle(f.members.get(1),{t:"duelHit",seq:1,stun,damage:10,slow:0,control:0});
+ assert.equal(f.player(1).seq,0);
+ f.match.handle(f.members.get(2),{t:"duelFrame",x:100,y:100,f:0,ward:{immune:true,armor:0,reduction:0}});
+ f.match.handle(f.members.get(1),{t:"duelHit",seq:1,stun:1.4,damage:10,slow:0,control:0});
+ assert.equal(f.player(2).controlUntil,0);
+ assert.equal(f.player(2).hp,1000);
+});
+test("the Flame Skull card shortens an opponent's stuns and slows",()=>{
+ const f=fixture();f.build(1);f.build(2,20,20,true,{controlResist:.2});f.advance(3000);f.hit(1,1,1,.5,2);
+ assert.equal(f.player(2).controlUntil,1003400);assert.equal(f.player(2).slowUntil,1004600);
+ const forged=fixture();forged.build(2,20,20,true,{controlResist:2});assert.equal(forged.player(2).ready,false);
 });
 test("reconnection keeps HP, ready state and receipts; disconnect before countdown cancels that countdown",()=>{
  const f=fixture();f.build(1);f.build(2);f.members.get(2).online=false;f.advance(500);assert.equal(f.match.view().startAt,null);

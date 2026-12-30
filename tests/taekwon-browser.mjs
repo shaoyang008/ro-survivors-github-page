@@ -122,7 +122,7 @@ async function testKnuckles() {
     for (const key of ["tornado_kick","heel_drop","roundhouse","counter_kick"]) {
       const skill = we[key].create();
       const scale = 1 + skill.mod(W).dmg;
-      check(Math.abs(scale / skill.power(W) / skill.dmgScale - 2.5) < 1e-6, "Unexpected kick multiplier " + key);
+      check(Math.abs(scale / skill.power(W) / skill.dmgScale - 6) < 1e-6, "Unexpected kick multiplier " + key);
       row[key] = Math.round(skill.cfg.dmg(skill.level) * scale * W.damageMultiplier() * 100) / 100;
       check(row[key] > 0, "Invalid kick damage " + key);
       if (key === "tornado_kick") {

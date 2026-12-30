@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { advancedSkillFor, advancedSkillsFor, advancedTalentIdFor, advancedTalentIdsFor,
-  isAdvancedSkill, registerAdvancedSkills,
+import { advancedDamageScale, advancedSkillFor, advancedSkillsFor, advancedTalentIdFor, advancedTalentIdsFor,
+  isAdvancedSkill, registerAdvancedSkills, skillCardDamageMultiplier,
   registerAdvancedTalents } from
   "../ro-survivors-frontend-2026-12-02/standalone-advanced-skills.js";
 
@@ -14,11 +14,59 @@ const routes = [
 ];
 const character = ([job, advancedJob, gender = "m"]) => ({ job, advancedJob, look: { gender } });
 
+test("skill damage follows the source weapon's card rank and caps at ten cards in all shared battle modes", () => {
+  const second = new Set(["bowling_bash", "storm_gust"]);
+  const modes = [{}, {standaloneParty: {room: {mode: "coop"}}}, {endless: {}},
+    {pvp: {}}, {pvp: {duel: true}}, {guildWar: {}}];
+  for (const [cards, normal, advanced] of [[0, 1.05, 1.10], [1, 1.07, 1.14], [5, 1.15, 1.30],
+    [9, 1.23, 1.46], [10, 1.25, 1.50], [15, 1.25, 1.50]]) {
+    for (const [src, expected] of [["bowling_bash", normal], ["storm_gust", normal],
+      ["advanced_spiral", advanced], ["advanced_magic_crasher", advanced], ["coldbolt", 1]]) {
+      const weapons = [{id: "bash", rank: 11}, {id: src, rank: cards + 1, level: 8}];
+      for (const mode of modes) {
+        const mult = skillCardDamageMultiplier({...mode, weapons}, {src}, second);
+        assert.ok(Math.abs(mult - expected) < 1e-12, `${src} at ${cards} cards: ${mult}`);
+      }
+    }
+  }
+});
+
+test("card bonuses skip final hits and unrelated sources, and support saved weapons without rank", () => {
+  const second = new Set(["bowling_bash"]);
+  for (const src of ["bowling_bash", "advanced_spiral"]) {
+    const weapons = [{id: src, rank: 11}];
+    assert.equal(skillCardDamageMultiplier({weapons}, {src, final: true}, second), 1);
+  }
+  const src = "bowling_bash";
+  assert.equal(skillCardDamageMultiplier({weapons: []}, {src}, second), 1.05);
+  assert.equal(skillCardDamageMultiplier({weapons: [{id: src, level: 6}]}, {src}, second), 1.15);
+  for (const src of [undefined, "atk_fist", "advanced_unknown"]) {
+    assert.equal(skillCardDamageMultiplier({weapons: []}, {src}, second), 1);
+  }
+});
+
+test("advanced attacks use the 1.5 damage scale and their own raise, apart from the ten exclusions", () => {
+  const excluded = new Set(["ganbantein", "gravity", "napalm_vulcan", "magic_crasher", "soul_drain",
+    "soul_rend", "acid_bomb", "sphere_mine", "martyr", "preserve"].map(id => "advanced_" + id));
+  const attacks = new Map(routes.flatMap(route => advancedSkillsFor(character(route)).map((skill, index) =>
+    [skill.id, { skill, weapon: fixture(route, 0, index).weapon }])).filter(([, { skill }]) => skill.damage));
+  assert.equal(attacks.size, 41);
+  for (const [id, { weapon }] of attacks) {
+    assert.equal(weapon.dmgScale, advancedDamageScale(id), id);
+    if (excluded.has(id)) assert.equal(weapon.dmgScale, id === "advanced_acid_bomb" ? 1.2 : 1, id);
+    else assert.ok(weapon.dmgScale >= 1.5 && weapon.dmgScale <= 3, id);
+  }
+  for (const [id, scale] of [["spiral", 2.55], ["shield_chain", 2.85], ["pressure", 1.5], ["basilica", 1.95]]) {
+    assert.ok(Math.abs(advancedDamageScale("advanced_" + id) - scale) < 1e-12, id);
+  }
+});
+
 function fixture(route, roll = 0, index = null) {
   const registry = {};
   registerAdvancedSkills(registry, class {
     constructor(id) { this.level = 1; this.id = id; }
     mod() { return { dmg: 0, area: 0, duration: 0, hit: { src: this.id } }; }
+    hitWithSplash(game, target, damage, hit) { game.damageEnemy(target, damage, hit); }
   }, {
     text: (_english, chinese) => chinese, ring() {}, decal() {}, sound() {}, random: () => roll,
   });
@@ -71,6 +119,12 @@ test("each Glast Heim promotion unlocks one matching skill with an available ico
   assert.equal(ids.size, routes.length);
   assert.equal(advancedSkillFor({ job: "bard", advancedJob: "clown", look: { gender: "f" } }), undefined);
   assert.equal(advancedSkillFor({ job: "star_gladiator", advancedJob: "lord_knight" }), undefined);
+  for (const job of ["star_gladiator", "soul_linker"]) {
+    const awakened = { job, advancedJob: `awakened_${job}`, look: { gender: "m" } };
+    assert.equal(advancedSkillFor(awakened), undefined);
+    assert.deepEqual(advancedSkillsFor(awakened), []);
+    assert.deepEqual(advancedTalentIdsFor(awakened), []);
+  }
 });
 
 test("each advancement has six early five-rank talents that modify its own skills", () => {
@@ -135,7 +189,7 @@ test("every route unlocks exactly six original PC skill names and each skill has
   const sniper = fixture(routes[4]);
   assert.match(sniper.definition.desc(1), /貫穿箭/);
   assert.match(sniper.definition.desc(1), /15 個百分點/);
-  assert.match(sniper.definition.details(), /單次基礎傷害 74/);
+  assert.match(sniper.definition.details(), /單次基礎傷害 210.9 ·/);
   assert.match(sniper.definition.details(), /基礎冷卻 7.5 秒/);
 });
 
@@ -164,7 +218,44 @@ test("all thirteen skills cast their advertised damage, control or protection", 
     assassin.hits.find(hit => hit.enemy === assassin.nearby).damage);
   assert.ok(rogue.hits.every(hit => hit.mark === 0.15));
   assert.ok(smith.hits.every(hit => hit.weaken === 0.2));
-  assert.equal(creator.hits.filter(hit => hit.enemy === creator.target).length, 4);
+  assert.equal(creator.hits.filter(hit => hit.enemy === creator.far).length, 4);
+});
+
+test("Acid Demonstration aims at bosses, then elites, then the nearest enemy", () => {
+  const damage = (f, enemy) => f.hits.filter(hit => hit.enemy === enemy).map(hit => Math.round(hit.damage * 100) / 100);
+  const creator = routes.at(-1);
+  // The fixture's mod() leaves out dmgScale, so these are the values before the 1.2 scale.
+
+  const boss = fixture(creator);
+  boss.nearby.elite = true;
+  boss.run();
+  assert.deepEqual(damage(boss, boss.far), [104, 24.96, 24.96, 24.96]);
+  assert.equal(damage(boss, boss.target).length, 0);
+
+  // A boss behind a wall or out of range gives way to the elite, even with a regular enemy closer.
+  for (const hide of [
+    f => { f.game.walk = { lineClear: (_x, _y, targetX) => targetX < 200 }; },
+    f => { f.far.x = 401; },
+  ]) {
+    const elite = fixture(creator);
+    elite.nearby.elite = true;
+    hide(elite);
+    const aim = elite.weapon.aim(elite.game);
+    assert.deepEqual([aim.x, aim.y], [elite.nearby.x, elite.nearby.y]);
+    elite.run();
+    assert.deepEqual(damage(elite, elite.nearby), [78, 16.64, 16.64, 16.64]);
+    assert.deepEqual(damage(elite, elite.target), [52, 16.64, 16.64, 16.64]);
+  }
+
+  const regular = fixture(creator);
+  regular.far.def.boss = false;
+  const aim = regular.weapon.aim(regular.game);
+  assert.deepEqual([aim.x, aim.y], [regular.target.x, regular.target.y]);
+
+  // Other advanced attacks still take the nearest enemy.
+  const wizard = fixture(routes[2]);
+  const wizardAim = wizard.weapon.aim(wizard.game);
+  assert.deepEqual([wizardAim.x, wizardAim.y], [wizard.target.x, wizard.target.y]);
 });
 
 test("solid walls block a shot and remote visuals cannot apply effects or spend life", () => {
@@ -185,10 +276,38 @@ test("solid walls block a shot and remote visuals cannot apply effects or spend 
   assert.deepEqual(priest.buffs, []);
 });
 
-test("Martyr converts HP actually spent into equal base damage at different HP totals", () => {
+test("Aliza scales advanced skill healing and shared amounts once, independently of meat bonuses", () => {
+  for (const [job, id, base] of [
+    ["priest", "advanced_meditatio", 100],
+    ["alchemist", "advanced_slim_pitcher", 120],
+  ]) {
+    const route = routes.find(([name]) => name === job);
+    const index = advancedSkillsFor(character(route)).findIndex(skill => skill.id === id);
+    for (const multiplier of [1, 1.06]) {
+      const f = fixture(route, 0, index), packets = [];
+      f.game.hp = 100;
+      f.game.stats.potionMult = 1.5;
+      f.game.stats.skillHealMult = multiplier;
+      f.game.standaloneParty = {};
+      f.game.shareParty = effect => packets.push(effect);
+      f.run();
+      assert.deepEqual(f.heals, [base * multiplier]);
+      if (id === "advanced_slim_pitcher") {
+        assert.equal(packets.length, 1);
+        assert.equal(packets[0].heal, f.heals[0]);
+      } else {
+        assert.equal(f.game.buffValue("regen"), 5 * multiplier);
+        assert.equal(packets.length, 0);
+      }
+    }
+  }
+});
+
+test("Martyr adds two base damage per HP spent without a cap", () => {
   for (const { maxHp, spent, damage } of [
-    { maxHp: 1000, spent: 50, damage: 128 },
-    { maxHp: 10000, spent: 500, damage: 578 },
+    { maxHp: 1000, spent: 50, damage: 178 },
+    { maxHp: 10000, spent: 500, damage: 1078 },
+    { maxHp: 1000000, spent: 50000, damage: 100078 },
   ]) {
     const f = fixture(routes[1]);
     f.game.stats.maxHp = maxHp;
@@ -200,8 +319,7 @@ test("Martyr converts HP actually spent into equal base damage at different HP t
     assert.ok(Math.abs(f.hits.find(hit => hit.enemy === f.nearby).damage - damage * 0.7) < 1e-8);
   }
   const f = fixture(routes[1]);
-  assert.match(f.definition.desc(), /每消耗 1 HP 追加 1 點傷害/);
-  assert.doesNotMatch(f.definition.desc(), /最多|上限|1\.8%/);
+  assert.match(f.definition.desc(), /每消耗 1 HP，追加 2 點基礎傷害，無上限/);
 });
 
 test("Martyr's spent-HP damage benefits from mastery while free casts gain no HP contribution", () => {
@@ -209,7 +327,7 @@ test("Martyr's spent-HP damage benefits from mastery while free casts gain no HP
   enhanced.weapon.mod = () => ({ dmg: 0.4, area: 0, duration: 0, hit: { src: enhanced.weapon.id } });
   enhanced.run();
   assert.equal(enhanced.game.hp, 950);
-  assert.ok(Math.abs(enhanced.hits.find(hit => hit.enemy === enhanced.target).damage - 179.2) < 1e-8);
+  assert.ok(Math.abs(enhanced.hits.find(hit => hit.enemy === enhanced.target).damage - 178 * 1.4) < 1e-8);
 
   const free = fixture(routes[1]);
   free.game.god = true;

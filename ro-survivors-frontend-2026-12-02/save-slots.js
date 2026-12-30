@@ -1,7 +1,7 @@
 // Select a namespace in this document only. Another tab changing identity
 // must never redirect a running game's writes. Portable saves keep plain keys.
 const authPrefix = "ro-survivors.cloud-auth.v1:";
-const slotPrefix = "ro-survivors.slot.v1:";
+export const slotPrefix = "ro-survivors.slot.v1:";
 const assignmentKey = slotPrefix + "legacy";
 
 export function accountSlot(storageKey, owner) {
@@ -64,18 +64,48 @@ export function selectSaveSlot(storageKey, owner) {
 export const savePrefix = () => activePrefix;
 export const saveKey = key => activePrefix + key;
 
-// Optional backend observer on native progress writes. Never replace Storage.
-let saveSlotObserver = null;
-export function setSaveSlotObserver(observer) { saveSlotObserver = observer; }
-export function writeSaveSlot(key, value) {
-  const target = saveKey(key);
-  const next = value === null ? null : String(value);
-  if (localStorage.getItem(target) === next) return;
-  saveSlotObserver?.before(key);
-  if (next === null) localStorage.removeItem(target);
-  else localStorage.setItem(target, next);
-  saveSlotObserver?.after(key);
+// WebKit may charge two bytes per code unit for an entire JSON value with
+// even one wide character. Retry as plain JSON that older clients can read.
+// Gameplay writes need the same fallback as imports and cloud restores.
+export function writeSaveJSON(storage, key, json) {
+  try {
+    storage.setItem(key, json);
+    return json;
+  } catch (error) {
+    if (error?.name !== "QuotaExceededError" || !/[\u0100-\uffff]/.test(json)) throw error;
+    // Each escape adds five characters. Avoid expanding text-heavy saves.
+    let extra = 0;
+    for (let i = 0; i < json.length; i++) {
+      if (json.charCodeAt(i) > 127 && (extra += 5) >= json.length) throw error;
+    }
+    const escaped = json.replace(/[\u0080-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    // String.replace can retain the input's wide backing buffer in WebKit.
+    const ascii = new TextDecoder().decode(new TextEncoder().encode(escaped));
+    storage.setItem(key, ascii);
+    return ascii;
+  }
 }
+
+// Mochi: observe native writes in the storage adapter, not at each game call.
+let saveSlotObserver = null;
+let nativeProgressStorage;
+let nativeProgressKey;
+export function setSaveSlotObserver(observer) { saveSlotObserver = observer; }
+export function bindProgressStorage(storage, isProgressKey) { nativeProgressStorage = storage; nativeProgressKey = isProgressKey; }
+export function observeProgressWrite(physicalKey, phase) {
+  if (!saveSlotObserver) return;
+  if (!physicalKey.startsWith(activePrefix)) throw new Error("Wrong active save slot");
+  const key = physicalKey.slice(activePrefix.length);
+  saveSlotObserver[phase]?.(key);
+}
+export function writeSaveSlot(key, value) {
+  if (!nativeProgressStorage) throw new Error("Progress storage not initialized");
+  const target = saveKey(key);
+  const storage = nativeProgressKey(key) ? nativeProgressStorage : localStorage;
+  if (value === null) storage.removeItem(target);
+  else writeSaveJSON(storage, target, String(value));
+}
+
 export const sessionSave = {
   getItem: key => sessionStorage.getItem(saveKey(key)),
   setItem: (key, value) => sessionStorage.setItem(saveKey(key), value),

@@ -5,20 +5,43 @@ import {registerPets, petId, isPet, restorePetIds, chooseHomunculusForm} from ".
 function fixture(id) {
   const definitions=new Map(), enemies=[{x:100,y:50},{x:1,y:0}], tasks=[], hits=[], visuals=[], sounds=[];
   let deity=0;
-  const game={time:0, hp:100, runItems:{deityLevel:skill=>skill===id?deity:0}, player:{x:0,y:0}, weapons:[], fx:[], stats:{maxHp:100,atkRanged:75,matk:75,areaMult:1},
+  const game={time:0, hp:100, runItems:{deityLevel:skill=>skill===id?deity:0}, player:{x:0,y:0,cast(){throw Error("companion must not cast the player");}}, weapons:[], fx:[], casts:[], claim(){}, buffValue:()=>0, stats:{ext:{},maxHp:100,atkRanged:75,matk:75,areaMult:1,dex:0,castHaste:0},
     enemiesInRadius:()=>enemies, schedule:(delay,fn)=>tasks.push({time:game.time+delay,fn}),
     addFx(fx){visuals.push(fx);}, shake(){}, damageEnemy:(enemy,n,options)=>hits.push({enemy,n,options}),
     healPlayer(n){this.healed=n;}, addBuff(...buff){this.buff=buff;},shareParty(message){this.message=message;}};
   class Weapon {
     constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0},baseCd:cd,fire,timer:0});}
-    mod(){return {count:this.count ?? 2,duration:.5,area:0};}
+    aspects(){return this.cards;}
+    upgradeAspects(){return this.aspects().filter(x=>({multi:["dmg","cd","count"],aoe:["dmg","cd","count","area"]}[this.type]??this.cards).includes(x));}
+    mod(){return {count:this.count ?? 2,duration:.5,area:this.area??0};}
     eff(){return 8;}
+    aim(){return {kind:"self",r:0};}
+    claimHold(){return 0;}
+    usesTargetCharge(){return true;}
+    rollUpgrade(){return {unit:this.countUnit()};}
+    rollTower(){return {unit:this.countUnit()};}
+    saveState(){return {id:this.id,rank:this.rank,up:{...this.up}};}
+    loadState(save){this.rank=save.rank;this.up={...save.up};}
+    finalCastTime(g){return (this.castTime??0)*Math.max(0,1-g.stats.dex/(this.castKind==="area"?150:100))/(1+g.stats.castHaste);}
+    idle(){this.timer=.15;this.waiting=true;}
+    isCasting(){return !!this.casting;}
+    release(g){return this.fire(g,1,this);}
+    tickCast(dt,g){if((this.casting.left-=dt)<=0)this.endCast(g,true);}
+    endCast(g,success){const o=this.casting;this.casting=null;o.st.done=true;g.casts.splice(g.casts.indexOf(o.st),1);success&&this.release(g)?this.startCooldown(g):this.idle();}
+    clearScene(g){if(this.casting)this.endCast(g,false);}
     power(){return 2;}
     finalCooldown(){return this.baseCd(1)/(1+(this.haste??0));}
-    update(dt,g){this.timer-=dt;if(this.timer<=0&&this.fire(g,1,this))this.timer=this.finalCooldown(g);}
+    startCooldown(g){this.timer=this.cdTotal=this.finalCooldown(g);this.waiting=false;}
+    update(dt,g){
+      if(this.step)return this.step(dt,g);
+      if(this.casting)return this.tickCast(dt,g);
+      this.timer-=dt;if(this.timer>0)return;
+      if(this.finalCastTime(g)>0)return this.beginCast(g);
+      if(this.fire(g,1,this))this.startCooldown(g);else this.idle();
+    }
     destroy(){}
   }
-  const engine={deityEffects:{},deityDamage:n=>({damage:n}),deityHaste:n=>({haste:n}),talentValue:()=>0,translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
+  const engine={hooks:{damageMult:[],hit:[],tick:[]},deityCount:n=>({count:n}),deityArea:(a,b)=>({area:[a,b]}),deityEffects:{},deityDamage:n=>({damage:n}),deityHaste:n=>({haste:n}),talentValue:(g,key)=>g.stats.ext[key]??0,skills:{call_homunculus:{}},translateDynamic:x=>x,translations:{"zh-TW":{}},BuffSkill:Weapon,constant:x=>()=>x,combatRandom:()=>0,
     skillUpgrades:{aqua_benedicta:[{key:"heal",base:6,step:1.5}]},
     registerJobSkill:(id,name,icon,metadata,desc,make)=>definitions.set(id,{name,metadata,make}),
     summonCreature(g,options){const effect={view:{}};g.fx.push(effect);return {effect,alive:true,x:0,y:0,scale:options.scale,sheet:options.sheet,attack(target,dash){if(dash){this.x=target.x;this.y=target.y;}}};},
@@ -32,10 +55,10 @@ function fixture(id) {
   const def=definitions.get(id),weapon=def.make();
   game.weapons.push(weapon);
   const drain=()=>{while(tasks.length){tasks.sort((a,b)=>a.time-b.time);const task=tasks.shift();game.time=task.time;task.fn();}};
-  return {game,engine,weapon,def,enemies,hits,visuals,sounds,drain,setDeity:n=>deity=n,tasks};
+  return {game,engine,weapon,def,enemies,hits,visuals,sounds,drain,setDeity:n=>deity=n,evolve:()=>game.stats.ext.mochiHomunEvolution=1,tasks};
 }
 test("one selection consumes one card, preserves a new save and upgrades a legacy slot",()=>{
-  let count=0,picker;const game={skillLevel:()=>0};
+  let count=0,picker;const game={skillLevel:()=>0,weapons:[],slots:[],maxSkills:4};
   const card={id:"call_homunculus"};chooseHomunculusForm(game,card,c=>{assert.equal(c,card);count++;},p=>picker=p,(a,b)=>b,()=>0);
   assert.equal(picker.cards.length,4);assert.equal(picker.compact,false);assert.ok(picker.cards.every(c=>c.name&&c.lines.length));picker.onPick(2);picker.onPick(1);assert.equal(count,1);
   assert.equal(petId(game.mochiHomunculusSheet),"homun_amistr");
@@ -63,7 +86,7 @@ test("Vanilmirth bolts fall vertically on distinct targets, rank grows pulse cou
   assert.equal(visuals.length,2);
   assert.ok(visuals.every(fx=>fx.textures[0]==="tex_firebolt1"&&fx.ms===450));
   assert.deepEqual(hits.map(h=>h.enemy),enemies);
-  assert.ok(hits.every(h=>h.options.elementOverride==="fire"&&!h.options.burn&&!h.options.slow));
+  assert.ok(hits.every(h=>h.n===36&&h.options.elementOverride==="fire"&&!h.options.burn&&!h.options.slow));
   weapon.rank=5;weapon.act(game);drain();
   assert.equal(hits.length,6); // two targets * two pulses, not four separate targets
   enemies.length=0;assert.equal(weapon.act(game),false);
@@ -115,52 +138,115 @@ test("native summon controls use i5 follow, timing, animation and retirement", a
   pet.holdUntil=2;const restingX=pet.x;pet.effect.update(100);assert.equal(pet.x,restingX);
   pet.attack({x:130,y:0},true);pet.effect.update(100);assert.ok(pet.x>restingX);assert.ok(played.includes("attack"));
   pet.alive=false;assert.equal(pet.effect.update(16),true);
+  const pets=[[-96,18],[96,18],[0,96],[0,-96]].map((followOffset,i)=>summon(game,{controlled:true,sheet:["homun_filir","homun_vanilmirth","homun_amistr","homun_lif"][i],follow:true,followOffset,life:Infinity,every:1,x:0,y:0}));
+  assert.equal(new Set(pets.map(p=>p.x+","+p.y)).size,4);
+  game.player.x=180;for(let i=0;i<30;i++)for(const p of pets)p.effect.update(100);
+  assert.ok(pets.every((p,i)=>Math.abs(p.x-(180+[-96,96,0,0][i]))<5));
+  pets[2].attack({x:400,y:200},true);game.time+=1;pets[2].effect.update(100);
+  for(let i=0;i<30;i++)pets[2].effect.update(100);
+  assert.ok(Math.hypot(pets[2].x-180,pets[2].y-96)<8);
 });
 
-test("only the chosen deity evolves the existing companion; deity rank upgrades do not respawn it",()=>{
-  const {game,weapon,setDeity,def,engine}=fixture("homun_filir");
+test("only the evolution talent evolves the companion; deity rank does not respawn it",()=>{
+  const {game,weapon,setDeity,evolve,def,engine}=fixture("homun_filir");
   assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("physical"));
   const initial=weapon.ensurePet(game);assert.equal(initial.sheet,"homun_filir");
-  setDeity(1);const evolved=weapon.ensurePet(game);assert.equal(initial.alive,false);assert.equal(evolved.sheet,"homun_filir_h");
-  setDeity(5);assert.equal(weapon.ensurePet(game),evolved);assert.equal(engine.deityEffects.homun_filir.length,1);
+  setDeity(1);assert.equal(weapon.ensurePet(game),initial);evolve();const evolved=weapon.ensurePet(game);assert.equal(initial.alive,false);assert.equal(evolved.sheet,"homun_filir_h");
+  setDeity(5);assert.equal(weapon.ensurePet(game),evolved);assert.equal(engine.deityEffects.homun_filir.length,3);
 });
 test("Filir evolution replaces its native cast; no separate clock, no overlap at high haste",()=>{
-  const {game,weapon,enemies,hits,drain,setDeity,tasks}=fixture("homun_filir");
+  const {game,weapon,enemies,hits,drain,evolve,tasks}=fixture("homun_filir");
   enemies[0].def={boss:"mini"};enemies[1].def={boss:"mvp"};enemies.push({x:0,y:0,elite:true},{x:0,y:1});
   assert.equal(weapon.finalCooldown(game),1.5);
-  setDeity(2);weapon.haste=5;weapon.update(.01,game);
+  evolve();weapon.haste=5;weapon.update(.01,game);
   assert.ok(Math.abs(weapon.finalCooldown(game)-.4)<1e-9);
   assert.ok(tasks.every(t=>t.time<weapon.finalCooldown(game)));
   assert.equal(weapon.evolutionReadyAt,undefined);
-  weapon.update(.01,game);drain();assert.equal(hits.length,27);
+  weapon.update(.01,game);drain();assert.equal(hits.length,21);
   assert.deepEqual(hits.slice(0,3).map(h=>h.enemy),[enemies[1],enemies[0],enemies[2]]);
   assert.ok(hits.every(h=>h.options.bleed===.15&&h.n===34));
 });
-test("Vanilmirth has three distinct base targets and one base bomb; target cards add either",()=>{
-  const {game,weapon,enemies,hits,drain,setDeity,def}=fixture("homun_vanilmirth");
-  assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(!def.metadata.tags.includes("magic"));
+test("Vanilmirth switches COUNT from targets to pulses before first cast; rank and pulses are additive",()=>{
+  const {game,weapon,enemies,hits,drain,evolve,def}=fixture("homun_vanilmirth");
+  assert.ok(def.metadata.tags.includes("hybrid"));assert.ok(def.metadata.tags.includes("cast"));assert.ok(!def.metadata.tags.includes("magic"));
   enemies.push({x:2,y:0},{x:3,y:0});weapon.count=0;
+  assert.equal(weapon.rollUpgrade(game).unit,"objetivo");
   assert.deepEqual(weapon.targetInfo(),{n:3,grows:true});
   weapon.act(game);drain();assert.equal(hits.length,3);
-  setDeity(3);weapon.rank=5;assert.ok(Math.abs(weapon.finalCooldown(game)-3.2)<1e-9);
-  // Mock enemiesInRadius returns four targets for each blast.
-  weapon.update(.01,game);drain();
-  assert.equal(hits.length,7);assert.ok(hits.slice(3).every(h=>h.n===160&&h.options.elementOverride==="fire"&&!h.options.burn));
+  evolve();weapon.rank=5;
+  assert.equal(weapon.rollUpgrade(game).unit,"pulso");
+  assert.equal(weapon.rollTower(0,game).unit,"pulso");
+  assert.equal(weapon.targetInfo(),"area");
+  assert.equal(weapon.usesTargetCharge(),false);
+  assert.ok(Math.abs(weapon.finalCooldown(game)-3.2)<1e-9);
+  weapon.act(game);drain();
+  assert.equal(hits.length,11);
+  assert.ok(hits.slice(3).every(h=>h.n===64&&h.options.elementOverride==="fire"&&!h.options.burn));
   assert.equal(weapon.evolutionReadyAt,undefined);
-  weapon.count=1;weapon.act(game);drain();assert.equal(hits.length,15);
+  weapon.count=1;weapon.up.targets=7;weapon.act(game);drain();assert.equal(hits.length,23);
+});
+test("evolved pulses check one fixed impact point separately, and moving enemies escape later pulses",()=>{
+  const {game,weapon,enemies,hits,drain,evolve}=fixture("homun_vanilmirth");
+  evolve();weapon.count=2;
+  const points=[];game.enemiesInRadius=(x,y,r)=>{
+    if(r===380)return enemies;
+    assert.equal(r,97);points.push([x,y]);
+    return enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  };
+  weapon.act(game);
+  const target=enemies[0],other=enemies[1];
+  game.schedule(.55,()=>{target.x+=400;other.x+=400;});
+  drain();
+  assert.equal(points.length,3);assert.ok(points.every(([x,y])=>x===100&&y===50));
+  assert.equal(hits.length,1);assert.equal(hits[0].enemy,target);assert.equal(hits[0].n,64);
+});
+test("Vanilmirth native time progression casts first and starts cooldown on release, not on the player",async()=>{
+  const {game,weapon,enemies,hits,evolve,tasks}=fixture("homun_vanilmirth");
+  // Exercise the exact native Mn cast clock and cast-time calculation,
+  // with only the small game/weapon dependencies mocked.
+  const {readFile}=await import("node:fs/promises");
+  const src=await readFile(new URL("../ro-survivors-frontend-2026-12-02/build/soul_linker-JI7_ZzFw.js",import.meta.url),"utf8");
+  const section=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert.ok(i>=0&&j>i);return src.slice(i,j);};
+  const op=Function("On","Pr","VP","UP", "return {"+[
+    section("step(e,a){if(On(this))","release(e,a){"),
+    section("tickCast(e,a){const o=this.casting","clearScene(e){"),
+    section("endCast(e,a){const o=this.casting","saveState(){"),
+    section("finalCastTime(e){","isCasting(){")
+  ].join(",")+"}")( ()=>false, a=>a.all??[],(duration,kind,stats)=>duration*Math.max(0,1-stats.dex/(kind==="area"?150:100))/(1+stats.castHaste),(offset)=>offset);
+  Object.assign(Object.getPrototypeOf(Object.getPrototypeOf(weapon)),op);
+  assert.equal(weapon.finalCastTime(game),.6);
+  enemies.length=0;weapon.update(.01,game);assert.equal(weapon.isCasting(),false);assert.equal(weapon.cdTotal,undefined);
+  enemies.push({x:100,y:0});weapon.timer=0;weapon.update(.01,game);
+  assert.equal(weapon.casting.total,.6);assert.equal(game.casts.length,1);assert.equal(tasks.length,0);
+  enemies.length=0;game.time=.61;weapon.update(.61,game);
+  assert.equal(weapon.isCasting(),false);assert.equal(weapon.cdTotal,undefined);assert.equal(tasks.length,0);
+  enemies.push({x:100,y:0});weapon.timer=0;weapon.update(.01,game);
+  game.time=1.11;weapon.update(.5,game);assert.ok(weapon.isCasting());assert.equal(hits.length,0);
+  game.time=1.22;weapon.update(.11,game);assert.equal(weapon.isCasting(),false);assert.equal(game.casts.length,0);assert.equal(weapon.cdTotal,2.4);assert.ok(tasks.length>0);
+  evolve();game.stats.dex=75;game.stats.castHaste=1;assert.ok(Math.abs(weapon.finalCastTime(game)-.2)<1e-9);
+  game.stats.dex=0;game.stats.castHaste=0;weapon.timer=0;weapon.update(.01,game);
+  assert.equal(weapon.casting.total,.8);assert.equal(game.casts.length,1);weapon.destroy(game);assert.equal(game.casts.length,0);
 });
 test("Amistr evolved charge precedes its native lure, with knockback and retirement safety",()=>{
-  const {game,weapon,hits,drain,setDeity}=fixture("homun_amistr");
-  setDeity(2);weapon.act(game);assert.equal(game.lure,undefined);assert.equal(hits.length,0);
-  drain();assert.ok(hits.some(h=>h.options.knock===90));assert.ok(hits.some(h=>h.n>115));assert.equal(game.lure,null);
+  const {game,weapon,hits,drain,evolve}=fixture("homun_amistr");
+  evolve();weapon.act(game);assert.equal(game.lure,undefined);assert.equal(hits.length,0);
+  drain();assert.ok(hits.some(h=>h.options.knock===80));assert.ok(hits.some(h=>h.n>115));assert.equal(game.lure,null);
 });
-test("Lif emergency heal has a strict threshold and only consumes cooldown on a cast",()=>{
-  const {game,weapon,setDeity}=fixture("homun_lif");setDeity(1);
-  game.hp=50;weapon.update(.01,game);assert.equal(game.healed,undefined);assert.equal(weapon.evolutionReadyAt,undefined);
-  game.hp=49;weapon.update(.01,game);assert.equal(game.healed,72);assert.ok(weapon.evolutionReadyAt>0);
-  game.healed=0;weapon.update(.01,game);assert.equal(game.healed,0);
+test("Lif emergency uses fixed 60 game-second cooldown, unaffected by haste and survives resume",()=>{
+  const {game,weapon,evolve}=fixture("homun_lif");evolve();
+  game.hp=50;weapon.update(.01,game);assert.equal(game.healed,undefined);
+  weapon.haste=9;game.hp=49;weapon.update(.01,game);
+  assert.equal(game.healed,72);assert.equal(weapon.fixedEvolutionRemaining,60);
+  assert.equal(weapon.evolutionReadyAt,undefined);
+  game.healed=0;game.time=30;weapon.update(.01,game);assert.equal(game.healed,0);assert.equal(weapon.fixedEvolutionRemaining,30);
+  game.time=35;const save=weapon.saveState();assert.equal(save.mochiFixedEvolutionRemaining,25);
+  // Fresh clock after a stage transition still receives only the remaining time.
+  const fresh=fixture("homun_lif");fresh.evolve();fresh.game.hp=49;fresh.weapon.loadState(save);
+  fresh.weapon.update(.01,fresh.game);assert.equal(fresh.game.healed,undefined);
+  fresh.game.time=24.99;fresh.weapon.update(.01,fresh.game);assert.equal(fresh.game.healed,undefined);
+  fresh.game.time=25;fresh.weapon.update(.01,fresh.game);assert.equal(fresh.game.healed,72);assert.equal(fresh.weapon.fixedEvolutionRemaining,60);
+  game.time=60;weapon.update(.01,game);assert.equal(game.healed,72);assert.equal(weapon.fixedEvolutionRemaining,60);
 });
-
 test("evolved first-set sheets are registered and packed with valid frame bounds", async ()=>{
   const fs=await import("node:fs/promises"),crypto=await import("node:crypto"),zlib=await import("node:zlib");
   const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
@@ -180,4 +266,213 @@ test("evolved first-set sheets are registered and packed with valid frame bounds
       assert.ok(action.dirs.every(dir=>dir.length&&dir.every(i=>i>=0&&i<data.frames.length)));
     }
   }
+});
+
+import {addHomunculusGroup,grantArmyAtStart,canChooseHomunculus,isSummon,reviseBioethics} from "../ro-survivors-frontend-2026-12-02/mochi-skills/engine/bridge.js";
+function loadoutGame(mode=1,slots=[]) {
+  const game={stats:{ext:{mochiHomunMode:mode}},maxSkills:4,slots:[...slots],weapons:[],
+    skillLevel(id){return this.weapons.some(w=>isPet(w.id))?1:0;},
+    addWeapon(id){this.weapons.push({id});this.slots.push(id);}};
+  return game;
+}
+test("specialist picker opens twice, excludes first pick, consumes one card and two slots",()=>{
+  const g=loadoutGame(2), card={id:"call_homunculus"};
+  let picker,calls=0;
+  chooseHomunculusForm(g,card,c=>{assert.equal(c,card);calls++;assert.ok(addHomunculusGroup(g));},p=>picker=p,(a,b)=>b,()=>0);
+  const first=picker;assert.equal(first.cards.length,4);first.onPick(0);assert.equal(calls,0);
+  assert.equal(picker.cards.length,3);assert.ok(!picker.cards.some(c=>c.name==="Filir"));
+  first.onPick(1);picker.onPick(0);picker.onPick(1);
+  assert.equal(calls,1);assert.deepEqual(g.slots,["homun_filir","homun_vanilmirth"]);
+  assert.equal(canChooseHomunculus(g),false);
+});
+test("army grants exactly four distinct slots at start; insufficient capacity blocks specialist",()=>{
+  const g=loadoutGame(4);grantArmyAtStart(g);grantArmyAtStart(g);
+  assert.equal(new Set(g.slots).size,4);assert.equal(g.slots.length,4);
+  const p=loadoutGame(2,["foo","bar","baz"]);assert.equal(canChooseHomunculus(p),false);assert.equal(addHomunculusGroup(p),false);
+  assert.equal(p.slots.length,3);
+  assert.ok(isSummon("summon_flora"));assert.ok(isSummon("homun_lif"));assert.ok(!isSummon("heal"));
+});
+test("Bioethics preserves other nodes and uses native mods, two exclusive paths and shared evolution",()=>{
+  const native={translations:{"zh-TW":{}},talentPosition:(row,col,key,spec,req)=>({row,col,key,spec,req})};
+  const base={name:"Bioética",paths:{"summon_flora.a":{name:"flora"}},talents:[
+    {key:"s1",row:0,col:0,spec:{learn:"call_homunculus"}},
+    {key:"s1a1"},{key:"s1bf"},{key:"s2",row:3,col:3},{key:"p3",row:4,col:2},{key:"s2af",row:9,col:3}]};
+  const tree=reviseBioethics(native,base), by=Object.fromEntries(tree.talents.map(n=>[n.key,n]));
+  assert.equal(by.s1a1,undefined);assert.equal(by.s1bf,undefined);assert.equal(by.s2af,base.talents[5]);
+  assert.equal(by.homun_specialist.row,3);assert.equal(by.homun_army.row,3);assert.equal(by.homun_evolution.row,6);
+  assert.equal(by.homun_evolution.spec.path,undefined);assert.equal(by.homun_evolution.col,2);
+  assert.equal(by.homun_evolution.req,undefined);assert.equal(by.homun_evolution.req2,undefined);
+  assert.equal(by.homun_erosion.row,9);assert.equal(by.homun_resonance.row,9);
+  assert.equal(by.homun_erosion.spec.path,by.homun_specialist.spec.path);assert.equal(by.homun_resonance.spec.path,by.homun_army.spec.path);
+  assert.notEqual(by.homun_army.spec.path,by.homun_specialist.spec.path);
+  const stats={ext:{}};by.homun_specialist.spec.stat(stats,1);assert.equal(stats.ext.mochiHomunMode,2);
+  by.homun_army_power.spec.stat(stats,3);assert.equal(stats.ext.mochiHomunHealing,.24);
+  assert.deepEqual(by.homun_spec_power.spec.mod.also,["summon_flora"]);assert.equal(by.homun_spec_power.spec.mod.per.dmg,.08);
+  assert.equal(by.homun_army_haste.spec.mod.per.cd,.06);
+});
+test("Lif healing pulse hits once per enemy per action and scales healing talent",()=>{
+  const {game,weapon,hits}=fixture("homun_lif");
+  game.stats.ext.mochiHomunHealing=.24;
+  game.standaloneParty=true;game.coop={started:true,link:{online:true},mates:new Map([["ally",{hp:90,mhp:100,avatar:{x:10,y:0,player:{}}}]])};
+  weapon.act(game);
+  assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n===12.6&&h.options.src==="homun_lif"));
+  assert.equal(game.buff[1],16*1.24);
+});
+
+import {recordErosion,erosionMultiplier,resonate,companionOffset} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/synergy.js";
+import {tickDeities,filirMarkHit,amistrWave,receiveLeafVeil,installHomunculusHooks} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/deities.js";
+
+test("erosion tracks distinct summons, refreshes only its own slot, expires independently",()=>{
+  const game={time:0,stats:{ext:{mochiHomunErosion:1}}},enemy={hp:1000};
+  const hit=id=>({src:id});
+  assert.equal(erosionMultiplier(game,enemy,hit("homun_filir")),1);
+  recordErosion(game,enemy,100,hit("homun_filir"));recordErosion(game,enemy,100,hit("homun_filir"));
+  recordErosion(game,enemy,100,hit("summon_flora"));
+  assert.equal(erosionMultiplier(game,enemy,hit("homun_filir")),1.16);
+  assert.equal(erosionMultiplier(game,enemy,hit("bash")),1);
+  game.time=4;recordErosion(game,enemy,10,hit("summon_flora"));recordErosion(game,enemy,10,{src:"homun_amistr",mochiHomunSecondary:true});
+  game.time=7;assert.equal(erosionMultiplier(game,enemy,hit("homun_lif")),1.08);
+  assert.equal(erosionMultiplier({...game},enemy,hit("homun_lif")),1);
+  game.time=11;assert.equal(erosionMultiplier(game,enemy,hit("homun_lif")),1);
+});
+test("resonance uses actual source cooldown, excludes ready skills and Lif fixed emergency timer",()=>{
+  const source={id:"homun_filir",timer:1},other={id:"homun_amistr",timer:5,waiting:false},ready={id:"homun_vanilmirth",timer:0},lif={id:"homun_lif",timer:0,fixedEvolutionCooldown:true,fixedEvolutionRemaining:60,evolutionReadyAt:10};
+  const game={time:5,stats:{ext:{mochiHomunResonance:1}},weapons:[source,other,ready,lif]};
+  assert.equal(resonate(game,source,2,()=>0),other);assert.equal(other.timer,4.4);assert.equal(source.timer,1);
+  assert.equal(resonate(game,source,20,()=>.99),other);assert.equal(other.timer,0);
+  assert.equal(resonate(game,source,20,()=>.99),undefined);
+  assert.equal(lif.fixedEvolutionRemaining,60);assert.equal(lif.evolutionReadyAt,10);
+  lif.waiting=false;lif.timer=5;assert.equal(resonate(game,source,2,()=>0),lif);assert.equal(lif.timer,4.4);
+  assert.equal(lif.fixedEvolutionRemaining,60);
+  assert.equal(new Set(game.weapons.map(w=>companionOffset({...game,stats:{ext:{mochiHomunMode:4}}},w.id).join(","))).size,4);
+});
+test("resonance is installed on native startCooldown only, no triggering hits or repeated cooldown reduction",()=>{
+  const {game,weapon,engine,enemies,drain}=fixture("homun_filir");
+  const other={id:"homun_amistr",timer:10,waiting:false};game.weapons.push(other);game.stats.ext.mochiHomunResonance=1;
+  weapon.update(.01,game);assert.equal(other.timer,10-.3*weapon.cdTotal);
+  const remaining=other.timer;drain();assert.equal(other.timer,remaining);
+  enemies.length=0;weapon.timer=0;weapon.update(.01,game);assert.equal(other.timer,remaining);
+  const hooks=engine.hooks;installHomunculusHooks(engine);assert.equal(hooks.tick.length,1);assert.equal(hooks.hit.length,2);
+});
+test("death mark prioritizes MVP; direct evolved strikes mirror 30% once; bleed and secondary excluded",()=>{
+  const {game,weapon,engine,enemies,hits,drain,setDeity}=fixture("homun_filir");
+  enemies[0].def={boss:"mini"};enemies[1].def={boss:"mvp"};weapon.ensurePet(game);setDeity(1);
+  tickDeities(game,engine);
+  filirMarkHit(game,enemies[0],100,{src:weapon.id,mochiFilirDirect:true});
+  filirMarkHit(game,enemies[1],100,{src:weapon.id,mochiFilirDirect:true});
+  filirMarkHit(game,enemies[0],100,{src:weapon.id,mochiFilirDirect:true,mochiHomunSecondary:true});
+  filirMarkHit(game,enemies[0],100,{src:weapon.id});
+  drain();assert.equal(hits.length,2);assert.ok(hits.every(h=>h.enemy===enemies[1]&&h.n===30&&h.options.mochiFinalExact));
+  game.time=11;filirMarkHit(game,enemies[0],100,{src:weapon.id,mochiFilirDirect:true});drain();assert.equal(hits.length,2);
+});
+test("elemental orbit does not stack four hits on an enemy or apply elemental statuses",()=>{
+  const {game,weapon,engine,enemies,hits,visuals,setDeity}=fixture("homun_vanilmirth");
+  class Sprite {anchor={set(){}};scale={set(){}};}
+  engine.Container=class {addChild(){}};engine.Sprite=Sprite;
+  const pet=weapon.ensurePet(game);pet.x=1000;pet.y=1000;game.player.x=20;game.player.y=30;setDeity(1);
+  const scans=[];game.enemiesInRadius=(x,y,r)=>{scans.push([x,y,r]);return enemies;};
+  tickDeities(game,engine);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n===22&&h.options.mochiHomunSecondary&&!h.options.burn));
+  assert.deepEqual(scans[0].slice(0,2),[20,30]);assert.deepEqual(scans[1].slice(0,2),[110,30]);
+  assert.equal(visuals[0].anchor.x,110);game.player.x+=100;assert.equal(visuals[0].anchor.x,210);
+
+  game.time=.4;tickDeities(game,engine);assert.equal(hits.length,2);
+  game.time=1.1;tickDeities(game,engine);assert.equal(hits.length,4);
+  game.time=11;tickDeities(game,engine);assert.equal(hits.length,4);
+});
+test("armor break applies native mark without damage, leaf veil respects source and uses native hiding",()=>{
+  const {game,weapon,engine,enemies,hits,setDeity}=fixture("homun_amistr");
+  const marks=[];for(const e of enemies)e.addMark=(...args)=>marks.push(args);
+  setDeity(2);amistrWave(game,weapon,engine,{x:0,y:0},100);
+  assert.equal(hits.length,0);assert.equal(marks.length,2);assert.equal(marks[0][1],.18);assert.equal(marks[0][2],5);
+  const f=fixture("homun_lif");f.weapon.ensurePet(f.game);f.setDeity(2);
+  tickDeities(f.game,f.engine);assert.equal(f.game.hiddenUntil,2);assert.equal(f.game.message.homunLeafVeil,2);
+  f.game.hiddenUntil=0;f.game.standaloneParty=true;
+  receiveLeafVeil(f.game,{...f.game.message,src:"heal"});assert.equal(f.game.hiddenUntil,0);
+  receiveLeafVeil(f.game,f.game.message);assert.equal(f.game.hiddenUntil,2);
+  f.weapon.act(f.game);assert.equal(f.game.buff[1],16*1.2);
+});
+
+import {registerAdvancedTalents} from "../ro-survivors-frontend-2026-12-02/standalone-advanced-skills.js";
+test("evolution occupies the center without adding columns",()=>{
+  const registry={
+    "alchemist.1.homun_evolution":{id:"alchemist.1.homun_evolution",job:"alchemist",branch:1,row:6,col:2},
+    "alchemist.1.s2bf":{id:"alchemist.1.s2bf",job:"alchemist",branch:1,row:9,col:4},
+    "assassin.0.example":{id:"assassin.0.example",job:"assassin",branch:0,row:0,col:5}
+  };
+  registerAdvancedTalents(registry,[{id:"alchemist"},{id:"assassin"}],english=>english);
+  const a=Object.values(registry).filter(n=>n.job==="alchemist"&&n.advanced);
+  assert.equal(a.length,6);assert.ok(a.every(n=>n.col===5&&n.row<2));
+  assert.equal(Math.max(...Object.values(registry).filter(n=>n.job==="alchemist").map(n=>n.col)),5);
+  assert.ok(Object.values(registry).filter(n=>n.job==="assassin"&&n.advanced).every(n=>n.col===6));
+});
+
+test("native COUNT caps remain four cards for target and pulse units; evolution never adds target charge",async()=>{
+  const {game,weapon,evolve}=fixture("homun_vanilmirth");
+  const {readFile}=await import("node:fs/promises");
+  const src=await readFile(new URL("../ro-survivors-frontend-2026-12-02/build/soul_linker-JI7_ZzFw.js",import.meta.url),"utf8");
+  assert.ok(src.includes('GU=4,Rw=4,OU=3,VU=["pulso","andanada"]'));
+  const start=src.indexOf("countLeft(){if(this.id"),end=src.indexOf("rollPart(e,a,o=",start);assert.ok(start>0&&end>start);
+  const native=Function("UU","zw","Rw","VU","GU","Tw","NU","OU","return {"+src.slice(start,end)+"}")([],[],4,["pulso","andanada"],4,[],3,3);
+  weapon.countStep=1;weapon.countCardCap=()=>null;weapon.pulseRoom=()=>Infinity;weapon.up.count=3;
+  assert.equal(native.countLeft.call(weapon),1);
+  evolve();weapon.rollUpgrade(game);assert.equal(weapon.countUnit(),"pulso");assert.equal(native.countLeft.call(weapon),1);
+  weapon.up.count=4;assert.equal(native.countLeft.call(weapon),0);
+});
+
+
+import {beginFilirFlight,filirTiming,filirClaw,filirDeathMark} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/fx.js";
+test("P7 balance: Amistr 15 seconds; Vanilmirth area is evolved only",()=>{
+  const am=fixture("homun_amistr");assert.equal(am.def.metadata.cd,15);assert.equal(am.weapon.finalCooldown(am.game),15);
+  am.evolve();assert.equal(am.weapon.finalCooldown(am.game),15);
+  const {game,weapon,evolve,enemies,drain}=fixture("homun_vanilmirth");
+  weapon.mod(game);assert.equal(weapon.type,"multi");assert.deepEqual(weapon.upgradeAspects(),["dmg","cd","count"]);
+  evolve();weapon.mod(game);assert.equal(weapon.type,"aoe");assert.deepEqual(weapon.upgradeAspects(),["dmg","cd","count","area"]);
+  weapon.area=.5;
+  const radii=[];game.enemiesInRadius=(x,y,r)=>{if(r!==380)radii.push(r);return enemies;};
+  weapon.act(game);drain();assert.ok(radii.length&&radii.every(r=>r===145.5));
+});
+function filirRenderer(){
+  class Rectangle{constructor(x,y,width,height){Object.assign(this,{x,y,width,height});}}
+  class Texture{constructor(opts){Object.assign(this,opts);}}
+  const point=(x=0,y=x)=>({x,y,set(a,b=a){this.x=a;this.y=b;}});
+  class Sprite{constructor(texture){Object.assign(this,{texture,anchor:point(.5,1),scale:point(1),alpha:1,speed:1,duration:500});}}
+  class Container{constructor(){this.children=[];}addChild(s){this.children.push(s);}destroy(){this.destroyed=true;}}
+  const tex=new Texture({source:{},frame:new Rectangle(0,0,512,1408)});
+  const engine={Container,Sprite,effectTexture:()=>tex};
+  const game={time:0,stageId:1,fx:[],state:"run",addFx(f){this.fx.push(f);},fxRoom:()=>true};
+  const sprite=new Sprite(tex),pet={x:0,y:0,effect:{view:{children:[sprite]}},attack(){},alive:true};
+  return {game,engine,pet,sprite};
+}
+test("Filir body flies to first target, ghosts use other anchors, returns to moving owner",()=>{
+  const {game,engine,pet,sprite}=filirRenderer();
+  const targets=[{x:200,y:10},{x:-120,y:70}],home={x:10,y:20};
+  const t=filirTiming(.4,true);assert.ok(t.finish<.4);assert.equal(t.interval,.04);
+  beginFilirFlight(game,engine,pet,targets,()=>home,()=>true,t);
+  assert.equal(game.fx.length,6);
+  const driver=game.fx.at(-1);
+  game.time=t.travel/2;assert.equal(driver.update(16),false);assert.ok(pet.x>0&&pet.x<200);
+  const ghost=game.fx[2];ghost.update(16);assert.ok(ghost.anchor.x<0);
+  game.time=t.travel;driver.update(16);assert.equal(pet.x,200);
+  game.time=t.last+.01;driver.update(16);assert.ok(pet.x<200);
+  home.x=50;game.time=t.finish+.001;assert.equal(driver.update(16),true);assert.equal(pet.x,50);assert.equal(pet.y,20);
+  driver.destroy();driver.destroy();assert.equal(sprite.speed,1);
+});
+test("Filir original atlas attaches correct frames and expires across stage/mark death",()=>{
+  const {game,engine}=filirRenderer(),target={x:10,y:20};
+  filirClaw(game,engine,target,()=>true);
+  const claw=game.fx[0];assert.equal(claw.view.children[0].texture.frame.y,0);
+  claw.update(80);assert.ok(claw.view.children[0].texture.frame.x||claw.view.children[0].texture.frame.y);
+  assert.equal(claw.update(200),true);claw.destroy();claw.destroy();
+  filirClaw(game,engine,target,()=>true,{evolved:true,hit:2,interval:.1});assert.equal(game.fx[1].view.children[0].texture.frame.y,1024);
+  filirDeathMark(game,engine,target,()=>!target.dead);const mark=game.fx[2];
+  target.x=99;assert.equal(mark.anchor.x,99);assert.equal(mark.update(500),false);
+  target.dead=true;assert.equal(mark.update(16),true);
+  game.stageId++;assert.equal(game.fx[1].update(16),true);
+});
+test("Filir atlas is registered with valid grid dimensions",async()=>{
+  const fs=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
+  const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
+  const png=await fs.readFile(new URL(manifest.fxTextures.tex_mochi_filir_combat,root));
+  assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),1408);
 });

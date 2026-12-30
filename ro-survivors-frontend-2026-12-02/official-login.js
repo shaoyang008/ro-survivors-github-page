@@ -1,4 +1,5 @@
 import {officialSite} from "./official-account.js";
+import {uiText} from "./standalone-ui-text.js";
 
 // An opaque reference alone cannot authenticate a player. The official frame
 // must also have the matching session for this origin in the same browser.
@@ -38,7 +39,7 @@ function authorize(approval, method) {
   // Use a single modal for the lifetime of the official document.
   const dialog = document.createElement("dialog");
   dialog.id = "official-whispers";
-  dialog.ariaLabel = "RO Survivors · 密語";
+  dialog.ariaLabel = uiText("RO Survivors · 密語");
   const frame = document.createElement("iframe");
   frame.title = dialog.ariaLabel;
   frame.referrerPolicy = "no-referrer";
@@ -76,7 +77,7 @@ function authorize(approval, method) {
       if (inline) {
         hideForm?.();
         dialog.removeAttribute("data-login");
-        frame.title = dialog.ariaLabel = "RO Survivors · 密語";
+        frame.title = dialog.ariaLabel = uiText("RO Survivors · 密語");
       }
     }
     function cancel(reason) {

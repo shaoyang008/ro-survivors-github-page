@@ -53,6 +53,26 @@ window.__battleTest={
   io(c);await Zi(st(c.id),saved,{...An,pace:1},stage);
   await W.world3d.whenReady();yt.update();W.renderWorld();Es.render();
  },
+ // Play the same seeded battle with one or several drawings per frame.
+ async replay(stage,batched){
+  const supports=battlePace.supports,random=Math.random;let seed=5;
+  Math.random=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);
+   t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  try {
+   if(!batched)battlePace.supports=()=>false;
+   await this.start(undefined,stage);
+   const game=W,log=[];seed=777;
+   game.shake=()=>{}; // Shaking draws random numbers on every camera update.
+   for(let i=1;i<=900;i++){
+    game.hp=game.stats.maxHp;
+    if(game.state!=="playing"){game.pendingLevelUps=0;game.state="playing";}
+    if(i%7===0)for(const enemy of game.enemies)if(!enemy.def.boss){enemy.kx+=40;enemy.ky-=25;}
+    game.advance(1/60,3);
+    if(i%150===0)log.push([game.time,game.kills,seed,...game.enemies.flatMap(e=>[e.x,e.y,e.hp,e.state,e.stateTime])]);
+   }
+   return log;
+  } finally {battlePace.supports=supports;Math.random=random;}
+ },
  frame(ms){
   const before=W.time;
   Es.ticker.maxFPS=0; // The stopped ticker may still have the lobby frame cap.
@@ -77,7 +97,47 @@ try {
   const control = key => page.locator(`[data-battle-control="${key}"]`);
   const graphics = () => page.evaluate(() => window.__battleTest.graphics());
   const slowFrames = count => page.evaluate(n => window.__battleTest.slowFrames(n), count);
+  for (const stage of ["prontera", "xmas"]) {
+    const [stepwise, batched] = await page.evaluate(async stage => {
+      const t = window.__battleTest;
+      t.settings({weatherFx:false}); // Rain also uses Math.random.
+      const logs = [await t.replay(stage, false), await t.replay(stage, true)];
+      t.settings({weatherFx:true});
+      return logs;
+    }, stage);
+    assert.ok(stepwise.at(-1)[0] > 40 && stepwise.at(-1).length > 20, "The replay reaches a populated battle");
+    assert.deepEqual(batched, stepwise, stage + " plays out the same when drawing is batched");
+  }
+  await page.evaluate(() => window.__battleTest.start());
   const desktop = await graphics();
+  await page.keyboard.press("Escape");
+  await page.locator("#btn-pause-options").click();
+  await page.locator('[data-opt-tab="graphics"]').click();
+  const quality = page.locator('[data-level="fxQuality"]');
+  assert.deepEqual(await quality.allTextContents(), ["高","中","低","關"]);
+  assert.deepEqual(await page.locator('[data-level="resolution"]').allTextContents(), ["高","中","低"]);
+  await quality.last().click();
+  assert.equal(await page.locator('[data-level="fxQuality"].active').textContent(), "關");
+  const disabled = await page.evaluate(() => {
+    const w = window.__battleTest.world();
+    const saved = JSON.parse(localStorage.getItem("ro-survivors:settings"));
+    w.renderWorld();
+    const before = w.numbers.length;
+    w.addNumber(123, w.player.x, w.player.y, 40, 0xffffff);
+    return [saved.fxQuality, saved.fxOpacity, saved.damageNumbers, w.fxRoom(), w.fxLayer.visible,
+      w.warnLayer.visible, w.numberLayer.visible, w.numbers.length-before];
+  });
+  assert.deepEqual(disabled, ["off",1,true,false,false,true,true,0]);
+  assert.deepEqual(await graphics(), {...desktop, preferred:"off", effects:"off"});
+  await quality.first().click();
+  await page.locator("#opt-close").click();
+  await page.locator("#btn-resume").click();
+  assert.ok(await page.evaluate(() => {
+    const w = window.__battleTest.world();
+    w.renderWorld();
+    return w.fxLayer.visible && w.fxRoom();
+  }));
+  assert.deepEqual(await graphics(), desktop);
   const minimapToggle = page.locator("#minimap-toggle");
   const mapCanvas = page.locator("#minimap canvas");
   assert.equal(await minimapToggle.getAttribute("aria-label"), "關閉小地圖");
@@ -435,7 +495,7 @@ try {
         assert.deepEqual(await slowFrames(1), {...original, effects:"mid"});
         await control("speed").tap();
         assert.deepEqual(await graphics(), {...original, effects:"mid"}, "2× to 3× keeps the current effects level");
-        assert.deepEqual(await slowFrames(30), {...original, effects:"low"});
+        assert.deepEqual(await slowFrames(30), {...original, effects:"low", world:1, overlay:1}, "A phone that stays slow also renders fewer pixels");
         const saved = await page.evaluate(() => {
           window.__battleTest.settings({fxOpacity:0.8});
           return JSON.parse(localStorage.getItem("ro-survivors:settings"));
@@ -443,7 +503,7 @@ try {
         assert.equal(saved.fxQuality, "high");
         assert.equal(saved.resolution, "high");
         await control("speed").tap();
-        assert.deepEqual(await graphics(), original, "1× immediately restores the chosen effects");
+        assert.deepEqual(await slowFrames(1), original, "1× restores the chosen effects and resolution on the next frame");
         assert.deepEqual(await slowFrames(30), original, "1× does not adapt");
         await page.evaluate(() => window.__battleTest.settings({fxOpacity:1}));
         await control("speed").tap();

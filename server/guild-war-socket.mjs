@@ -1,5 +1,6 @@
 import {WebSocket,WebSocketServer} from "ws";
 import {WAR_PROTOCOL} from "../ro-survivors-frontend-2026-12-02/standalone-guild-war-rules.js";
+import {watchWarCards} from "./guild-war-cards.mjs";
 import {createGuildWar} from "./guild-war.mjs";
 const tokenPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
@@ -22,7 +23,17 @@ export function guildWarFromEnv(env){
         });
         if(!response.ok||await response.json()!=="ok")throw Error("Guild war progress report not accepted");
       }:undefined}),
+    cardsUrl:env.GUILD_WAR_CARDS_URL,
     adminOrigin:env.RO_ADMIN_ORIGIN,
+    castleEmblems:secret?async guilds=>{
+      const response=await fetch(new URL("ro_guild_war_emblems",url),{
+        method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
+        headers:{"content-type":"application/json",apikey:key},
+        body:JSON.stringify({p_secret:secret,p_guilds:guilds}),
+      });
+      if(!response.ok)throw Error("Castle emblems unavailable");
+      return response.json();
+    }:undefined,
     async redeemAdmin(token){
       const response=await fetch(new URL("ro_redeem_war_admin_pass",url),{
         method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
@@ -46,6 +57,15 @@ export function guildWarFromEnv(env){
       if(!response.ok)throw Error("Emblem moderation service unavailable");
       return response.json();
     },
+    rentals:secret?async keys=>{
+      const response=await fetch(new URL("ro_guild_battle_artifacts",url),{
+        method:"POST",redirect:"error",signal:AbortSignal.timeout(2000),
+        headers:{"content-type":"application/json",apikey:key},
+        body:JSON.stringify({p_secret:secret,p_keys:keys}),
+      });
+      if(!response.ok)throw Error("Rental verification unavailable");
+      return response.json();
+    }:undefined,
     async redeem(token){
       const response=await fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
         headers:{"content-type":"application/json",apikey:key},body:JSON.stringify({p_token:token})});
@@ -57,10 +77,25 @@ export function guildWarFromEnv(env){
 
 // All members of all guilds join the same arena. Only accept an opaque,
 // single-use token from the game client, never a client-supplied guild ID.
-export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,limited,clientAddress,rateNow,warRoom,warWaiting}){
+export function mountGuildWar({arena,redeem,removals,castleEmblems,crystal,cardsUrl},{entry,allowedOrigin,limited,clientAddress,rateNow,warRoom,warWaiting,artifacts}){
+  const stopCards=cardsUrl&&watchWarCards(cardsUrl,arena.updateCards);
   const sockets=new WebSocketServer({noServer:true,maxPayload:16384,perMessageDeflate:false});
-  let closed=false,failedSync=false;
-  async function refreshRemovals(){
+  let closed=false,failedSync=false,failedCastles=false;
+  async function refreshEmblems(){
+    const owners=arena.castleOwners();
+    if(castleEmblems && owners.size){
+      try {
+        const feed=await castleEmblems([...owners.keys()]);
+        if(!closed)arena.setEmblems(feed,owners);
+        failedCastles=failedSync=false;
+        return;
+      } catch {
+        // Older account services still need to be able to remove a crest.
+        if(!failedCastles && !closed)console.warn("Castle emblems unavailable. Retrying in 30 seconds.");
+        failedCastles=true;
+      }
+    }
+    if(closed || !removals)return;
     try {
       const values=await removals();
       if (!closed) arena.setEmblemRemovals(values);
@@ -70,10 +105,10 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
       failedSync=true;
     }
   }
-  const moderation=removals && setInterval(refreshRemovals,30000);
+  const moderation=(removals||castleEmblems) && setInterval(refreshEmblems,30000);
   const progress=setInterval(()=>void arena.flushProgress(),5000);
   progress.unref();
-  if(moderation){moderation.unref();void refreshRemovals();}
+  if(moderation){moderation.unref();void refreshEmblems();}
   // Check even offline holders until both permanent upgrades are cached.
   let nextCrystal=0,checkedGuild;
   function syncCrystal(holder){
@@ -98,12 +133,20 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
     ws.send(JSON.stringify({t:"error",error,...extra}));
     ws.close(1008,error);
   }
+  function register(ws,user){
+    const current=()=>connections.get(ws.seat)===ws&&arena.start===ws.round&&arena.battleEpoch===ws.epoch;
+    artifacts?.bind(ws,user,()=>current()&&ws.readyState===WebSocket.OPEN,item=>{
+      if(current())arena.setArtifact(ws.id,item);
+    });
+  }
   function welcome(ws,user,start,joined,status){
     const old=connections.get(user.seat);
+    entry?.joined(ws.battleEntry);
     ws.seat=user.seat;ws.guild=user.guild;ws.round=start;ws.epoch=status.epoch;ws.id=joined.id;
     ws.user=user;
     connections.set(user.seat,ws);
     if(old)dismiss(old,"replaced");
+    register(ws,user);
     // The round is shared, but the chest history belongs to this seat alone.
     ws.send(JSON.stringify({t:"welcome",me:ws.id,spawn:joined.spawn,profile:joined.profile,
       progress:joined.progress,rollSeed:joined.rollSeed,rollKit:joined.rollKit,picks:joined.picks,skills:arena.skillInfo(user),...status}));
@@ -130,7 +173,7 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
   }
   // Wait for the whole live lobby before requesting short-lived account passes.
   // No waiting socket participates in combat or receives another player's kit.
-  function assemble(ws,msg){
+  function assemble(ws,msg,ip){
     const room=warRoom?.(msg.party);
     if(!room)return dismiss(ws,"party");
     if(msg.start!==arena.start)return dismiss(ws,"ended");
@@ -139,12 +182,15 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
     if(status.restartAt)return dismiss(ws,"restarting");
     let group=waiting.get(room);
     if(group&&!validGroup(group)){cancel(group,"party");return dismiss(ws,"party");}
+    if(group?.peers.has(msg.party.mid))return dismiss(ws,"party");
+    const until=group?.until??rateNow()+120000;
+    if(entry&&!entry.waitForGuild(ws,msg.entry,ip,until))return dismiss(ws,"battle_expired");
+    ws.battleEntry=msg.entry;
     if(!group){
-      group={room,start:msg.start,epoch:arena.epoch,peers:new Map(),until:rateNow()+120000};
+      group={room,start:msg.start,epoch:arena.epoch,peers:new Map(),until};
       waiting.set(room,group);
       warWaiting(room,true);
     }
-    if(group.peers.has(msg.party.mid))return dismiss(ws,"party");
     ws.group=group;ws.proof=msg.party;
     group.peers.set(msg.party.mid,ws);
     const count=group.peers.size,total=room.members.size;
@@ -174,7 +220,8 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
       if(arena.start===ws.round&&arena.battleEpoch===ws.epoch)arena.leave(ws.id);
     }
   }
-  sockets.on("connection",ws=>{
+  sockets.on("connection",(ws,request)=>{
+    const ip=clientAddress(request);
     ws.until=rateNow()+10000;
     ws.on("error",()=>{});
     ws.on("close",()=>detach(ws));
@@ -214,7 +261,7 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
         return;
       }
       if(!ws.id&&msg.v!==WAR_PROTOCOL)return dismiss(ws,"upgrade");
-      if(!ws.id&&!ws.pending&&!ws.group&&msg.t==="party")return assemble(ws,msg);
+      if(!ws.id&&!ws.pending&&!ws.group&&msg.t==="party")return assemble(ws,msg,ip);
       const casting=ws.id&&msg.t==="skill";
       if(casting&&(!["recall","guardian"].includes(msg.skill)||limited("war:skill:"+ws.seat,1,5,10000))){
         ws.send(JSON.stringify({t:"skills",result:"rate",ack:true,skills:arena.skillInfo(ws.user)}));
@@ -240,6 +287,7 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
         if(ws.id){
           if(connections.get(ws.seat)!==ws||ws.round!==arena.start||ws.epoch!==arena.battleEpoch)return;
           ws.user=user;
+          register(ws,user);
           arena.refreshEmblem(user);
           const result=casting?arena.castSkill(user,msg.skill):undefined;
           ws.send(JSON.stringify({t:"skills",ack:true,skills:arena.skillInfo(user),result}));
@@ -248,6 +296,12 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
               peer.send(JSON.stringify({t:"skills",skills:arena.skillInfo(peer.user)}));
           }
           return;
+        }
+        if(entry){
+          if(ws.group&&ws.battleEntry!==msg.entry)return cancel(ws.group,"battle_expired");
+          const denied=entry.attach(ws,msg.entry,"guild",ip,user.entry_seat??user.seat);
+          if(denied)return ws.group?cancel(ws.group,denied):dismiss(ws,denied);
+          ws.battleEntry=msg.entry;
         }
         if(ws.group){
           ws.entry={user,profile:msg.profile,build:msg.build};
@@ -326,8 +380,12 @@ export function mountGuildWar({arena,redeem,removals,crystal},{allowedOrigin,lim
     }
   },100);
   tick.unref();
-  return {upgrade,status:arena.status,history:arena.history,close(){
+  // A card release can change the catalog without changing the wire protocol.
+  // Advertise the actual server catalog only on the preparation HTTP endpoint.
+  const status=()=>({...arena.status(),cardIds:arena.cardIds,pendingCards:arena.pendingCards});
+  return {upgrade,status,history:arena.history,close(){
     closed=true;
+    if(stopCards)stopCards();
     clearInterval(moderation);
     clearInterval(progress);
     clearInterval(tick);

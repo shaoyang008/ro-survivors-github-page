@@ -30,7 +30,7 @@ try {
         if(Math.abs(actual-expected)>1e-8)throw Error(label+": "+actual+" versus "+expected);
       };
       const jobs = ["knight","crusader","wizard","sage","hunter","bard","priest","monk",
-        "assassin","rogue","blacksmith","alchemist"];
+        "assassin","rogue","blacksmith","alchemist","star_gladiator","soul_linker"];
       const report = [];
       for (const job of jobs) {
         for (const gender of job==="bard"?["m","f"]:["m"]) {
@@ -134,9 +134,9 @@ try {
   await page.waitForFunction(() => window.verifyAdvancedProgression && !document.querySelector("#sp-play").disabled,
     null, { timeout: 90000 });
   const report = await page.evaluate(() => window.verifyAdvancedProgression());
-  assert.equal(new Set(report).size, 13);
+  assert.equal(new Set(report).size, 15);
   assert.deepEqual(errors, []);
-  console.log("All 13 advancements gain HP and attribute-based attack, reach Job Lv 100 and persist their talent points.");
+  console.log("All 13 advancements and both awakenings gain HP and attribute-based attack, reach Job Lv 100 and persist their talent points.");
 } finally {
   await browser?.close();
   server.kill();

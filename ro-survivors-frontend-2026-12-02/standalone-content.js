@@ -261,8 +261,9 @@ export function createStandaloneWikiSection(adapters) {
   };
   const jobNames = (definition) => {
     const jobs = adapters.jobs();
-    const names = jobs.filter((job) => adapters.canEquip(
-      { job: job.key, look: { gender: definition.gender ?? "m" } }, definition,
+    // Bard and Dancer are separate wiki entries for the same game job.
+    const names = jobs.filter(({ key, job }) => adapters.canEquip(
+      { job: job?.id ?? key, look: { gender: key === "dancer" ? "f" : "m" } }, definition,
     )).map((job) => job.name);
     return names.length === jobs.length
       ? tr("Todos los jobs", "All jobs", "所有職業", "Todas as classes", "全職業")
@@ -297,7 +298,7 @@ export function createStandaloneWikiSection(adapters) {
       const list = entries();
       const note = tr(
         "Se compra con Puntos Kafra en el Colección del comerciante de armas de la plaza: equipo común de tier 1. Cada pieza muestra los jobs que pueden llevarla.",
-        "Bought with Kafra Points in the weapon merchant's Collection shop in the plaza: common tier 1 gear. Each piece lists the jobs that can wear it.",
+        "Bought with Kafra Points in the weapon dealer's Collection shop in the plaza: common tier 1 gear. Each piece lists the jobs that can wear it.",
         "在廣場的武器商人處用卡普拉點數於「收藏商店」購買：第 1 階普通品質裝備。每件裝備下方列出可使用的職業。",
         "Compra-se com Pontos Kafra na Coleção do comerciante de armas da praça: equipamento comum do tier 1. Cada peça mostra as classes que podem usá-la.",
         "広場の武器商人のコレクションでカプラポイントで購入します。Tier 1のコモン装備です。各装備を使える職業を表示します。",

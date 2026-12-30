@@ -175,7 +175,7 @@ try {
     else assert.equal(await classic.evaluate(()=>window.phoneFixture.sameTitle()),true);
     await classic.evaluate(()=>window.phoneFixture.populate());
     await classic.locator("#slots .selected canvas[data-pose]").waitFor();
-    assert.equal(await classic.locator("#slots .slot:visible").count(),15);
+    assert.equal(await classic.locator("#slots .slot:visible").count(),20);
     assert.equal(await classic.locator("#save-export").isVisible(),true);
     assert.equal(await classic.locator("#sp-top #news-btn").isVisible(),true);
     assert.equal(await classic.locator(".phone-toolbar").count(),0);
@@ -277,7 +277,7 @@ try {
     await shot(name);
     if (name==="manage") {
       await tap(control);
-      assert.equal(await page.locator("#slots .slot:visible").count(),15);
+      assert.equal(await page.locator("#slots .slot:visible").count(),20);
       await tap("#btn-move");
     } else if (name==="save") {
       await tap(control);

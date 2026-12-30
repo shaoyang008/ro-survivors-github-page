@@ -45,6 +45,9 @@ try {
       advancedJob:glastAdvancement({job,look:{gender}}).id,
       look:{gender,hair:1,hairColor:0,cloth:0},record:II(),stats:{str:20,agi:20,vit:20,int:20,dex:20,luk:10}});
     return (${auditAdvancedSkills.toString()})({hero,skills:advancedSkillsFor,weapons:we,loadout:yg,
+      runStats:()=>yt.runStats,damageTakenLabel:d('Daño recibido'),
+      damageRows:Dw,damagePanel:()=>yt.dps,damageSummary:g=>fC(g,true),
+      partyDamage:g=>wR({time:g.time,coop:{skillTable:()=>[{mid:1,name:'隊友',skills:vR(g)}]}}),
       jobName:c=>glastAdvancement(c).zh,branchName:(c,branch)=>yc[c.job][branch].name,
       copyCandidates:c=>[...new Set([...ao(c.job).flatMap(job=>[_e(job).start,...(yc[job]??[]).flatMap(branch=>branch.skills??[])]),...Object.values(It).filter(t=>ao(c.job).includes(t.job)).flatMap(t=>[t.learn,t.mod?.skill])])].filter(id=>we[id]?.create),
       validHelp:effect=>protocol.validateBattleData({k:'help',x:0,y:0,h:effect}),

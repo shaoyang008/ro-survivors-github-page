@@ -18,36 +18,37 @@ export function elementalArrow(game, engine, target, element) {
 
 export const vanilmirth = {
   id: "homun_vanilmirth", name: "Vanilmirth", zhName: "巴尼米勒斯",
-  description: "Casts random elemental bolts from above on up to three distinct targets. Every four skill upgrades add one hit per target.",
-  zhDescription: "對最多三個不同敵人施放由上方落下的隨機元素箭。每四次技能升級增加每個目標一段攻擊；目標數卡只增加攻擊對象。",
-  type: "multi", cd: 2.4, tags: ["multi", "magic"], cards: ["dmg", "cd", "count"], unit: "objetivo", baseTargets: 3,
+  description: "Casts random elemental bolts from above on up to three distinct targets after a base 0.6 s cast. Every four skill upgrades add one hit per target.",
+  zhDescription: "基礎詠唱0.6秒，對最多三個不同敵人施放由上方落下的隨機元素箭。每四次技能升級增加每個目標一段攻擊；目標數卡只增加攻擊對象。",
+  type: "multi", cd: 2.4, castTime: .6, castRange: 380, tags: ["multi", "magic", "cast"], cards: ["dmg", "cd", "count"], unit: "objetivo", baseTargets: 3,
   evolution: {
-    replace: true, cd: 3.2, baseTargets: 1,
-    text: "Evolution: one elemental bomb replaces ordinary bolts; target upgrades add bombs, skill ranks increase damage and deity ranks expand the blast.",
-    zhText: "進化：以一顆元素炸彈取代元素箭；目標數強化增加炸彈數，技能等級提高傷害，神祇等級擴大爆炸範圍。",
-    act({game, pet, weapon, engine, nearby, targetCount, active, deityRank}) {
-      const pool = nearby(380), targets = [];
-      while (pool.length && targets.length < targetCount) {
-        targets.push(pool.splice(Math.floor(engine.combatRandom(game) * pool.length), 1)[0]);
-      }
-      if (!targets.length) return false;
-      const radius = (85 + 12 * deityRank) * game.stats.areaMult * (1 + weapon.mod(game).area);
-      const colors = {fire: 0xf18b57, water: 0x83c9ff, wind: 0xe9da61};
-      pet.attack(targets[0]);
-      for (const {x, y} of targets) {
-        const elementOverride = elements[Math.floor(engine.combatRandom(game) * elements.length)];
-        engine.groundRing(game, {x, y}, radius, colors[elementOverride]);
-        game.schedule(.45, () => {
-          if (!active()) return;
-          game.addFx(engine.groundBurst(game, x, y, radius));
-          engine.sound.play("ef_magnumbreak", .4, 3);
-          for (const enemy of game.enemiesInRadius(x, y, radius)) {
-            if (enemy.dead || enemy.removed) continue;
-            game.damageEnemy(enemy, engine.skillDamage(game, weapon, 80 * pulseCount(weapon)),
-              engine.skillHit(game, weapon, {elementOverride, fromX: x, fromY: y}));
-          }
-        });
-      }
+    replace: true, cd: 3.2, castTime: .8, castKind: "area", unit: "pulso", type: "aoe", cards: ["dmg","cd","count","area"], baseTargets: 1,
+    text: "Evolution: base 0.8 s cast, one elemental bomb at a fixed location. Pulse cards and every four skill upgrades add explosion pulses. Area upgrades expand the blast.",
+    zhText: "進化：基礎詠唱0.8秒，在單一落點投擲元素炸彈。脈衝卡與每四次技能升級增加爆炸段數；範圍強化擴大爆炸範圍。",
+    act({game, pet, weapon, engine, nearby, active}) {
+      const pool=nearby(380);
+      if(!pool.length)return false;
+      const target=pool[Math.floor(engine.combatRandom(game)*pool.length)];
+      const {x,y}=target,mod=weapon.mod(game);
+      const radius=97*game.stats.areaMult*(1+mod.area);
+      const hits=pulseCount(weapon)+Math.max(0,Math.round(mod.count??0));
+      // Pulses retain separate collision checks; no damage multiplier from
+      // the pulse count. Compress the chain at high haste, as on Filir.
+      const interval=hits>1?Math.min(.20,weapon.finalCooldown(game)*.75/(hits-1)):0;
+      const elementOverride=elements[Math.floor(engine.combatRandom(game)*elements.length)];
+      const colors={fire:0xf18b57,water:0x83c9ff,wind:0xe9da61};
+      pet.attack(target);
+      engine.groundRing(game,{x,y},radius,colors[elementOverride]);
+      for(let i=0;i<hits;i++)game.schedule(.45+i*interval,()=>{
+        if(!active())return;
+        game.addFx(engine.groundBurst(game,x,y,radius));
+        engine.sound.play("ef_magnumbreak",.4,3);
+        for(const enemy of game.enemiesInRadius(x,y,radius)) {
+          if(enemy.dead||enemy.removed||enemy.hiddenUntil>game.time)continue;
+          game.damageEnemy(enemy,engine.skillDamage(game,weapon,64),
+            engine.skillHit(game,weapon,{elementOverride,fromX:x,fromY:y}));
+        }
+      });
       return true;
     }
   },
@@ -69,7 +70,7 @@ export const vanilmirth = {
           game.schedule(.45, () => {
             if (!active() || target.dead || target.removed) return;
             if (elementOverride === "wind") elementalArrow(game, engine, target, elementOverride);
-            game.damageEnemy(target, engine.skillDamage(game, weapon, 42), engine.skillHit(game, weapon, {elementOverride}));
+            game.damageEnemy(target, engine.skillDamage(game, weapon, 36), engine.skillHit(game, weapon, {elementOverride}));
           });
         };
         if (i === 0) cast();
