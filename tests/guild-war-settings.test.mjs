@@ -38,7 +38,7 @@ test("Taipei schedule supports daily, weekend, midnight crossings and anchored r
   assert.equal(nextSlot(weekend,sat+2*HOUR),sat+24*HOUR);
   assert.equal(nextSlot({...defaults,interval:120,startMinute:30},sat),sat+HOUR);
   assert.equal(nextSlot({...defaults,enabled:false},sat),null);
-  for(const patch of [{hp:0},{hp:1.5},{days:0},{regenInterval:0},{pvp:101},{duration:61},{opening:-1},{respawnMax:3},{extra:true}])
+  for(const patch of [{hp:0},{hp:1.5},{days:0},{regenInterval:0},{pvp:101},{pvpBurst:0},{pvpRefill:1.5},{pvpBurst:undefined},{duration:61},{opening:-1},{respawnMax:3},{extra:true}])
     assert.ok(!validRules({...defaults,...patch}));
 });
 test("live edits keep health ratio, build, seat and capture sequence and update future healing",t=>{
@@ -58,6 +58,72 @@ test("live edits keep health ratio, build, seat and capture sequence and update 
   now+=2000;assert.equal(arena.status().metal,state.metal+state.maxMetal*.01);
   assert.equal(arena.join(visitor,hero,build,HOUR,true).id,seat.id);
   assert.equal(arena.tick().maxMetal,state.maxMetal);
+});
+test("the PvP ratio, player cap and refill change during a live battle without touching the metal",t=>{
+  let now=HOUR+5000;
+  const arena=createLedger({owner,now:()=>now,random:()=>.5});t.after(()=>arena.close());
+  const a=arena.join(visitor,hero,build,HOUR);
+  const b=arena.join({name:"第三方",guild:"third",seat:"third",emblem:4},hero,build,HOUR);
+  for(const p of [a,b])arena.control(p.id,{t:"native",life:1,seq:1});
+  now+=2300;
+  const hit=(target,amount)=>{
+    arena.blow(a.id,[[target,amount,target?1:0]]);
+    return arena.tick().events.filter(e=>["hurt","impact"].includes(e.kind)).reduce((n,e)=>n+e.amount,0);
+  };
+  assert.deepEqual([defaults.pvp,defaults.pvpBurst,defaults.pvpRefill],[3,400,200]);
+  assert.equal(hit(b.id,5000),150);
+  assert.equal(hit(b.id,50000),250,"only the rest of the 400 allowance");
+  change(arena,{pvpBurst:100,pvpRefill:50});
+  now+=1000;assert.equal(hit(b.id,50000),50);
+  now+=9000;assert.equal(hit(b.id,50000),100);
+  change(arena,{pvp:10,pvpBurst:1000,pvpRefill:500});
+  now+=1000;assert.equal(hit(b.id,2000),200);
+  assert.equal(hit(b.id,50000),300);
+  assert.equal(hit(0,50000),3000);
+  now+=1000;assert.equal(hit(0,50000),1500);
+  assert.equal(arena.status().start,HOUR);
+});
+test("a slowly refilling player cap is not forgotten after a pause",t=>{
+  let now=HOUR+5000;
+  const arena=createLedger({owner,now:()=>now,random:()=>.5,initial:{...defaults,pvpBurst:200,pvpRefill:10}});
+  t.after(()=>arena.close());
+  const a=arena.join(visitor,hero,build,HOUR);
+  const b=arena.join({name:"第三方",guild:"third",seat:"third",emblem:4},hero,build,HOUR);
+  for(const p of [a,b])arena.control(p.id,{t:"native",life:1,seq:1});
+  now+=2300;
+  const hit=()=>{
+    arena.blow(a.id,[[b.id,50000,1]]);
+    return arena.tick().events.filter(e=>e.kind==="hurt").reduce((n,e)=>n+e.amount,0);
+  };
+  assert.equal(hit(),200);
+  for(let i=0;i<8;i++){now+=1000;arena.tick();}
+  assert.equal(hit(),80);
+});
+test("snapshots, queued edits and logged commands from before the player cap keep custom ratios",t=>{
+  const file=journal(t,()=>arena);
+  const opts={owner,file,now:()=>HOUR+5000};
+  const old=(r,pvp)=>{delete r.pvpBurst;delete r.pvpRefill;r.pvp=pvp;};
+  let arena=createGuildWar(opts);
+  change(arena,{hold:9},"next");
+  change(arena,{hold:7},"at",HOUR*3);
+  arena.close();
+  const saved=JSON.parse(readFileSync(file,"utf8"));
+  old(saved.control.rules,10);old(saved.control.queue[0].rules,10);old(saved.control.queue[1].rules,25);
+  writeFileSync(file,JSON.stringify(saved));
+  arena=createGuildWar(opts);
+  const caps=r=>[r.pvp,r.pvpBurst,r.pvpRefill];
+  let state=read(arena);
+  assert.deepEqual([state.rules,...state.queue.map(q=>q.rules)].map(caps),[[3,400,200],[3,400,200],[25,400,200]]);
+  // Setting 10% again is a choice, not the old default.
+  change(arena,{pvp:10,pvpBurst:500});
+  arena.close();arena=createGuildWar(opts);
+  assert.deepEqual(caps(read(arena).rules),[10,500,200]);
+  // An admin page from before the update does not know the two fields.
+  state=read(arena);
+  const {pvpBurst,pvpRefill,...known}=state.rules;
+  const result=arena.manage("operator",{mode:"now",version:state.version,rules:{...known,hold:6}});
+  assert.ok(!result.error,result.error);
+  assert.deepEqual([result.rules.hold,...caps(result.rules)],[6,10,500,200]);
 });
 test("old default HP upgrades once, preserving crystal bonuses, remaining health and scheduled overrides",t=>{
   const file=journal(t,()=>arena);

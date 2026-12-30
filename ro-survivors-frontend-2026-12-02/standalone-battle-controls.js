@@ -91,7 +91,7 @@ export function canSimplifyBattleDrop(drop) {
 export function battleControlKeys(game) {
   // Party runs and world boss runs keep a fixed speed: no speed button.
   if (game.standaloneParty?.room?.pvpRules === "duel") return [];
-  return game.standaloneParty || game.script?.worldRun || game.script?.guildWar ? ["autoPick", "autoChest", "autoDeity", "autoSell"] : ["speed", "compact", "autoPick", "autoChest", "autoDeity", "autoSell"];
+  return game.standaloneParty || game.script?.worldRun || game.script?.raid || game.script?.guildWar ? ["autoPick", "autoChest", "autoDeity", "autoSell"] : ["speed", "compact", "autoPick", "autoChest", "autoDeity", "autoSell"];
 }
 
 // The tower has a minimap even though it doesn't use the battle shortcuts.
@@ -131,7 +131,7 @@ export function mountMinimapToggle(root, endless, text) {
 export function mountBattleControls({ game, enabled, text, getSpeed, setSpeed,
   pickLevel, pickChest, closePicker, checkpoint, dropName, toast, qualities = [],
   root = document.getElementById("battle-controls"), storage }) {
-  if (!root || !enabled || game.standaloneParty?.room?.pvpRules === "duel" || game.endless || game.isStory || game.coop && !game.standaloneParty) return null;
+  if (!root || !enabled || game.standaloneParty?.room?.pvpRules === "duel" || game.script?.modScene || game.endless || game.isStory || game.coop && !game.standaloneParty) return null;
   // The auto group starts open on desktop and collapsed on phones (touch or narrow screens),
   // where it would cover the battle; the player's last choice is remembered either way.
   let compact = false, settingsStorage;

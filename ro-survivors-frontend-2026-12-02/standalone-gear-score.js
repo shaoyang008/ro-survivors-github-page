@@ -1,12 +1,15 @@
-import { BLEED_ON_HIT, HIT_DRAIN_FRACTION, METEOR_ON_HIT, NIGHTMARE_CURSE, createTriggeredSkill } from "./standalone-card-triggers.js";
+import { BLEED_ON_HIT, HIT_DRAIN_FRACTION, METEOR_ON_HIT, NIGHTMARE_CURSE, SONIC_BLOW_ON_HIT, createTriggeredSkill } from "./standalone-card-triggers.js";
+import { GIANT_WHISPER, PRISON_SLEEP, PRISON_STUN } from "./standalone-glast-heim.js";
+import { DETALE_WARD, NOVUS_BLIND } from "./standalone-abyss-lake.js";
 import { PUNK, TIMEHOLDER } from "./standalone-clock-tower-cards.js";
 import { COOKIE_FEAST, MARIN_CHILL, PUMPKIN, ICE_TITAN_GUARD, ANTONIO_GIFT, GOBLIN_SNOWBALL, STORM_GUST, GARM_HOWL } from "./standalone-xmas-cards.js";
 
 // Score stat changes, never card IDs. Conditional effects use an estimated
 // coverage, not the particular enemies in the currently selected stage.
 const LIMITED_TARGET_SHARE = 0.25;
-const REGEN_KNEE = 3; // HP/s per card
+const REGEN_KNEE = 3; // HP/s per card or pet
 const DAMAGE_UNIT = 500; // total base damage per cast at neutral power
+const PHYSICAL_SHARE = 0.5; // share of the damage taken that is physical
 const RANGE_UNIT = 100; // world units
 const CONTROL_SHARE = 0.5; // bosses ignore crowd control
 const KILLS_PER_SECOND = 1; // estimate for kill-count effects
@@ -16,7 +19,7 @@ const HEAL_SHARE = 0.25; // healed max HP per minute, valued against max HP %
 // hits, or use the wearer's build to determine the value of the card itself.
 export function scoreTriggeredSkill(chance, skill, weights) {
   const { cfg, level, dmgScale } = skill;
-  const impacts = Math.round(cfg.ticks?.(level) ?? 1);
+  const impacts = Math.round(cfg.ticks?.(level) ?? cfg.burst?.() ?? 1);
   if (chance <= 0 || impacts <= 0) return 0;
   const damage = cfg.dmg(level) * dmgScale * impacts;
   const spread = cfg.scatter === false ? 0 : cfg.area?.(level) ?? 0;
@@ -41,25 +44,37 @@ export function scoreTriggeredSkill(chance, skill, weights) {
 function extendedScore(ext, weights, skills) {
   const {
     orcArcherChance = 0, orcDamage = 0, neutralResist = 0, demonResist = 0,
+    aliceGuard = 0, darkIllusion = 0, giantWhisper = 0,
     physicalBossDamage = 0, magicBossDamage = 0, physicalMobDamage = 0,
     punkSpeed = 0, clockGuard = 0, alarmHp = 0, timeholderMatk = 0,
     meleeReflect = 0, hunterFlyChance = 0,
     killerMantisChance = 0, darkLordMeteorChance = 0, mayaCounter = 0,
     basicAttackSpeed = 0, killExpBonus = 0, extraDamageTaken = 0, nightmareCurseChance = 0,
     silenceResist = 0, nightmareSlowResist = 0,
+    performerDamage = 0, sonicBlowChance = 0, counterStunChance = 0, counterSleepChance = 0, undeadExp = 0, humanDrain = 0,
+    wizardFireDamage = 0, magicResist = 0, magicWardChance = 0, spellBreakChance = 0, counterBlindChance = 0, dragonExp = 0,
+    physicalDamage = 0, physicalLargeDamage = 0, physicalResist = 0, fireResist = 0,
+    magicDamage = 0, humanDamage = 0, soulDamage = 0, killHeal = 0, controlResist = 0,
     xmasCookieHeal = 0, xmasChillChance = 0, xmasFrozenDamage = 0, xmasRangedPhysicalDamage = 0, xmasPumpkin = 0,
     xmasIceGuard = 0, xmasGiftHeal = 0, xmasSnowball = 0, xmasLowHpGuard = 0, xmasStormGust = 0, xmasHowl = 0,
   } = ext;
   // All monsters grant this bonus. Keep its damage cost outside the limited-target discount.
   const killExpScore = killExpBonus * weights.expMult / (1 + extraDamageTaken);
   const limited = orcArcherChance * weights.expMult
-    + (silenceResist + nightmareSlowResist) * weights.stunChance * CONTROL_SHARE
-    + (orcDamage + physicalMobDamage + xmasFrozenDamage + xmasRangedPhysicalDamage) * weights.damageMult
-    + (neutralResist + demonResist + clockGuard + xmasLowHpGuard) * weights.damageReduction
+    + aliceGuard * weights.damageReduction / (1 + aliceGuard)
+    + giantWhisper * (GIANT_WHISPER.atk * (weights.atk ?? 0) + GIANT_WHISPER.hp * (weights.maxHpPct ?? 0)
+      + GIANT_WHISPER.crit * (weights.critChance ?? 0))
+    + (silenceResist + nightmareSlowResist + controlResist) * weights.stunChance * CONTROL_SHARE
+    + (undeadExp + dragonExp) * weights.expMult + humanDrain * (weights.lifesteal ?? 0)
+    + (performerDamage + wizardFireDamage + humanDamage + soulDamage + orcDamage + physicalMobDamage + physicalLargeDamage + xmasFrozenDamage + xmasRangedPhysicalDamage) * weights.damageMult
+    + (magicResist + spellBreakChance + magicWardChance * DETALE_WARD.seconds + neutralResist + demonResist + fireResist + clockGuard + xmasLowHpGuard) * weights.damageReduction
     // The pumpkin repeats one critical hit on the enemies around the target.
     + (xmasPumpkin ? xmasPumpkin * (weights.areaMult ?? 0) * PUMPKIN.radius / (RANGE_UNIT + PUMPKIN.radius) : 0);
   const triggered = darkLordMeteorChance
     ? scoreTriggeredSkill(darkLordMeteorChance, createTriggeredSkill(skills, METEOR_ON_HIT), weights)
+    : 0;
+  const sonic = sonicBlowChance
+    ? scoreTriggeredSkill(sonicBlowChance, createTriggeredSkill(skills, SONIC_BLOW_ON_HIT), weights)
     : 0;
   // HP-based damage is measured in multiples of max HP, avoiding a GS
   // feedback loop when other equipment or buffs change the player's HP.
@@ -69,12 +84,21 @@ function extendedScore(ext, weights, skills) {
     NIGHTMARE_CURSE.mark * NIGHTMARE_CURSE.markTime * weights.damageMult
     + .5 * NIGHTMARE_CURSE.slow * weights.stunChance * CONTROL_SHARE
   );
-  return limited * LIMITED_TARGET_SHARE + killExpScore + curse
+  // Damage ends a sleep early, so count half of its duration.
+  const counter = (counterStunChance * PRISON_STUN.seconds + counterSleepChance * PRISON_SLEEP.seconds * .5
+    + counterBlindChance * NOVUS_BLIND.seconds)
+    * weights.stunChance * CONTROL_SHARE;
+  // Only magic users cast enough spells for the full value.
+  const spells = magicDamage * weights.damageMult * Math.max(LIMITED_TARGET_SHARE, Math.min(1, (weights.matk ?? 0) / 1.2));
+  return limited * LIMITED_TARGET_SHARE + killExpScore + spells + killHeal * KILLS_PER_SECOND * HEAL_SHARE * (weights.regen ?? 0) + curse + sonic + counter
+    + darkIllusion * (weights.castHaste ?? 0)
     + basicAttackSpeed * (weights.basicAttackSpeed ?? 0)
     + (physicalBossDamage + magicBossDamage) * weights.bossEliteMult
     + alarmHp * (weights.maxHpPct ?? 0)
     + punkSpeed * (weights.speedMult ?? 0) * PUNK.duration / PUNK.cooldown
-    + timeholderMatk * weights.damageMult
+    + (timeholderMatk + physicalDamage) * weights.damageMult
+    // Most monsters deal physical damage, but boss spells ignore this resistance.
+    + physicalResist * weights.damageReduction * PHYSICAL_SHARE
     + (timeholderMatk ? weights.stunChance * CONTROL_SHARE * TIMEHOLDER.duration / TIMEHOLDER.cooldown : 0)
     + meleeReflect * weights.endureReflect
     // Maya negates the whole hit and counters for ten attack units.
@@ -100,11 +124,12 @@ function xmasScore({ xmasCookieHeal = 0, xmasGiftHeal = 0, xmasChillChance = 0, 
       + (weights.damageReduction ?? 0) * GARM_HOWL.immune / GARM_HOWL.cooldown : 0);
 }
 
-export function scoreStatChanges(before, after, weights, relativeWeights, isCard = false, skills) {
+export function scoreStatChanges(before, after, weights, relativeWeights, diminishRegen = false, skills, scale = 1) {
   let score = extendedScore(after.ext, weights, skills) - extendedScore(before.ext, weights, skills);
+  let regenScore = 0;
   for (const key of Object.keys(before)) {
     if (key === "ext") continue;
-    let amount = after[key] - before[key];
+    const amount = after[key] - before[key];
     if (!amount) continue;
     // A bonus EXP gem duplicates a regular gem. A 10% chance is valued
     // like +10% EXP. The combat stat and the chance to drop a card are untouched.
@@ -112,16 +137,18 @@ export function scoreStatChanges(before, after, weights, relativeWeights, isCard
       score += amount * weights.expMult;
       continue;
     }
-    if (isCard && key === "regen" && amount > 0) {
-      // Keep the existing curve through 3 HP/s. Above it, at most another
-      // quarter of the regen weight (3 GS) can be earned per card.
-      const base = Math.min(amount, REGEN_KNEE);
-      amount = base / (1 + base / 1.5) + 0.25 * (amount - base) / amount;
+    if (diminishRegen && key === "regen" && amount > 0 && scale > 0) {
+      // Only HP/s scales before scoring. Other pet stats keep their original rounding.
+      const rate = amount * scale;
+      const base = Math.min(rate, REGEN_KNEE);
+      // Above 3 HP/s the remaining gain is capped at a quarter of the weight (3 GS).
+      regenScore = (weights.regen ?? 0) * (base / (1 + base / 1.5) + 0.25 * (rate - base) / rate);
+      continue;
     }
     const relative = relativeWeights[key];
     score += relative === undefined
       ? (weights[key] ?? 0) * amount
       : relative * (amount / before[key]);
   }
-  return score;
+  return score * scale + regenScore;
 }

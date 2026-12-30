@@ -1,24 +1,37 @@
-import {emblem} from "./standalone-guild-war-emblem.js";
+import { uiText } from "./standalone-ui-text.js";
+import {emblem,setEmblemTranslator} from "./standalone-guild-war-emblem.js";
 export {emblem,guildEmblemArt} from "./standalone-guild-war-emblem.js";
+setEmblemTranslator(uiText);
 // Guild data lives in the signed-in account service, never the local save.
 // Town advertises invite availability separately from the guild nameplate.
-export let guildService;
+export let guildService, guildArtifactRules;
+export function requestBattlePass(){return guildService?.battlePass();}
 
 const errors = {
   denied:"你沒有這項權限。", changed:"會籍或邀請已變更，請確認最新名單。",
   invalid:"請檢查字數、特殊字元或重複的職稱。", already_joined:"玩家已加入公會。",
   pending:"已有入會申請或邀請，請查看待處理項目。", missing:"找不到該公會或玩家，請確認名稱或對方是否還在南門。",
-  full:"公會人數已達上限。", name_taken:"這個公會名稱已有人使用，華麗金屬已保留。",
+  full:"公會人數已達上限。", name_taken:"這個公會名稱已有人使用。",
+  name_unchanged:"請輸入與目前不同的公會名稱。", rename_cooldown:"尚未到下次可改名的時間。",
   profile_required:"請先設定玩家 ID。", metal_required:"請先至南門領取華麗金屬。",
   town_required:"請在南門連線後再領取。", transfer_required:"請先移交會長職位。",
   checked_in:"今天已簽到，明天再來吧。", level_max:"公會已達最高等級。",
+  merit_low:"公會戰功不足，請先累積戰功。", invalid_chest:"請選擇開啟 1 箱或 10 箱。",
+  chest_changed:"寶箱已更新，請核對開箱紀錄。這次沒有重複扣款。",
+  invalid_artifact:"找不到這件神器。", artifact_changed:"神器狀態已變更，請核對最新紀錄。",
+  artifact_unbalanced:"公會戰功或材料紀錄不符，本次未扣款或扣料，請聯絡管理員。",
+  already_renting:"每人限租一件，請先歸還。", materials_low:"公會材料不足，請先開啟寶箱。",
   research_closed:"研發魔物尚未開放。",
   research_learned:"這項研發已完成。", research_no_points:"沒有可用的研發點。",
   level_required:"公會達到 Lv.2 後，會長才能上傳自訂會徽。",
 };
-const tabs = {info:"情報", members:"成員", roles:"職位", notice:"公告", research:"研發"};
+const tabs = {info:"情報", members:"成員", roles:"職位", notice:"公告", research:"研發", chest:"寶箱"};
 const places = {select:"角色選擇", menu:"主選單", town:"普隆德拉南門", plaza:"噴泉廣場",
   battle:"單人遠征", party:"組隊戰鬥", pvp:"對戰中"};
+const lastOnlineFormat = () => new Intl.DateTimeFormat(uiText("zh-TW"), {
+  timeZone:"Asia/Taipei", year:"numeric", month:"2-digit", day:"2-digit",
+  hour:"2-digit", minute:"2-digit", hourCycle:"h23",
+});
 const permissions = {invite:"招募及審核",edit:"編輯公告",kick:"移除下級",cast_skill:"施放公會技能"};
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -111,6 +124,13 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
   let tab = "info", proposed = "", unread = false, timer;
   let directorySort = "level", directoryPage = 1, createFirst = false;
   const guild = () => data?.guild;
+  let showArtifacts=false;
+  let rental;
+  function rentalChanged(item,previous) {
+    watch();
+    game?.onGuildArtifactChange?.(item,previous);
+    town?.refreshArtifact?.();
+  }
   const rights = () => guild()?.roles[guild().rank];
   // Only the public nameplate can outlive a play lease, and only during
   // this account's current visit. Chat, permissions and invites use live data.
@@ -207,6 +227,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     timer = null;
     content.inert = nav.inert = refresh.disabled = false;
     data = undefined;
+    rental?.sync();
     pending = writing = unread = false;
     proposed = "";
     town?.syncGuild(null);
@@ -218,10 +239,10 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     town?.refresh();
   }
   function failure(error) {
-    if (["PT429","PT422"].includes(error?.code)) return "操作太快，請稍候再試。";
-    if (error?.code === "42501") return "遊玩權限已變更，請重新登入。";
-    if (error?.code === "PGRST202") return "此伺服器尚未開放公會。";
-    return "無法連線至公會服務，請重新整理。";
+    if (["PT429","PT422"].includes(error?.code)) return uiText("操作太快，請稍候再試。");
+    if (error?.code === "42501") return uiText("遊玩權限已變更，請重新登入。");
+    if (error?.code === "PGRST202") return uiText("此伺服器尚未開放公會。");
+    return uiText("無法連線至公會服務，請重新整理。");
   }
   async function rpc(name, args) {
     const response = await getClient().rpc(name, args);
@@ -234,9 +255,19 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     const read = ++reading;
     const waiting=applicationInbox.length;
     try {
-      const next = await rpc("ro_guild_snapshot");
+      const requestedAt = performance.now();
+      const {artifact_now,...next} = await rpc("ro_guild_snapshot");
+      // Guests never need the rental rules. Check for an account switch
+      // again after the import before applying this authenticated snapshot.
+      if (next.guild?.artifact_chest && !guildArtifactRules) {
+        guildArtifactRules=await import("./standalone-guild-artifacts.js");
+      }
       if (reading !== read || !ready()) return;
+      if (guildArtifactRules && !rental) {
+        rental=guildArtifactRules.createGuildRental(rentalChanged,()=>{ if (!document.hidden) void load(); });
+      }
       const switched = guild()?.member_id !== next.guild?.member_id;
+      const leaderChanged = (guild()?.rank===0) !== (next.guild?.rank===0);
       const oldBadge = badge();
       const wasRecruitable = canReceiveInvites(), couldInvite = rights()?.invite;
       const changed = JSON.stringify(data) !== JSON.stringify(next);
@@ -247,6 +278,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
         unread = false;
       }
       data = next;
+      rental?.sync(guild(),artifact_now,performance.now()-requestedAt);
       const members=guild()?.members.filter(member=>member.member_id!==guild().member_id) ?? [];
       chat.sync(members.concat(data.application_contacts ?? []));
       for (const {peer,text,messageId} of applicationInbox.splice(0,waiting)) deliverApplication(peer,text,messageId);
@@ -260,7 +292,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
           JSON.stringify(oldBadge) !== JSON.stringify(badge())) town?.refresh();
       if (dialog.open && (force || switched || changed)) {
         const editing = content.contains(document.activeElement) && !document.activeElement.closest(".guild-directory-header,.guild-directory,.guild-application,.guild-application-reply");
-        if (force || switched || (tab==="research" || !editing) && !content.querySelector("[data-dirty]")) {
+        if (force || switched || (tab==="info" && leaderChanged) || (tab==="research" || tab==="chest" || !editing) && !content.querySelector("[data-dirty]")) {
           render();
         } else {
           // A settlement can arrive while a guild form has unsaved edits.
@@ -288,13 +320,13 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
   }
   async function act(action, args = {}, success = "", after) {
     if (writing) return;
-    if (!getOwner() || !ready()) return message("請等待雲端同步完成。",true);
+    if (!getOwner() || !ready()) return message(uiText("請等待雲端同步完成。"),true);
     const started = version;
     reading++;
     writing = true;
     content.inert = nav.inert = true;
     refresh.disabled = true;
-    message("處理中…");
+    message(uiText("處理中…"));
     try {
       const result = await rpc("ro_guild_action", {p_action:action, p_data:{member_id:guild()?.member_id,...args}});
       if (started !== version) return;
@@ -302,14 +334,17 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
         after?.();
         message(success);
       } else {
-        message(errors[result] ?? "操作未完成，請重新整理。", true);
+        const reason = action==="create" && result==="name_taken" ? uiText("這個公會名稱已有人使用，華麗金屬已保留。") : uiText(errors[result]);
+        message(reason ?? uiText("操作未完成，請重新整理。"), true);
         const staleListing = action==="apply" && ["full","pending","missing"].includes(result);
-        if (action!=="research" && !staleListing && !["changed","denied","already_joined","checked_in","level_max","level_required"].includes(result)) return;
+        if (action!=="research" && !action.startsWith("artifact_") && !staleListing && !["changed","denied","already_joined","checked_in","level_max","level_required","rename_cooldown"].includes(result)) return;
       }
       // A concurrent broadcast must not supersede the post-write refresh.
       await load(true,true);
+      return result==="ok" && started===version;
     } catch (error) {
-      if (started === version) message(failure(error), true);
+      if (started === version) message(action==="artifact_chest" && !error?.code
+        ? "未收到開箱結果，請重新整理查看紀錄。" : failure(error), true);
     } finally {
       if (started === version) {
         writing = false;
@@ -321,7 +356,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
   }
   function confirmAction(prompt, label, action) {
     const box = el("div", null, "guild-confirm");
-    const cancel = button("取消", () => { message(); render(); });
+    const cancel = button(uiText("取消"), () => { message(); render(); });
     box.append(el("p", prompt), row(cancel, button(label, action, true)));
     box.dataset.dirty = "";
     content.replaceChildren(box);
@@ -334,18 +369,18 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     if (!unlocked) pixels=undefined;
     let selected = initial, custom = !!pixels;
     const preview = button("", () => { custom=true; box.dataset.dirty=""; update(); });
-    preview.setAttribute("aria-label","自訂會徽");
+    preview.setAttribute("aria-label",uiText("自訂會徽"));
     const choices = el("div", null, "guild-choices");
     const submit = save(() => ({emblem:selected, ...(custom ? {pixels} : {})}));
     const update = () => {
       for (const node of choices.children) node.setAttribute("aria-pressed", String(!custom && Number(node.dataset.emblem) === selected));
       if (guild()) {
-        submit.textContent=custom ? "送出審核" : "儲存會徽";
+        submit.textContent=custom ? uiText("送出審核") : uiText("儲存會徽");
         submit.disabled=custom && pixels===guild().pixels;
       }
       preview.hidden = !pixels;
       preview.setAttribute("aria-pressed",String(custom));
-      if (pixels) preview.replaceChildren(emblem(selected,pixels),"自訂會徽");
+      if (pixels) preview.replaceChildren(emblem(selected,pixels),uiText("自訂會徽"));
     };
     for (let slot=0; slot<20; slot++) {
       const i=(slot%5)*4+Math.floor(slot/5);
@@ -358,8 +393,8 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     }
     update();
     if (unlocked && data.custom_emblems) {
-      const input=el("input"), hint=el("small","PNG、JPG、WebP 或 BMP，最大 5 MB。");
-      const upload=button("上傳圖片",()=>input.click());
+      const input=el("input"), hint=el("small",uiText("PNG、JPG、WebP 或 BMP，最大 5 MB。"));
+      const upload=button(uiText("上傳圖片"),()=>input.click());
       const error=el("small");
       error.setAttribute("role","alert");
       error.hidden=input.hidden=true;
@@ -380,45 +415,45 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
           });
         } catch (e) {
           error.hidden=false;
-          error.textContent=e instanceof TypeError ? "無法載入會徽編輯器，請再試一次。" : e.message;
+          error.textContent=e instanceof TypeError ? uiText("無法載入會徽編輯器，請再試一次。") : e.message;
         } finally { upload.disabled=false; }
       };
       const source=row(preview,upload,hint,input,error);
       source.classList.add("guild-custom-choice");
       box.append(source);
     }
-    if (!unlocked) box.append(el("small","可選用內建會徽。公會達到 Lv.2 後可上傳自訂會徽。"));
-    else if (data.custom_emblems) box.append(el("small","自訂圖通過審核後才會公開。儲存內建圖會立即換圖並取消送審。"));
+    if (!unlocked) box.append(el("small",uiText("可選用內建會徽。公會達到 Lv.2 後可上傳自訂會徽。")));
+    else if (data.custom_emblems) box.append(el("small",uiText("自訂圖通過審核後才會公開。儲存內建圖會立即換圖並取消送審。")));
     box.append(choices,submit);
     return box;
   }
   function appendPlayerName(node, player, self = false) {
     node.append(el("bdi",player.display_name || player.handle));
-    if (self) node.append("（你）");
+    if (self) node.append(uiText("（你）"));
     if (player.display_name) node.append(el("small","ID · "+player.handle,"fr-handle"));
   }
   function applicationWhisper(contact) {
-    const talk=button("密語",()=>chat.open(contact));
+    const talk=button(uiText("密語"),()=>chat.open(contact));
     if (contact) talk.dataset.whisper=chat.id(contact);
     talk.disabled=!contact || (!contact.presence && !chat.has(contact));
-    if (talk.disabled) talk.title=contact ? "對方已離線" : "伺服器尚未開放申請密語";
+    if (talk.disabled) talk.title=contact ? uiText("對方已離線") : uiText("伺服器尚未開放申請密語");
     return talk;
   }
   async function viewApplicant(contact,trigger) {
     const started=version;
     trigger.disabled=true;
-    trigger.textContent="讀取中";
+    trigger.textContent=uiText("讀取中");
     let gear;
     try {
       gear=await inspectApplicant(contact);
     } catch { /* A changed application or lease can reject the request. */ }
     if (started!==version || !dialog.open || !trigger.isConnected) return;
     trigger.disabled=false;
-    trigger.textContent="查看";
+    trigger.textContent=uiText("查看");
     if (writing || dialog.classList.contains("in-whisper")) return;
     const live=applicationContact(contact)?.presence;
     if (!gear || !ready() || live?.id!==contact.presence.id || gear.name!==live.name) {
-      message("無法取得裝備，請確認對方仍在線且申請尚未結束。",true);
+      message(uiText("無法取得裝備，請確認對方仍在線且申請尚未結束。"),true);
       void load(true);
       return;
     }
@@ -434,7 +469,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
   }
   function requests() {
     if (!data.requests.length) return;
-    content.append(el("h3", "申請與邀請"));
+    content.append(el("h3", uiText("申請與邀請")));
     const guildSide = !!guild();
     for (const req of data.requests) {
       const incoming = req.application === guildSide;
@@ -447,22 +482,22 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
       } else {
         line.append(emblem(req.emblem,req.pixels),el("strong",req.name));
       }
-      line.append(el("small",req.application ? "申請入會" : "入會邀請"));
+      line.append(el("small",req.application ? uiText("申請入會") : uiText("入會邀請")));
       let actions=line;
       if (guildSide && incoming) {
         const [contact]=contacts;
-        const inspect=button("查看",()=>viewApplicant(contact,inspect));
+        const inspect=button(uiText("查看"),()=>viewApplicant(contact,inspect));
         inspect.disabled=!contact?.presence?.name;
-        inspect.title=!contact ? "伺服器尚未開放查看裝備" : !contact.presence ? "對方已離線"
-          : !contact.presence.name ? "對方尚未選擇角色" : "查看裝備";
+        inspect.title=!contact ? uiText("伺服器尚未開放查看裝備") : !contact.presence ? uiText("對方已離線")
+          : !contact.presence.name ? uiText("對方尚未選擇角色") : uiText("查看裝備");
         line.classList.add("guild-application");
         actions=el("div",null,"guild-application-actions");
         actions.append(applicationWhisper(contact),inspect);
         line.append(actions);
       }
-      if (incoming) actions.append(button("接受", () => act("accept",{request:req.id},"已接受。"),true),
-        button("拒絕", () => act("decline",{request:req.id},"已拒絕。")));
-      else line.append(button("撤回", () => act("cancel",{request:req.id},"已撤回。")));
+      if (incoming) actions.append(button(uiText("接受"), () => act("accept",{request:req.id},uiText("已接受。")),true),
+        button(uiText("拒絕"), () => act("decline",{request:req.id},uiText("已拒絕。"))));
+      else line.append(button(uiText("撤回"), () => act("cancel",{request:req.id},uiText("已撤回。"))));
       content.append(line);
       if (!guildSide) for (const contact of contacts) {
         const name=el("strong");
@@ -474,16 +509,16 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     }
   }
   function applyToGuild(value) {
-    return act("apply",{value},"已送出申請。");
+    return act("apply",{value},uiText("已送出申請。"));
   }
   function directoryEntry(g) {
     const request = data.requests.find(r=>r.name===g.name);
-    let state = g.member_count>=g.capacity ? "已滿員" : "";
-    if (request) state = request.application ? "已申請" : "已受邀";
-    const apply = button(state || "申請入會",()=>applyToGuild(g.name),!state);
+    let state = g.member_count>=g.capacity ? uiText("已滿員") : "";
+    if (request) state = request.application ? uiText("已申請") : uiText("已受邀");
+    const apply = button(state || uiText("申請入會"),()=>applyToGuild(g.name),!state);
     apply.disabled = !!state;
     const info = el("div");
-    info.append(el("strong",g.name),el("small","Lv."+g.level+"　"+g.member_count+" / "+g.capacity+" 人"));
+    info.append(el("strong",g.name),el("small","Lv."+g.level+"　"+g.member_count+" / "+g.capacity+uiText(" 人")));
     const entry = el("div",null,"guild-list-entry");
     entry.setAttribute("role","group");
     entry.setAttribute("aria-label",g.name);
@@ -491,15 +526,15 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     return entry;
   }
   function renderDirectory() {
-    const header = row(el("h3","加入公會"));
+    const header = row(el("h3",uiText("加入公會")));
     header.classList.add("guild-directory-header");
     const list = el("section",null,"guild-directory");
-    list.setAttribute("aria-label","公會列表");
+    list.setAttribute("aria-label",uiText("公會列表"));
     list.setAttribute("aria-live","polite");
     const sorts = row();
     sorts.setAttribute("role","group");
-    sorts.setAttribute("aria-label","公會排序");
-    for (const [key,label] of [["level","公會等級 ↓"],["newest","最新成立"]]) {
+    sorts.setAttribute("aria-label",uiText("公會排序"));
+    for (const [key,label] of [["level",uiText("公會等級 ↓")],["newest",uiText("最新成立")]]) {
       const pick = button(label, () => {
         if (directorySort===key) return;
         directorySort=key;
@@ -518,7 +553,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
         pick.classList.toggle("primary",active);
         pick.setAttribute("aria-pressed",String(active));
       }
-      const loading=el("small","正在讀取公會列表…");
+      const loading=el("small",uiText("正在讀取公會列表…"));
       if (list.childElementCount) loading.style.minHeight=list.offsetHeight+"px";
       list.replaceChildren(loading);
       try {
@@ -528,19 +563,19 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
         directoryPage=result.page;
         const rows=el("div",null,"guild-list");
         for (const g of result.items) rows.append(directoryEntry(g));
-        list.replaceChildren(result.items.length ? rows : el("small","目前還沒有公會。"));
+        list.replaceChildren(result.items.length ? rows : el("small",uiText("目前還沒有公會。")));
         if (result.pages>1) {
-          const prev=button("上一頁",()=>showPage(result.page-1));
-          const next=button("下一頁",()=>showPage(result.page+1));
+          const prev=button(uiText("上一頁"),()=>showPage(result.page-1));
+          const next=button(uiText("下一頁"),()=>showPage(result.page+1));
           prev.disabled=result.page===1;
           next.disabled=result.page===result.pages;
-          list.append(row(prev,el("small","第 "+result.page+" / "+result.pages+" 頁"),next));
+          list.append(row(prev,el("small",uiText("第 ")+result.page+" / "+result.pages+uiText(" 頁")),next));
         }
       } catch (error) {
         if (!loading.isConnected) return;
         if (error?.code==="PGRST202") {
           sorts.remove();
-          list.replaceChildren(el("small","尚未開放公會列表，可輸入完整公會名稱申請。"));
+          list.replaceChildren(el("small",uiText("尚未開放公會列表，可輸入完整公會名稱申請。")));
         } else list.replaceChildren(el("small",failure(error)));
       }
     }
@@ -551,33 +586,33 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     // Keep the founding form in view after /guild "name" or the tutorial.
     if (createFirst) renderCreation();
     renderDirectory();
-    const find = field("完整公會名稱",16);
+    const find = field(uiText("完整公會名稱"),16);
     find.required = true;
-    content.append(submitForm(find,"申請加入",applyToGuild));
+    content.append(submitForm(find,uiText("申請加入"),applyToGuild));
     if (!createFirst) renderCreation();
   }
   function renderCreation() {
-    content.append(el("h3","創立公會"));
-    const metal = row(el("strong","華麗金屬 × " + Number(data.metal)));
+    content.append(el("h3",uiText("創立公會")));
+    const metal = row(el("strong",uiText("華麗金屬 × ") + Number(data.metal)));
     metal.classList.add("guild-metal");
     content.append(metal);
     if (!data.metal) {
-      content.append(el("p","在普隆德拉南門開啟「公會」，完成創會教學即可領取一枚。加入別人的公會不需要材料。"));
-      if (town) metal.append(button("創會教學", () => confirmAction(
-        "全帳號的角色共用一席。創會消耗一枚華麗金屬，會長離會前須先移交職位。僅剩會長時才能解散公會。",
-        "完成並領取", () => act("claim",{contact:town?.contact()},"已領取華麗金屬。",()=>{createFirst=true;})),true));
+      content.append(el("p",uiText("在普隆德拉南門開啟「公會」，完成創會教學即可領取一枚。加入別人的公會不需要材料。")));
+      if (town) metal.append(button(uiText("創會教學"), () => confirmAction(
+        uiText("全帳號的角色共用一席。創會消耗一枚華麗金屬，會長離會前須先移交職位。僅剩會長時才能解散公會。"),
+        uiText("完成並領取"), () => act("claim",{contact:town?.contact()},uiText("已領取華麗金屬。"),()=>{createFirst=true;})),true));
       return;
     }
-    const name = field("公會名稱（2–16 字）",16,proposed);
+    const name = field(uiText("公會名稱（2–16 字）"),16,proposed);
     name.required = true;
     name.minLength = 2;
     name.oninput = () => { proposed = name.value; };
-    content.append(el("p","挑選會徽並輸入公會名稱。創會後全帳號共用會籍。"));
-    content.append(picker(0, selected => submitForm(name, "建立公會", value => {
-      if (value.length<2) return message(errors.invalid,true);
+    content.append(el("p",uiText("挑選會徽並輸入公會名稱。創會後全帳號共用會籍。")));
+    content.append(picker(0, selected => submitForm(name, uiText("建立公會"), value => {
+      if (value.length<2) return message(uiText(errors.invalid),true);
       const {emblem}=selected();
-      confirmAction("消耗一枚華麗金屬，創立「"+value+"」？名稱確定後無法修改。", "確認創立",
-        () => act("create",{value,emblem},"公會成立！",() => { proposed=""; createFirst=false; }));
+      confirmAction(uiText("消耗一枚華麗金屬，創立「")+value+uiText("」？"), uiText("確認創立"),
+        () => act("create",{value,emblem},uiText("公會成立！"),() => { proposed=""; createFirst=false; }));
     })));
   }
   async function openWar() {
@@ -585,14 +620,14 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     const member = guild()?.member_id;
     const available = () => member && member===guild()?.member_id && ready() && dialog.open &&
       !town?.busy() && town?.warParty()!==null && ["select","town","plaza"].includes(game.scene().place);
-    if (!available()) return message("請取消配對，並確認一般隊伍全員在線、同屬一個公會。",true);
+    if (!available()) return message(uiText("請取消配對，並確認隊伍不超過三人、全員在線、同屬一個公會。"),true);
     const character = game.scene().read();
-    if (!character) return message("請先選擇出戰角色。",true);
+    if (!character) return message(uiText("請先選擇出戰角色。"),true);
     openingWar = true;
-    message("正在開啟戰前準備…");
+    message(uiText("正在開啟戰前準備…"));
     try {
       const {openGuildWar} = await import("./standalone-guild-war.js");
-      if (!available()) return message("狀態已變更，請重新開啟公會戰。",true);
+      if (!available()) return message(uiText("狀態已變更，請重新開啟公會戰。"),true);
       message();
       town?.stop();
       war = openGuildWar({
@@ -611,7 +646,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
         },
         onClose:()=>{war=undefined;}
       });
-    } catch { message("無法載入公會戰，請稍後再試。",true); }
+    } catch { message(uiText("無法載入公會戰，請稍後再試。"),true); }
     finally { openingWar=false; }
   }
 
@@ -624,37 +659,37 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     const required=max?1:thresholds[g.level]-start;
     const current=max?required:g.xp-start;
     const level=el("div",null,"guild-level");
-    level.append(el("b","公會 Lv."+g.level));
-    const label=row(level,el("span",max?"已達最高等級":current+" / "+required+" EXP"));
+    level.append(el("b",uiText("公會 Lv.")+g.level));
+    const label=row(level,el("span",max?uiText("已達最高等級"):current+" / "+required+" EXP"));
     const bar=el("progress");
     bar.max=required;
     bar.value=current;
-    bar.setAttribute("aria-label","公會升級進度");
+    bar.setAttribute("aria-label",uiText("公會升級進度"));
     const meter=el("div");
     meter.append(label,bar);
     box.append(meter);
     if (!max) {
-      const check=button(g.checked_in?"今日已簽到":"簽到 +5",()=>act("check_in",{},"簽到成功，已增加公會經驗。"),!g.checked_in);
+      const check=button(g.checked_in?uiText("今日已簽到"):uiText("簽到 +5"),()=>act("check_in",{},uiText("簽到成功，已增加公會經驗。")),!g.checked_in);
       check.disabled=g.checked_in;
-      check.title="每個帳號每天可簽到一次，台灣時間午夜重置。";
+      check.title=uiText("每個帳號每天可簽到一次，台灣時間午夜重置。");
       box.append(check);
     }
     const tip=el("small",g.level<2
-      ? "再 "+(required-current)+" EXP 解鎖自訂會徽"+(g.saved_emblem?"，升級後自動恢復原圖。":g.saved_submission?"，已保留送審紀錄。":"。")
-      : data.custom_emblems ? "已解鎖自訂會徽，會長可上傳圖片送審。" : "已達自訂會徽等級，暫未開放審核。");
+      ? uiText("再 ")+(required-current)+uiText(" EXP 解鎖自訂會徽")+(g.saved_emblem?uiText("，升級後自動恢復原圖。"):g.saved_submission?uiText("，已保留送審紀錄。"):uiText("。"))
+      : data.custom_emblems ? uiText("已解鎖自訂會徽，會長可上傳圖片送審。") : uiText("已達自訂會徽等級，暫未開放審核。"));
     tip.className="guild-unlock";
     box.append(tip);
     if (!max) {
       const sources=el("dl");
       sources.id="guild-xp-sources";
       sources.hidden=true;
-      const expedition=el("dt","遠征通關");
-      expedition.append(el("small","今日 "+(g.expeditions_today??0)+" / 5 次"));
-      sources.append(el("dt","每日簽到"),el("dd","+5"),expedition,el("dd","+1"),
-        el("dt","公會戰每次攻佔"),el("dd","+10"),el("dt","擊殺敵方玩家"),el("dd","+1"));
+      const expedition=el("dt",uiText("遠征通關"));
+      expedition.append(el("small",uiText("今日 ")+(g.expeditions_today??0)+uiText(" / 5 次")));
+      sources.append(el("dt",uiText("每日簽到")),el("dd","+5"),expedition,el("dd","+1"),
+        el("dt",uiText("公會戰每次攻佔")),el("dd","+10"),el("dt",uiText("擊殺敵方玩家")),el("dd","+1"));
       const help=el("button","!","guild-xp-help");
       help.type="button";
-      help.title="公會經驗來源";
+      help.title=uiText("公會經驗來源");
       help.setAttribute("aria-label",help.title);
       help.setAttribute("aria-controls",sources.id);
       help.setAttribute("aria-expanded","false");
@@ -675,17 +710,38 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
   }
   function meritInfo({available,total}){
     const merit=el("div",null,"guild-merit");
-    merit.append(el("strong","可用戰功 "+available.toLocaleString("zh-TW")),
-      el("small","累積戰功 "+total.toLocaleString("zh-TW")));
+    merit.append(el("strong",uiText("可用戰功 ")+available.toLocaleString(uiText("zh-TW"))),
+      el("small",uiText("累積戰功 ")+total.toLocaleString(uiText("zh-TW"))));
     return merit;
+  }
+  function renderRename(g) {
+    if (g.rename_available_at) {
+      const next = new Date(g.rename_available_at).toLocaleString(uiText("zh-TW"),{
+        timeZone:"Asia/Taipei",hourCycle:"h23",dateStyle:"short",timeStyle:"medium",
+      });
+      content.append(el("small",uiText("下次可改名時間　")+next+uiText("（台灣時間）")));
+      return;
+    }
+    const rename = el("details",null,"guild-rename");
+    const name = field(uiText("新公會名稱（2–16 字）"),16);
+    name.required = true;
+    name.minLength = 2;
+    rename.append(el("summary",uiText("公會改名")),el("small",uiText("每 5 天可免費改名一次，所有公會進度都會保留。")),
+      submitForm(name,uiText("改名"),value => {
+        if ([...value].length<2) return message(uiText("公會名稱需為 2–16 字。"),true);
+        if (value===g.name) return message(uiText(errors.name_unchanged),true);
+        confirmAction(uiText("將「")+g.name+uiText("」改為「")+value+uiText("」？原名稱會立即釋出，5 天後才能再次改名。"),uiText("確認改名"),
+          () => act("rename",{value},uiText("公會已改名為「")+value+uiText("」。")));
+      }));
+    content.append(rename);
   }
   function renderInfo(g) {
     const info = el("div",null,"guild-identity");
     const leader = g.members.find(m => m.rank===0);
-    info.append(el("h3",g.name), el("p","會長　"+leader.handle,"guild-leader"),
-      el("span",g.members.length+" / "+(g.research?.capacity??12)+" 人","guild-count"),
-      el("small","我的職位　"+rights().title,"guild-title"),
-      el("small","在線 "+g.members.filter(m => m.online).length+" 人","guild-online-count"));
+    info.append(el("h3",g.name), el("p",uiText("會長　")+leader.handle,"guild-leader"),
+      el("span",g.members.length+" / "+(g.research?.capacity??12)+uiText(" 人"),"guild-count"),
+      el("small",uiText("我的職位　")+rights().title,"guild-title"),
+      el("small",uiText("在線 ")+g.members.filter(m => m.online).length+uiText(" 人"),"guild-online-count"));
     const heading = row(emblem(g.emblem,g.pixels),info);
     heading.classList.add("guild-heading");
     content.append(heading);
@@ -695,103 +751,129 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
       void import("./standalone-guild-war.js").catch(()=>{});
       const actions=el("div",null,"guild-war-entry");
       if(g.war_merit)actions.append(meritInfo(g.war_merit));
-      const entry=button("公會戰",openWar,true);
+      const entry=button(uiText("公會戰"),openWar,true);
       entry.id="guild-war-open";
-      entry.title="公會戰 · 普隆德拉";
+      entry.title=uiText("公會戰 · 普隆德拉");
       actions.append(entry);
       heading.append(actions);
     }
     if (g.rank===0) {
       if (g.removal_reason) {
         const notice=el("div",null,"guild-notice");
-        notice.append(el("strong","自訂會徽已下架"),el("p",g.removal_reason));
+        notice.append(el("strong",uiText("自訂會徽已下架")),el("p",g.removal_reason));
         content.append(notice);
       }
       if (g.submission) {
         const {pixels,rejection}=g.submission;
-        const state=row(emblem(g.emblem,pixels),el("strong",rejection ? "會徽已退回" : "會徽審核中"));
+        const state=row(emblem(g.emblem,pixels),el("strong",rejection ? uiText("會徽已退回") : uiText("會徽審核中")));
         state.classList.add("guild-notice");
         if (rejection) state.append(el("p",rejection));
         content.append(state);
       }
       const change = el("details");
-      change.append(el("summary","更換會徽"),picker(g.emblem, selected => button("",()=>{
+      change.append(el("summary",uiText("更換會徽")),picker(g.emblem, selected => button("",()=>{
         const design=selected();
-        return act("emblem",design,design.pixels ? "已送審，通過前保留原會徽。" : "已更新會徽。");
+        return act("emblem",design,design.pixels ? uiText("已送審，通過前保留原會徽。") : uiText("已更新會徽。"));
       },true),g.pixels));
       content.append(change);
+      if (g.rename_available_at!==undefined) renderRename(g);
       if (g.members.length===1) {
-        const remove = el("details"), name=field("輸入完整公會名稱",16);
+        const remove = el("details"), name=field(uiText("輸入完整公會名稱"),16);
         name.required = true;
-        remove.append(el("summary","解散公會"),submitForm(name,"解散",value =>
-          confirmAction("確認解散「"+g.name+"」？公會與頻道紀錄將永久刪除。","確認解散",
-            () => act("dissolve",{value},"已解散公會。"))));
+        remove.append(el("summary",uiText("解散公會")),submitForm(name,uiText("解散"),value =>
+          confirmAction(uiText("確認解散「")+g.name+uiText("」？公會與頻道紀錄將永久刪除。"),uiText("確認解散"),
+            () => act("dissolve",{value},uiText("已解散公會。")))));
         content.append(remove);
-      } else content.append(el("small","可在「成員」移交會長。僅剩自己時才可解散。"));
-    } else content.append(button("退出公會",()=>confirmAction("確定要離開「"+g.name+"」？","確認退出",
-      () => act("leave",{},"已退出公會。"))));
+      } else content.append(el("small",uiText("可在「成員」移交會長。僅剩自己時才可解散。")));
+    } else content.append(button(uiText("退出公會"),()=>confirmAction(uiText("確定要離開「")+g.name+uiText("」？"),uiText("確認退出"),
+      () => act("leave",{},uiText("已退出公會。")))));
   }
   function renderMembers(g) {
     if (rights().invite) {
-      const id = field("玩家 ID",20);
+      const id = field(uiText("玩家 ID"),20);
       id.required=true;
       id.pattern="[A-Za-z0-9_]{3,20}";
-      content.append(submitForm(id,"邀請入會",value=>act("invite",{value},"已送出公會邀請。")));
+      content.append(submitForm(id,uiText("邀請入會"),value=>act("invite",{value},uiText("已送出公會邀請。"))));
       requests();
     }
     const online=g.members.filter(m=>m.online).length;
-    content.append(el("h3","公會成員　"+g.members.length+" / "+(g.research?.capacity??12)+" · 在線 "+online));
+    const roster = el("div",null,"guild-roster");
+    content.append(el("h3",uiText("公會成員　")+g.members.length+" / "+(g.research?.capacity??12)+uiText(" · 在線 ")+online),roster);
     for (const member of g.members) {
       const target = member.member_id;
       const title = g.roles[member.rank].title;
       const self = target===g.member_id;
       const line = el("div",null,"guild-member fr-row"+(member.online?" on":""));
+      const header = el(self?"div":"summary",null,"guild-member-info");
       const name = el("b");
-      appendPlayerName(name,member,self);
-      line.append(el("i",null,"fr-dot"),name,el("span",title,"guild-rank"));
-      content.append(line);
-      if (self) continue;
+      const identity = el("span",null,"guild-member-name");
+      identity.append(name,el("span",title,"guild-rank"));
+      header.append(el("i",null,"fr-dot"),identity);
+      roster.append(line);
+      if (self) {
+        appendPlayerName(name,member,true);
+        line.append(header);
+        continue;
+      }
+      name.append(el("bdi",member.display_name || member.handle));
+      const manage = member.rank>g.rank && (g.rank===0 || rights().kick);
+      const menu = el("details");
+      header.title = manage ? uiText("成員資料與管理") : uiText("成員資料");
+      menu.append(header,el("small",uiText("玩家 ID · ")+member.handle));
+      line.append(menu);
       const live = member.presence;
-      const last = member.last_character ? "上次遊玩 · "+member.last_character : "尚無遊玩紀錄";
-      const state = member.online
-        ? ["在線",live?.name,places[live?.place],!live?.name && member.last_character && last]
-        : ["離線","last_character" in member && last];
-      line.append(el("small",state.filter(Boolean).join(" · "),"fr-where"));
+      const last = member.last_character ? uiText("上次遊玩 · ")+member.last_character : uiText("尚無遊玩紀錄");
+      const where = el("small",null,"fr-where");
+      const at = Date.parse(member.last_online_at);
+      if (member.online) {
+        where.textContent = [uiText("在線"),live?.name,uiText(places[live?.place]),!live?.name && member.last_character && last]
+          .filter(Boolean).join(" · ");
+      } else if (Number.isFinite(at)) {
+        const time = el("time",uiText("上次上線 ")+lastOnlineFormat().format(at));
+        time.dateTime = member.last_online_at;
+        time.title = uiText("台灣時間");
+        where.append(time);
+        if ("last_character" in member) menu.append(el("small",last));
+      } else {
+        where.textContent = "last_character" in member ? uiText("離線 · ")+last : uiText("離線");
+      }
+      header.append(where);
       const hasHistory=chat.has(member);
       if ("presence" in member || hasHistory) {
-        const talk=button(!live && hasHistory ? "查看密語" : "密語",()=>chat.open(member));
+        const talk=button(uiText("密語"),()=>chat.open(member));
+        if (!live && hasHistory) talk.title=talk.ariaLabel=uiText("查看密語");
         talk.dataset.whisper=chat.id(member);
         talk.disabled=!live && !hasHistory;
-        if (talk.disabled) talk.title=member.online?"對方尚未連上密語服務":"對方已離線";
+        if (talk.disabled) talk.title=member.online?uiText("對方尚未連上密語服務"):uiText("對方已離線");
         line.append(talk);
       }
-      if (member.rank>g.rank && (g.rank===0 || rights().kick)) {
-        const menu = el("details");
-        menu.append(el("summary","管理"));
+      if (manage) {
+        const actions = row();
         if (g.rank===0) {
           const select = el("select");
-          select.setAttribute("aria-label",member.handle+" 的職位");
+          select.setAttribute("aria-label",member.handle+uiText(" 的職位"));
           for (const role of g.roles.slice(1)) select.add(new Option(role.title,role.rank,false,role.rank===member.rank));
-          menu.append(row(select,button("指派",()=>act("assign",{target,rank:Number(select.value)},"職位已更新。"))),
-            button("移交會長",()=>confirmAction("將會長移交給 "+member.handle+"？你將接任對方的職位。","確認移交",
-              ()=>act("transfer",{target},"已移交會長。"))));
+          menu.append(row(select,button(uiText("指派"),()=>act("assign",{target,rank:Number(select.value)},uiText("職位已更新。")))));
+          actions.append(button(uiText("移交會長"),()=>confirmAction(uiText("將會長移交給 ")+member.handle+uiText("？你將接任對方的職位。"),uiText("確認移交"),
+            ()=>act("transfer",{target},uiText("已移交會長。")))));
         }
-        if (rights().kick) menu.append(button("移除",()=>confirmAction("將 "+member.handle+" 移出公會？","確認移除",
-          ()=>act("kick",{target},"已移除成員。"))));
-        line.append(menu);
+        if (rights().kick) actions.append(button(uiText("移除"),()=>confirmAction(uiText("將 ")+member.handle+uiText(" 移出公會？"),uiText("確認移除"),
+          ()=>act("kick",{target},uiText("已移除成員。")))));
+        menu.append(actions);
       }
     }
   }
   function renderRoles(g) {
-    content.append(el("p","依序由高至低。會長保有全部權限，只有會長能指派職位與移交。"));
+    content.append(el("p",uiText("依序由高至低。會長保有全部權限，只有會長能指派職位與移交。")));
     for (const role of g.roles) {
       const box = el("div",null,"guild-role");
-      const title = field("職稱 "+(role.rank+1),12,role.title);
+      const title = field(uiText("職稱 ")+(role.rank+1),12,role.title);
       title.required = true;
       title.readOnly = g.rank!==0;
       const options = row();
       const flags = {};
-      for (const [key,text] of Object.entries(permissions)) {
+      for (const [key,source] of Object.entries(permissions)) {
+        const text = uiText(source);
         if (key==="cast_skill" && !g.research) continue;
         const label = el("label"), checkbox = el("input");
         checkbox.type="checkbox";
@@ -801,38 +883,286 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
         label.append(checkbox,text);
         options.append(label);
       }
-      if (g.rank===0) box.append(submitForm(title,"儲存",value=>act("role",{rank:role.rank,value,
-        ...Object.fromEntries(Object.entries(flags).map(([key,input])=>[key,input.checked]))},"已儲存職稱與權限。")));
+      if (g.rank===0) box.append(submitForm(title,uiText("儲存"),value=>act("role",{rank:role.rank,value,
+        ...Object.fromEntries(Object.entries(flags).map(([key,input])=>[key,input.checked]))},uiText("已儲存職稱與權限。"))));
       else box.append(el("strong",role.title));
       box.append(options);
       content.append(box);
     }
   }
   let selectedTech="expand";
+  function renderArtifacts(g) {
+    const {pool,stock,recipes,artifacts,rent_seq}=g.artifact_chest;
+    const mine=Object.values(artifacts).some(inventory=>inventory.loans.some(loan=>loan.borrower===g.member_id));
+    const leader=g.rank===0;
+    const list=el("div",null,"guild-artifacts");
+    list.append(el("p","免費租用 2 小時，每人限一件。到期或離會自動歸還，會長可隨時收回。"),
+      el("small",uiText("五種裝備都可重複鍛造、多人同時租用。南門所有玩家都看得到外觀，租用者在一般單人、組隊遠征、公會戰和 PK 場享有加成，公平 PvP 只顯示外觀。")));
+    const time=new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hourCycle:"h23",hour:"2-digit",minute:"2-digit"});
+    const prices=Object.values(recipes);
+    const common=pool.filter(({id})=>prices.length && prices[0][id] &&
+      prices.every(recipe=>recipe[id]===prices[0][id]));
+    function showCosts(parts,recipe) {
+      const costs=el("div",null,"guild-recipe");
+      for (const {id,name} of parts) {
+        const have=stock[id]??0;
+        const part=el("span",null,have<recipe[id]?"short":"");
+        const image=el("img");
+        image.src="./assets/items/"+id+".png";
+        image.alt="";
+        part.append(image,name,el("b",have+"/"+recipe[id]));
+        costs.append(part);
+      }
+      return costs;
+    }
+    if (common.length) list.append(el("strong","共用鍛造材料（庫存／需求）"),showCosts(common,prices[0]));
+    for (const [item,name,effect] of guildArtifactRules.guildArtifacts) {
+      const recipe=recipes[item];
+      if (!recipe) continue;
+      const {total,loans}=artifacts[item]??{total:0,loans:[]};
+      const available=total-loans.length;
+      const card=el("section",null,"guild-artifact");
+      card.dataset.item=item;
+      const title=el("div");
+      const icon=el("img");
+      icon.src="./assets/items/"+item+".png";
+      icon.alt="";
+      title.append(el("strong",name),el("small",effect),
+        el("small","可借 "+available+" 件 · 共 "+total+" 件",available?"guild-online":""));
+      const actions=el("div",null,"guild-artifact-actions");
+      card.append(icon,title,actions);
+      const args={member_id:g.member_id,item};
+      if (available) {
+        const rent=button("租用",()=>confirmAction("免費租用"+name+" 2 小時？"+effect+"。會長可隨時收回。","確認租用",
+          ()=>act("artifact_rent",{...args,rent_seq},"已租用"+name+"，2 小時後自動歸還。")),true);
+        rent.disabled=mine;
+        if (mine) rent.title="請先歸還目前租用的物品。";
+        actions.append(rent);
+      } else if (!leader && !total) actions.append(el("small","未鍛造"));
+      const required=pool.filter(({id})=>recipe[id]);
+      const extra=required.filter(material=>!common.includes(material));
+      if (extra.length) {
+        const costs=showCosts(extra,recipe);
+        costs.classList.add("guild-recipe-extra");
+        costs.prepend(el("small","另需材料"));
+        card.append(costs);
+      }
+      if (leader) {
+        const needed=required.map(({id,name})=>name+" ×"+recipe[id]);
+        const enough=Object.entries(recipe).every(([id,n])=>(stock[id]??0)>=n);
+        const forge=button(total?"再鍛造":"鍛造",()=>confirmAction(
+          "消耗公會材料「"+needed.join("、")+"」鍛造第 "+(total+1)+" 件"+name+"？成品永久留在公會，材料無法退回。","確認鍛造",
+          ()=>act("artifact_forge",{...args,recipe,total},"已鍛造"+name+"，公會共持有 "+(total+1)+" 件。")),!total);
+        forge.disabled=!enough;
+        actions.append(forge);
+      }
+      for (const loan of loans) {
+        const self=loan.borrower===g.member_id;
+        const borrower=self?"你":findMember(loan.borrower)?.handle??"會員";
+        const row=el("div",null,"guild-loan");
+        row.append(el("small","#"+loan.copy+"　"+borrower+" 租用中 · 台灣時間 "+time.format(new Date(loan.expires_at))+" 到期"));
+        if (self) {
+          card.classList.add("mine");
+          row.classList.add("mine");
+        }
+        if (self || leader) {
+          const label=self?"歸還":"收回";
+          row.append(button(label,()=>confirmAction(
+            (self?"提前歸還":"強制收回 "+borrower+" 租用的")+name+" #"+loan.copy+"？租用效果將立即結束。","確認"+label,
+            ()=>act("artifact_return",{...args,version:loan.version},"已"+label+name+"。"))));
+        }
+        card.append(row);
+      }
+      list.append(card);
+    }
+    content.append(list);
+  }
+  // Reuse the festival reel. Only the matching server receipt decides where
+  // each strip lands. Skipping or leaving the panel never repeats a purchase.
+  function revealChest(drops,pool,summary) {
+    const prizes=drops.map(id=>pool.find(item=>item.id===id));
+    if (!dialog.open || showArtifacts) return;
+    if (prizes.some(item=>!item)) return message(summary);
+    const panel=el("div",null,"guild-draw");
+    panel.dataset.dirty=""; // Keep the reveal through background guild updates.
+    const multi=prizes.length>1;
+    const grid=el("div",null,"guild-draw-grid"+(multi?" multi":""));
+    grid.setAttribute("aria-hidden","true");
+    const skip=button(uiText("略過動畫"),()=>{
+      for (const animation of grid.getAnimations({subtree:true})) animation.finish();
+    },true);
+    const title=el("h3",uiText("神器材料寶箱")+" ×"+prizes.length);
+    const chest=el("img");
+    chest.src="./assets/sprites/chest_silver.png";
+    chest.alt="";
+    panel.append(row(chest,title,skip),grid);
+    const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const icon=id=>{
+      const img=el("img");
+      img.src="./assets/items/"+id+".png";
+      img.alt="";
+      return img;
+    };
+    const reels=prizes.map((item,index)=>{
+      const card=el("div",null,"guild-draw-card");
+      const reel=el("div",null,"fe-reel");
+      const strip=el("div",null,"fe-strip");
+      const winner=icon(item.id);
+      if (!reduced) {
+        const stop=18;
+        strip.style.setProperty("--reel",stop);
+        strip.style.setProperty("--spin",multi?"1.3s":"1.7s");
+        strip.style.setProperty("--delay",index*95+"ms");
+        for (let i=0;i<stop+3;i++) {
+          strip.append(i===stop?winner:icon(pool[(i+index)%pool.length].id));
+        }
+        reel.append(strip);
+      }
+      if (multi) card.append(el("span",String(index+1).padStart(2,"0")));
+      card.append(reel,el("b"));
+      grid.append(card);
+      return {item,card,reel,strip,winner};
+    });
+    content.replaceChildren(panel);
+    content.scrollTop=0;
+    skip.focus({preventScroll:true});
+    let remaining=reels.length;
+    for (const {item,card,reel,strip,winner} of reels) {
+      const land=()=>{
+        if (!panel.isConnected) return;
+        reel.replaceChildren(winner);
+        card.querySelector("b").textContent=item.name;
+        card.classList.add("landed");
+        if (item.chance<=5) card.classList.add("rare");
+        if (--remaining===0) {
+          message(summary);
+          skip.textContent=uiText("完成");
+          skip.onclick=()=>{
+            render();
+            nav.querySelector('[data-page="chest"]')?.focus({preventScroll:true});
+          };
+        }
+      };
+      const spin=strip.getAnimations().find(a=>a.animationName==="fe-spin");
+      if (spin) spin.finished.then(land,land);
+      else land();
+    }
+  }
+  function renderChest(g) {
+    if (g.artifact_chest.recipes) {
+      const pages=el("div",null,"guild-chest-pages");
+      for (const [artifacts,label] of [[false,"材料寶箱"],[true,"神器租借"]]) {
+        const choose=button(label,()=>{showArtifacts=artifacts;message();render();},artifacts===showArtifacts);
+        choose.setAttribute("aria-pressed",String(artifacts===showArtifacts));
+        pages.append(choose);
+      }
+      content.append(pages);
+      if (showArtifacts) return renderArtifacts(g);
+    }
+    const {cost,pity,rare,pool,misses,opened,stock,history}=g.artifact_chest;
+    const {available}=g.war_merit;
+    const remaining=pity-misses;
+    const prize=pool.find(item=>item.id===rare).name;
+    const box=el("div",null,"guild-chest");
+    const head=el("div",null,"guild-chest-head");
+    const chest=el("img");
+    chest.src="./assets/sprites/chest_silver.png";
+    chest.alt="";
+    const title=el("div");
+    title.append(el("h3",uiText("神器材料寶箱")),el("small","全會已開 "+opened.toLocaleString("zh-TW")+" 箱"));
+    head.append(chest,title,meritInfo(g.war_merit));
+    const guarantee=el("div",null,"guild-chest-pity");
+    const meter=el("div");
+    meter.setAttribute("aria-hidden","true");
+    for(let i=0;i<pity;i++) meter.append(el("i",null,i<misses?"filled":""));
+    guarantee.append(el("strong",remaining===1?"下一箱必得"+prize:"最多再開 "+remaining+" 箱必得"+prize),meter,
+      el("small","單抽與十連共用鐵鏈保底。保底箱只出鐵鏈。"));
+    const table=el("table");
+    table.setAttribute("aria-label","神器材料機率與公會庫存");
+    const columns=table.createTHead().insertRow();
+    for (const label of ["每箱隨機 1 件","基本機率","公會庫存"]) columns.append(el("th",label));
+    const body=table.createTBody();
+    for (const {id,name,chance} of pool) {
+      const line=body.insertRow();
+      if (id===rare) line.className="rare";
+      const icon=el("img");
+      icon.src="./assets/items/"+id+".png";
+      icon.alt="";
+      line.insertCell().append(icon,name);
+      line.insertCell().textContent=chance+"%";
+      line.insertCell().textContent=(stock[id]??0).toLocaleString("zh-TW");
+    }
+    function rewards({drops}) {
+      return pool.flatMap(({id,name})=>{
+        const amount=drops.filter(value=>value===id).length;
+        return amount ? [{id,label:name+" ×"+amount}] : [];
+      });
+    }
+    async function draw(count) {
+      const ok=await act("artifact_chest",{member_id:g.member_id,count,cost,opened},uiText("已開啟 {0} 箱，材料已存入公會。",count));
+      if (!ok || tab!=="chest" || guild()?.member_id!==g.member_id) return;
+      // Match this purchase, even if another tab has opened more boxes.
+      const receipt=guild().artifact_chest?.history.find(r=>r.opened===opened+count);
+      if (receipt?.drops.length===count)
+        revealChest(receipt.drops,pool,uiText("本次獲得 {0}。",rewards(receipt).map(r=>r.label).join("、")));
+    }
+    box.append(head,guarantee,table);
+    if (g.rank===0) {
+      const actions=el("div",null,"guild-chest-actions");
+      for (const count of [1,10]) {
+        const price=count*cost;
+        const open=button("開 "+count+" 箱",()=>confirmAction(
+          "花費 "+price+" 點公會戰功開啟 "+count+" 箱？可用戰功將從 "+available.toLocaleString("zh-TW")+
+          " 降至 "+(available-price).toLocaleString("zh-TW")+"。材料歸公會所有。確認後無法退回戰功。",
+          "確認開箱",()=>draw(count)
+        ),count===1);
+        open.append(el("span",price+" 戰功"));
+        open.disabled=available<price;
+        actions.append(open);
+      }
+      box.append(actions);
+      if (available<cost) box.append(el("small","還差 "+(cost-available)+" 點戰功，公會戰結算後入帳。"));
+    } else box.append(el("small","每箱 "+cost+" 戰功，僅會長可開箱。材料歸公會所有。"));
+    const log=el("div",null,"guild-chest-log");
+    log.append(el("h3","最近開箱"));
+    if (!history.length) log.append(el("small","尚無開箱紀錄。"));
+    const time=new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",
+      hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+    for (const {opener,opened_at,drops,spent} of history) {
+      const entry=el("div");
+      entry.append(el("small",time.format(new Date(opened_at))+"　"+opener+" · "+drops.length+" 箱 · −"+spent+" 戰功"));
+      const items=el("p");
+      for (const {id,label} of rewards({drops})) items.append(el("span",label,id===rare?"rare":""));
+      entry.append(items);
+      log.append(entry);
+    }
+    box.append(log);
+    content.append(box);
+  }
   function renderResearch(g) {
     const {points,ranks,capacity,guardian_open}=g.research;
     const leader=g.rank===0;
     const skills={
-      expand:{name:"擴編",icon:"extension",max:4,description:"每級增加 1 名公會成員名額。目前上限 "+capacity+" 人。"},
-      recall:{name:"緊急呼叫",icon:"emergencycall",description:"使戰場內所有陣亡的公會成員立即原地復活。"},
-      guardian:{name:"研發魔物",icon:"guardresearch",closed:!guardian_open,
-        description:"佔領時隨機召喚 1 隻守城 MVP。公會成員免受牠的攻擊與技能效果影響。"},
-      crystal_hp:{name:"水晶生命",icon:"guardup",crystal:true,bonus:"生命 +10%",
-        description:"華麗金屬最大生命增加 10%，每次回血比例不變。"},
-      crystal_regen:{name:"水晶回復",icon:"regeneration",crystal:true,bonus:"回復 +1%",
-        description:"華麗金屬每次多回復最大生命的 1%，預設由 1% 提至 2%。回血間隔不變。"},
+      expand:{name:uiText("擴編"),icon:"extension",max:4,description:uiText("每級增加 1 名公會成員名額。目前上限 ")+capacity+uiText(" 人。")},
+      recall:{name:uiText("緊急呼叫"),icon:"emergencycall",description:uiText("使戰場內所有陣亡的公會成員立即原地復活。")},
+      guardian:{name:uiText("研發魔物"),icon:"guardresearch",closed:!guardian_open,
+        description:uiText("佔領時隨機召喚 1 隻守城 MVP。公會成員免受牠的攻擊與技能效果影響。")},
+      crystal_hp:{name:uiText("水晶生命"),icon:"guardup",crystal:true,bonus:uiText("生命 +10%"),
+        description:uiText("華麗金屬最大生命增加 10%，每次回血比例不變。")},
+      crystal_regen:{name:uiText("水晶回復"),icon:"regeneration",crystal:true,bonus:uiText("回復 +1%"),
+        description:uiText("華麗金屬每次多回復最大生命的 1%，預設由 1% 提至 2%。回血間隔不變。")},
     };
     const tree=el("div",null,"tree-col active guild-research");
     const head=el("div",null,"tree-head");
-    head.append(emblem(g.emblem,g.pixels),el("b","公會研發樹"),el("span","Lv."+g.level,"spec-tag"),
-      el("span","可用 "+points+" 點","pts"));
+    head.append(emblem(g.emblem,g.pixels),el("b",uiText("公會研發樹")),el("span","Lv."+g.level,"spec-tag"),
+      el("span",uiText("可用 ")+points+uiText(" 點"),"pts"));
     const board=el("div",null,"tree-board");
     const fork=el("div",null,"tree-board guild-crystal");
     fork.setAttribute("role","group");
-    fork.setAttribute("aria-label","水晶強化，兩項皆可研發");
+    fork.setAttribute("aria-label",uiText("水晶強化，兩項皆可研發"));
     const plus=el("span","＋","guild-crystal-plus");
     plus.setAttribute("aria-hidden","true");
-    fork.append(el("b","水晶強化","guild-crystal-title"),plus);
+    fork.append(el("b",uiText("水晶強化"),"guild-crystal-title"),plus);
     const detail=el("div",null,"guild-tech-detail");
     detail.setAttribute("aria-live","polite");
     function select(id) {
@@ -844,19 +1174,19 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
       }
       const {name,max=1,description,crystal}=skills[id];
       const rank=ranks[id];
-      const label=rank===max?"已滿級":!leader?"僅會長可研發":g.level<3?"Lv.3 開放":points?"研發 1 點":"點數不足";
-      const action=button(label,()=>confirmAction("花費 1 點研發「"+name+"」至 Lv."+(rank+1)+"？確認後無法退點。",
-        "確認研發",()=>act("research",{node:id,rank:rank+1,member_id:g.member_id},"已研發「"+name+"」。")),true);
+      const label=rank===max?uiText("已滿級"):!leader?uiText("僅會長可研發"):g.level<3?uiText("Lv.3 開放"):points?uiText("研發 1 點"):uiText("點數不足");
+      const action=button(label,()=>confirmAction(uiText("花費 1 點研發「")+name+uiText("」至 Lv.")+(rank+1)+uiText("？確認後無法退點。"),
+        uiText("確認研發"),()=>act("research",{node:id,rank:rank+1,member_id:g.member_id},uiText("已研發「")+name+uiText("」。"))),true);
       action.disabled=!leader||rank===max||!points;
       detail.replaceChildren(row(el("strong",name+"　"+rank+"/"+max),action),el("p",description));
-      if (crystal) detail.append(el("small","兩項各需 1 點，佔領時效果可疊加。"));
+      if (crystal) detail.append(el("small",uiText("兩項各需 1 點，佔領時效果可疊加。")));
       if (id==="recall" || id==="guardian")
-        detail.append(el("small","會長或獲授權的職位可在「戰況」施放，全會每場共用 1 次。"));
+        detail.append(el("small",uiText("會長或獲授權的職位可在「戰況」施放，全會每場共用 1 次。")));
     }
     for (const [id,skill] of Object.entries(skills)) {
       const {name,icon,max=1,description,crystal,closed,bonus}=skill;
       const rank=ranks[id];
-      const status=closed?"尚未開放":rank+"/"+max;
+      const status=closed?uiText("尚未開放"):rank+"/"+max;
       const node=el("button",null,"talent "+(rank===max?"maxed":rank?"some":points?"can":""));
       node.type="button";
       node.dataset.node=id;
@@ -873,12 +1203,12 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     }
     tree.append(head,board,fork,detail);
     select(selectedTech);
-    content.append(tree,el("small","Lv.3 起每升一級獲得 1 點，Lv.6 共 4 點。研發後全會生效，無法退點。"));
+    content.append(tree,el("small",uiText("Lv.3 起每升一級獲得 1 點，Lv.6 共 4 點。研發後全會生效，無法退點。")));
   }
   function renderNotice(g) {
-    content.append(el("h3","公會公告"),el("p",g.notice || "尚無公告。","guild-notice"));
-    if (rights().edit) content.append(submitForm(field("公告內容（最多 120 字）",120,g.notice),
-      "儲存公告",value => act("notice",{value},"公告已更新。")));
+    content.append(el("h3",uiText("公會公告")),el("p",g.notice || uiText("尚無公告。"),"guild-notice"));
+    if (rights().edit) content.append(submitForm(field(uiText("公告內容（最多 120 字）"),120,g.notice),
+      uiText("儲存公告"),value => act("notice",{value},uiText("公告已更新。"))));
   }
   function render() {
     nav.replaceChildren();
@@ -887,32 +1217,35 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     refresh.hidden = !getOwner();
     if (!getOwner() || data && !data.player_id) {
       const signedIn = Boolean(getOwner());
-      content.append(el("p", signedIn ? "設定玩家 ID 後，即可加入或建立公會。" : "登入並設定玩家 ID 後，即可加入或建立公會。"),
-        button(signedIn ? "設定玩家 ID" : "前往登入", () => {
+      content.append(el("p", signedIn ? uiText("設定玩家 ID 後，即可加入或建立公會。") : uiText("登入並設定玩家 ID 後，即可加入或建立公會。")),
+        button(signedIn ? uiText("設定玩家 ID") : uiText("前往登入"), () => {
           // Signing in resets guild state. Preserve a name entered with /guild.
           const name = proposed;
           if (openAccount(() => {
             data = undefined;
             open(name);
           })) dialog.close();
-          else message("帳號操作進行中，請稍後再試。", true);
+          else message(uiText("帳號操作進行中，請稍後再試。"), true);
         }, true));
-    } else if (!data) content.append(el("p","正在讀取公會資料…"));
+    } else if (!data) content.append(el("p",uiText("正在讀取公會資料…")));
     else if (!guild()) renderEntry();
     else {
-      if (tab==="research" && !guild().research) tab="info";
-      for (const [key,text] of Object.entries(tabs)) {
+      if (tab==="research" && !guild().research || tab==="chest" && !guild().artifact_chest) tab="info";
+      for (const [key,source] of Object.entries(tabs)) {
+        const text = uiText(source);
+        if (key==="chest" && !guild().artifact_chest) continue;
         if (key==="research" && !guild().research) continue;
         const pick = button(text,()=>{if (key!=="members") chat.close();tab=key;message();render();},key===tab);
         pick.dataset.page=key;
         pick.setAttribute("aria-pressed",String(key===tab));
         nav.append(pick);
       }
-      ({info:renderInfo,members:renderMembers,roles:renderRoles,notice:renderNotice,research:renderResearch})[tab](guild());
+      ({info:renderInfo,members:renderMembers,roles:renderRoles,notice:renderNotice,research:renderResearch,chest:renderChest})[tab](guild());
     }
     indicators();
   }
   function open(name = "") {
+    showArtifacts=false;
     if (dialog.open || war?.inBattle) return;
     town?.stop();
     document.getElementById("game-friends").close();
@@ -924,7 +1257,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     message();
     dialog.showModal();
     render();
-    if (getOwner() && !ready()) message("請等待雲端同步完成。");
+    if (getOwner() && !ready()) message(uiText("請等待雲端同步完成。"));
     else void load(!data);
     watch();
   }
@@ -955,27 +1288,38 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
     event.stopImmediatePropagation();
     open();
   },true);
-  // Only poll while someone is looking at the roster or reading guild chat.
+  // A rental also needs a fallback if a recall broadcast is lost in combat.
   let poll;
   function watch() {
     clearInterval(poll);
-    if (dialog.open || town?.readingGuild()) {
+    if (dialog.open || town?.readingGuild() || rental?.current()) {
       poll = setInterval(() => { if (!document.hidden) void load(); }, 15000);
     }
   }
   guildService = {
+    currentArtifact:()=>rental?.current(),
+    // The socket needs a fresh, opaque, one-use pass. Never send an account
+    // token, a guild membership ID, or a client-selected artifact.
+    async battlePass() {
+      const member=guild()?.member_id;
+      if(!member||!ready())return;
+      try {
+        const pass=await rpc("ro_guild_war_pass");
+        if(member===guild()?.member_id&&ready())return pass;
+      }catch { /* Guests and unverified accounts play without a rental. */ }
+    },
     readingChanged() {
       watch();
       if (town?.readingGuild()) void load();
     },
     async sendChat(member, value) {
-      if (!ready() || !member || member !== guild()?.member_id) return errors.changed;
+      if (!ready() || !member || member !== guild()?.member_id) return uiText(errors.changed);
       const started = version;
       try {
         const result = await rpc("ro_guild_action", {p_action:"chat", p_data:{member_id:member, value}});
-        if (started !== version) return errors.changed;
+        if (started !== version) return uiText(errors.changed);
         if (["ok","changed","denied"].includes(result)) await load();
-        return result === "ok" ? null : errors[result] ?? "公會訊息未送出。";
+        return result === "ok" ? null : uiText(errors[result]) ?? uiText("公會訊息未送出。");
       } catch (error) {
         if (started === version && error?.code === "42501") reset({keepTownBadge:true});
         return failure(error);
@@ -991,8 +1335,8 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
       if (!guildService.canInvite()) return;
       open();
       tab="members";
-      confirmAction("邀請 "+name+" 加入「"+guild().name+"」？","送出邀請",
-        ()=>act("invite",details,"已送出公會邀請。"));
+      confirmAction(uiText("邀請 ")+name+uiText(" 加入「")+guild().name+uiText("」？"),uiText("送出邀請"),
+        ()=>act("invite",details,uiText("已送出公會邀請。")));
     },
     command(text) {
       const name = guildCommand(text);
@@ -1006,7 +1350,7 @@ export function installGuilds({getClient, getPublicClient, getOwner, whispers, r
       town.syncGuild(guild(), data?.player_id, unread);
       if (unread) void load();
       unread = false;
-      const entry=button("公會",()=>open());
+      const entry=button(uiText("公會"),()=>open());
       entry.id="town-guild";
       entry.dataset.openGuild="";
       options.root.querySelector("#town-friends").after(entry);

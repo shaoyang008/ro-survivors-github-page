@@ -1,6 +1,10 @@
 -- Apply after cloud-save-protection.sql and friends.sql. No Auth configuration changes.
 begin;
 set local lock_timeout = '3s';
+-- A save locks its table before the tables below. Take the same order, or
+-- applying this file while players are saving ends in a deadlock.
+lock table public.ro_cloud_saves in share row exclusive mode;
+lock table public.ro_game_friendships in share row exclusive mode;
 create schema if not exists ro_guard;
 revoke all on schema ro_guard from public, anon, authenticated;
 
@@ -65,7 +69,7 @@ create or replace function ro_guard.registry(gear boolean) returns integer[]
 language plpgsql immutable set search_path = '' as $$
 declare
   items constant integer[] := '{1101,1104,1105,1107,1108,1110,1117,1118,1124,1125,1126,1127,1128,1131,1133,1135,1138,1152,1158,1163,1166,1189,1201,1202,1207,1208,1209,1210,1213,1214,1216,1217,1218,1219,1220,1221,1222,1228,1234,1250,1252,1253,1254,1256,1258,1261,1262,1265,1277,1301,1302,1304,1309,1351,1352,1355,1370,1377,1402,1405,1407,1408,1409,1413,1416,1452,1460,1461,1466,1477,1479,1501,1502,1504,1505,1506,1508,1511,1513,1517,1518,1519,1524,1525,1528,1530,1550,1553,1555,1557,1558,1601,1602,1604,1607,1610,1612,1613,1648,1663,1701,1702,1704,1707,1708,1710,1711,1718,1722,1724,1734,1801,1803,1805,1806,1809,1812,1813,1901,1905,1909,1913,1950,1954,1958,1964,2101,2102,2103,2104,2107,2108,2110,2114,2115,2116,2124,2201,2205,2207,2209,2211,2212,2213,2214,2220,2221,2226,2227,2234,2235,2244,2245,2246,2247,2248,2250,2251,2252,2253,2254,2255,2256,2257,2260,2262,2263,2264,2265,2268,2272,2274,2275,2276,2277,2280,2282,2285,2286,2287,2288,2289,2291,2292,2296,2297,2298,2299,2301,2302,2303,2304,2305,2306,2307,2308,2311,2314,2316,2320,2321,2322,2323,2324,2328,2329,2330,2333,2335,2336,2337,2353,2355,2357,2359,2367,2399,2402,2403,2404,2405,2406,2410,2411,2418,2419,2420,2424,2502,2503,2504,2505,2506,2507,2509,2511,2515,2526,2527,2553,2603,2604,2605,2607,2608,2609,2610,2614,2615,2616,2617,2619,2620,2623,2625,2626,2627,2629,2630,2666,2678,2679,2700,2708,2715,2986,5008,5010,5012,5013,5017,5019,5035,5038,5046,5087,5088,5089,5090,5113,5167,13001,13006,13007,13011,13030,13046,13101,13104,13150,13151,13152,13156,13160,13301,13303,13420,13435,18677,18713,18725,18753,18893,20813,22847,28560}';
-  cards constant integer[] := '{4001,4002,4003,4004,4006,4007,4008,4009,4010,4012,4014,4015,4016,4017,4019,4020,4021,4022,4023,4024,4025,4026,4027,4028,4029,4030,4033,4034,4035,4037,4038,4040,4041,4044,4047,4048,4049,4052,4054,4055,4060,4061,4066,4069,4073,4074,4075,4077,4079,4080,4084,4085,4086,4089,4090,4091,4093,4094,4095,4098,4100,4102,4103,4109,4110,4111,4113,4114,4115,4117,4118,4120,4122,4123,4125,4127,4128,4129,4131,4136,4137,4140,4142,4143,4144,4146,4147,4155,4156,4157,4159,4166,4168,4172,4174,4178,4179,4183,4185,4190,4195,4196,4197,4199,4204,4206,4210,4211,4212,4217,4221,4224,4225,4227,4229,4235,4239,4243,4244,4251,4255,4256,4259,4266,4283,4287,4290,4291,4292,4293,4296,4297,4299,4301,4306,4313,4314,4318,4322,4323,4324,4328,4330,4372,4375,4415,4417,4524,4525,4625,4626,94147,94148,95061,95062,95063,95064,95065,95092,95093,95101,95102,300297}';
+  cards constant integer[] := '{4001,4002,4003,4004,4006,4007,4008,4009,4010,4012,4014,4015,4016,4017,4019,4020,4021,4022,4023,4024,4025,4026,4027,4028,4029,4030,4033,4034,4035,4037,4038,4040,4041,4044,4047,4048,4049,4052,4054,4055,4060,4061,4064,4066,4069,4073,4074,4075,4077,4079,4080,4084,4085,4086,4089,4090,4091,4093,4094,4095,4098,4099,4100,4102,4103,4104,4109,4110,4111,4112,4113,4114,4115,4117,4118,4120,4121,4122,4123,4125,4126,4127,4128,4129,4131,4133,4136,4137,4138,4140,4142,4143,4144,4145,4146,4147,4148,4155,4156,4157,4159,4166,4168,4169,4172,4174,4178,4179,4183,4185,4187,4190,4194,4195,4196,4197,4199,4204,4206,4210,4211,4212,4216,4217,4220,4221,4222,4224,4225,4227,4229,4235,4239,4243,4244,4246,4251,4253,4255,4256,4259,4266,4268,4275,4277,4283,4287,4290,4291,4292,4293,4296,4297,4299,4301,4303,4305,4306,4311,4313,4314,4315,4318,4319,4322,4323,4324,4328,4329,4330,4331,4372,4375,4378,4379,4380,4381,4382,4383,4384,4385,4386,4415,4416,4417,4418,4419,4435,4436,4437,4438,4439,4440,4441,4524,4525,4625,4626,94147,94148,95061,95062,95063,95064,95065,95092,95093,95101,95102,300297}';
 begin
   return case when gear then items else cards end;
 end;
@@ -108,7 +112,7 @@ declare
   items constant integer[] := ro_guard.registry(true);
   cards constant integer[] := ro_guard.registry(false);
   rare_items constant integer[] := '{1124,1131,1133,1138,1222,1261,1262,1265,1304,1370,1413,1466,1528,1530,1557,1558,1613,1722,1734,1812,1813,1913,1964,2107,2108,2115,2254,2255,2256,2282,2311,2353,2357,2367,2410,2418,2419,2507,2515,2614,2629,2630,2678,2679,5013,5038,13001,13156,13160,13303,13435}';
-  rare_cards constant integer[] := '{4109,4113,4122,4127,4142,4146,4166,4185,4196,4204,4206,4229,4235,4243,4244,4251,4293,4297,4299,4313,4318,4323,4324,4415,4417,4625,4626,95101,95102}';
+  rare_cards constant integer[] := '{4064,4099,4104,4109,4112,4113,4121,4122,4126,4127,4133,4138,4142,4145,4146,4148,4166,4169,4185,4187,4194,4196,4204,4206,4216,4220,4222,4229,4235,4243,4244,4246,4251,4253,4268,4275,4277,4293,4297,4299,4303,4305,4311,4313,4315,4318,4319,4323,4324,4329,4331,4378,4379,4380,4381,4382,4383,4384,4385,4386,4415,4416,4417,4418,4419,4435,4436,4437,4438,4439,4440,4441,4625,4626,95101,95102}';
   jewel constant text := ro_guard.jewel_pattern();
   account jsonb;
   gear jsonb := '[]';
@@ -267,12 +271,12 @@ begin
   if candidate::text ~ '"(__proto__|constructor|prototype)":' then
     raise sqlstate 'PT422' using message='Invalid save format';
   end if;
-  if jsonb_array_length(chars)>15 then
+  if jsonb_array_length(chars)>20 then
     raise sqlstate 'PT422' using message='Invalid character count';
   end if;
   if exists(select from jsonb_array_elements(chars) c
     where jsonb_typeof(c->'id') is distinct from 'string' or c->>'id' !~ '^[a-zA-Z0-9_-]{1,40}$'
-      or jsonb_typeof(c->'slot') is distinct from 'number' or c->>'slot' !~ '^([0-9]|1[0-4])$'
+      or jsonb_typeof(c->'slot') is distinct from 'number' or c->>'slot' !~ '^1?[0-9]$'
       or jsonb_typeof(c->'level')<>'number' or jsonb_typeof(c->'jobLevel')<>'number'
       or jsonb_typeof(c->'look')<>'object' or jsonb_typeof(c->'record')<>'object'
       or jsonb_typeof(c->'equipped')<>'object' or jsonb_typeof(c->'stagesCleared')<>'array')
@@ -394,6 +398,43 @@ begin
 end;
 $$;
 
+-- Base Lv 99 is the highest a character can earn. An edited save above it is
+-- stored at Lv 99 with Lv 99's stat points; the points it could not have come
+-- off the highest stat first (the earlier stat on a tie). Refusing the save
+-- would cost the player every other change in it.
+-- Keep in step with trimStats in standalone-awakening.js.
+create or replace function ro_guard.cap_level(hero jsonb) returns jsonb
+language plpgsql immutable set search_path = '' as $$
+declare
+  names constant text[] := array['str','agi','vit','int','dex','luk'];
+  points integer[] := '{}';
+  budget integer;
+  spent integer;
+  top integer;
+  v jsonb;
+begin
+  if jsonb_typeof(hero->'level') is distinct from 'number' or (hero->>'level')::numeric<=99 then
+    return hero;
+  end if;
+  select 48+sum(lv/5+3) into budget from generate_series(1,98) lv;
+  for i in 1..6 loop
+    v := hero->'stats'->names[i];
+    points := points || case when jsonb_typeof(v)='number'
+      then greatest(1,least(99,floor(v::numeric)))::integer else 1 end;
+  end loop;
+  -- Raising a stat from n costs (n-1)/10+2 points.
+  select coalesce(sum((n-1)/10+2),0) into spent
+    from unnest(points) p cross join lateral generate_series(1,p-1) n;
+  while spent>budget loop
+    top := array_position(points,(select max(p) from unnest(points) p));
+    points[top] := points[top]-1;
+    spent := spent-((points[top]-1)/10+2);
+  end loop;
+  return hero || jsonb_build_object('level',99,'exp',0,
+    'stats',(select jsonb_object_agg(names[i],points[i]) from generate_series(1,6) i));
+end;
+$$;
+
 create or replace function ro_guard.validate_save() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -403,6 +444,13 @@ declare
 begin
   perform ro_guard.check_backup_shape(new.save);
   if tg_op='UPDATE' then
+    -- A full upload following a compact checkpoint must compare against the
+    -- preceding complete save. Never compare an account to an empty stash.
+    if tg_table_schema='ro_guard' then
+      if old.run_account is not null then
+        old.save := jsonb_set(old.save,'{data,ro-survivors.account.v1}',old.run_account);
+      end if;
+    end if;
     replacing := exists(select from ro_guard.replacements
       where owner_id=new.owner_id and revision=old.revision);
     if replacing and not exists(select from public.ro_cloud_history
@@ -425,12 +473,30 @@ begin
       when current_setting('ro_guard.save_operation',true)='manual' then 'manual' else 'sync' end;
     perform ro_guard.record_save_event(new.owner_id,operation,problem,new.save,'warning');
   end if;
+  -- After the audit, so the warning still shows the level that was sent.
+  if exists(select from jsonb_array_elements(new.save#>'{data,ro-survivors.characters.v1}') c
+      where jsonb_typeof(c->'level')='number' and (c->>'level')::numeric>99) then
+    new.save := jsonb_set(new.save,'{data,ro-survivors.characters.v1}',
+      (select jsonb_agg(ro_guard.cap_level(c) order by n)
+        from jsonb_array_elements(new.save#>'{data,ro-survivors.characters.v1}') with ordinality t(c,n)));
+  end if;
   return new;
 end;
 $$;
 revoke all on all functions in schema ro_guard from public, anon, authenticated;
-create or replace trigger ro_asset_check before insert or update of save on public.ro_cloud_saves
-  for each row execute function ro_guard.validate_save();
+-- Optional cloud-run-sync.sql moves the original table behind a v1 view.
+-- Only the locked, validated run writer can produce a non-null run_account.
+do $$
+begin
+  if to_regclass('ro_guard.ro_cloud_saves') is null then
+    create or replace trigger ro_asset_check before insert or update of save on public.ro_cloud_saves
+      for each row execute function ro_guard.validate_save();
+  else
+    create or replace trigger ro_asset_check before insert or update of save on ro_guard.ro_cloud_saves
+      for each row when (new.run_account is null) execute function ro_guard.validate_save();
+  end if;
+end;
+$$;
 
 -- Normal and replacement writes use the same structural checks. The
 -- replacement path reuses the lease, revision, archival and retention logic.
@@ -452,5 +518,23 @@ end;
 $$;
 revoke all on function public.ro_cloud_replace(uuid,uuid,jsonb) from public, anon, authenticated;
 grant execute on function public.ro_cloud_replace(uuid,uuid,jsonb) to authenticated;
+
+-- The release workflow reads these versions before publishing the site.
+-- After changing this file, run: node scripts/database-schema.mjs update
+create table if not exists ro_guard.schema_versions (
+  file text primary key,
+  version integer not null
+);
+revoke all on ro_guard.schema_versions from public, anon, authenticated;
+-- save-rejections.sql replaces a function defined above, so it must run again.
+delete from ro_guard.schema_versions;
+insert into ro_guard.schema_versions(file,version)
+  values ('game-security.sql',6); -- fingerprint 70a648120844
+create or replace function public.ro_schema_versions() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(file,version),'{}') from ro_guard.schema_versions
+$$;
+revoke all on function public.ro_schema_versions() from public, anon, authenticated;
+grant execute on function public.ro_schema_versions() to anon, authenticated;
 notify pgrst, 'reload schema';
 commit;

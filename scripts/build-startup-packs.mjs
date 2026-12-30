@@ -77,7 +77,11 @@ export async function startupEntries(root = game) {
     }));
     if (!available.some(Boolean)) silentMaps.push(id);
   }
-  return { manifest, silentMaps, startup: await collect(startup), battle: await collect(battle) };
+  // Keep PNGs together so the long, repetitive animation timelines share
+  // the gzip dictionary instead of interleaving with base64 image data.
+  const sheets = await collect(startup);
+  sheets.sort(([, a], [, b]) => Number(!!a.json) - Number(!!b.json));
+  return { manifest, silentMaps, startup: sheets, battle: await collect(battle) };
 }
 
 function packFiles(entries) {
@@ -120,7 +124,15 @@ export async function buildStartupPacks(root = game) {
   const keep = new Set();
   const index = { version: 2, manifestHash: digest(JSON.stringify(manifest)), silentMaps,
     media: await buildEntryMedia(root) };
-  for (const [phase, entries] of Object.entries({ startup, battle })) {
+  for (const [phase, allEntries] of Object.entries({ startup, battle })) {
+    const entries = allEntries.filter(entry => {
+      if (phase === "battle" &&
+          gzipSync(JSON.stringify(Object.fromEntries([entry])), { level: 9 }).length > 250000) {
+        console.log("Direct asset loading: " + entry[0]);
+        return false;
+      }
+      return true;
+    });
     const packs = packFiles(entries);
     for (const pack of packs) {
       await writeFile(path.join(assets, pack.file), pack.body);

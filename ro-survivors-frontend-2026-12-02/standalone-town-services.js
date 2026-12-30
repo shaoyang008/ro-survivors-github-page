@@ -1,6 +1,6 @@
-// Central-plaza service NPCs repeated at the south gate. Each one opens the
-// same panel as in Prontera and reads the same local save; the NPC itself is
-// local map scenery like the captain, never a Presence participant.
+import { uiText } from "./standalone-ui-text.js";
+// South Gate NPCs use the original service panels. Like the captain, they
+// are local map scenery, never Presence participants.
 
 // The city gate's four-cell passage is centred 4.5 collision cells west of
 // the spawn.
@@ -26,20 +26,26 @@ export const TOWN_PLAZA_LAYOUT = Object.freeze({
   captain: { x: 4, y: -15, dir: 0 },
   petkeeper: { x: -9, y: -14, dir: 7 },
   smith: { x: 9, y: -14, dir: 1 },
-
+  // Stand outside the west arc. Approach closer so a player walking from
+  // the gate stops at the machine instead of in front of the stylist.
+  "card-gacha": { x: -13.75, y: -12.25, dir: 0, approachCells: 1.625 },
   stylist: { x: -11, y: -9, dir: 6 },
   jeweler: { x: 11, y: -9, dir: 2 },
   presets: { x: -9, y: -4, dir: 5 },
   vendor: { x: 9, y: -4, dir: 3 },
   librarian: { x: -4, y: -1, dir: 5 },
   armory: { x: 4, y: -1, dir: 3 },
+  postman: { x: 10, y: 1.5, dir: 3 },
 });
 export const TOWN_SERVICE_LAYOUT = Object.freeze(Object.fromEntries(
   Object.entries(TOWN_PLAZA_LAYOUT).filter(([id]) => id !== "captain")));
 
 export function townPlazaPosition(area, id) {
   const slot = TOWN_PLAZA_LAYOUT[id];
-  if (!slot) return null;
+  return slot ? townSlotPosition(area, slot) : null;
+}
+// slot: cells from the gate path and the spawn row, like the layout above.
+export function townSlotPosition(area, slot) {
   return area.nearest(area.spawn.x + area.cellSize * (TOWN_GATE_DX + slot.x), area.spawn.y + area.cellSize * slot.y);
 }
 
@@ -60,8 +66,8 @@ export function townServicePosition(area, id) {
 }
 
 export function soloLaunchBlock(party) {
-  if (party?.working) return "正在處理組隊或出發，請稍候。";
-  if (party?.room) return "請先離開目前隊伍，再進行單人遠征。";
+  if (party?.working) return uiText("正在處理組隊或出發，請稍候。");
+  if (party?.room) return uiText("請先離開目前隊伍，再進行單人遠征。");
   return null;
 }
 
@@ -69,17 +75,17 @@ export function soloLaunchBlock(party) {
 // after they agree; teammates do not follow. launch(guard) receives a guard
 // that re-checks the party right before the battle starts. Returns "working",
 // "room" (the consent dialog is open) or "ready" (launch was called).
-export function requestSoloLaunch({ getParty, showDialog, title, launch, npcTitle = title, closeLabel = "確定",
-  leaveLabel = "離隊並出發", stayLabel = "留在隊伍", onStay, text = "<p>你目前已有隊伍。單人出發需要先離隊，隊友不會跟隨出發。</p>" }) {
+export function requestSoloLaunch({ getParty, showDialog, title, launch, npcTitle = title, closeLabel = uiText("確定"),
+  leaveLabel = uiText("離隊並出發"), stayLabel = uiText("留在隊伍"), onStay, text = `<p>${uiText("你目前已有隊伍。單人出發需要先離隊，隊友不會跟隨出發。")}</p>` }) {
   const party = getParty();
   const guard = () => soloLaunchBlock(getParty());
-  if (party?.working) { showDialog(npcTitle, "<p>正在處理組隊或出發，請稍候再試。</p>", [{ label: closeLabel }]); return "working"; }
+  if (party?.working) { showDialog(npcTitle, `<p>${uiText("正在處理組隊或出發，請稍候再試。")}</p>`, [{ label: closeLabel }]); return "working"; }
   if (party?.room) {
     showDialog(title, text, [
       { label: stayLabel, ...onStay ? { run: onStay } : {} },
       { label: leaveLabel, primary: true, run: () => {
         if (party.leave()) launch(guard);
-        else showDialog(npcTitle, "<p>隊伍正在出發，請稍候。</p>", [{ label: "確定" }]);
+        else showDialog(npcTitle, `<p>${uiText("隊伍正在出發，請稍候。")}</p>`, [{ label: uiText("確定") }]);
       } },
     ]);
     return "room";
@@ -95,10 +101,11 @@ export function mountTownServices({ lobby, area, services, context = {} }) {
   const mounted = [];
   const stop = () => { lobby.keys.clear(); lobby.movePath = null; lobby.talkTo = null; lobby.closeMenu(); };
   for (const service of services ?? []) {
-    const position = townServicePosition(area, service.id);
+    // A MOD's NPC brings its own place (docs/extensions.md).
+    const position = service.position ? townSlotPosition(area, service.position) : townServicePosition(area, service.id);
     if (!position || lobby.npcs.some(npc => npc.id === service.id)) continue;
     const talk = () => { if (!destroyed) { stop(); service.open(context); } };
-    const x = position.x - lobby.center.x, y = position.y - lobby.center.y, dir = TOWN_SERVICE_LAYOUT[service.id].dir;
+    const x = position.x - lobby.center.x, y = position.y - lobby.center.y, dir = (service.position ?? TOWN_SERVICE_LAYOUT[service.id]).dir;
     // An NPC dressed as a player character (Ms008) comes with its loaded parts.
     if (service.avatar) {
       if (service.avatar.parts) lobby.addAvatarNpc(service.id, service.avatar.classDef, service.avatar.parts, service.name, service.action, x, y, dir, talk);
@@ -106,6 +113,8 @@ export function mountTownServices({ lobby, area, services, context = {} }) {
     const npc = lobby.npcs.find(value => value.id === service.id);
     // A sprite sheet or look that failed to load leaves that service out.
     if (!npc) continue;
+    const { approachCells } = service.position ?? TOWN_SERVICE_LAYOUT[service.id];
+    if (approachCells) npc.approachDistance = approachCells * area.cellSize;
     const choose = event => {
       if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
       event.preventDefault(); event.stopPropagation(); lobby.moveTo(npc.x, npc.y);
@@ -129,7 +138,8 @@ export function mountTownServices({ lobby, area, services, context = {} }) {
     refresh,
     destroy() {
       destroyed = true;
-      for (const { npc, choose } of mounted) {
+      for (const { service, npc, choose } of mounted) {
+        service.destroy?.();
         npc.label.removeEventListener("click", choose);
         npc.label.removeEventListener("keydown", choose);
       }

@@ -42,6 +42,11 @@ export async function verifyCharacterPreviews(browser,url) {
           ["assassin","m",3,{weapon:1202,offhand:1202}],
           ["merchant","m",22,{cart:2}],
           ["wizard","m",2,{weapon:1601,headTop:2220},true],
+          ["priest","f",3,{},true],
+          ["priest","m",22,{},true],
+          ["crusader_peco","f",23,{},true],
+          ["bard","m",24,{},true],
+          ["blacksmith","m",19,{},true],
           ["swordsman","m",0,{weapon:1207,shield:2114}],
           ["swordsman","f",0,{weapon:1219,shield:2115}],
           ["thief","f",0,{weapon:1710}],
@@ -76,7 +81,14 @@ export async function verifyCharacterPreviews(browser,url) {
     await page.goto(url);
     await ready();
     assert.ok(!requests.some(path=>path.includes("/entry-roster-")));
-    const saved=await page.evaluate(()=>{ window.makeRoster(); return window.appearances(); });
+    assert.ok(!requests.includes("/assets/parade/poring.json"),"wait for character selection to load the profile portrait");
+    const saved=await page.evaluate(async ()=>{
+      window.makeRoster();
+      // Wait for the eight fixture writes to reach IndexedDB before reloading.
+      const {progressStorage} = await import("./save-storage.js");
+      await progressStorage.flush();
+      return window.appearances();
+    });
     assert.equal(saved.length,8);
     await page.reload();
     await ready();
@@ -85,6 +97,10 @@ export async function verifyCharacterPreviews(browser,url) {
       const slots=[...document.querySelectorAll("#slots canvas")];
       return slots.length===8 && slots.every(c=>c.dataset.pose==="idle" &&
         c.getContext("2d").getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3 && v>0));
+    });
+    await page.waitForFunction(()=>{
+      const portrait=document.querySelector("#pb-portrait canvas");
+      return portrait.getContext("2d").getImageData(0,0,portrait.width,portrait.height).data.some((v,i)=>i%4===3 && v>0);
     });
     assert.equal(requests.filter(path=>path.includes("/entry-roster-")).length,1);
     await page.locator("#slots .slot").nth(1).click();

@@ -41,6 +41,13 @@ export const XMAS_NAMES_ZH = Object.freeze({
   "Myst Case": "邪惡禮盒", "Ice Titan": "冰巨人", Snowier: "雪獸", "Stormy Knight": "冰暴騎士",
   "Christmas Jakk": "聖誕南瓜先生", Antonio: "安東尼奧", "Christmas Goblin": "聖誕哥布靈", "Christmas Orc": "聖誕獸人",
 });
+// Japanese names, spelled as in the festival's own texts above and below.
+export const XMAS_NAMES_JA = Object.freeze({
+  Garm: "ガルム",
+  "Christmas Cookie": "クリスマスクッキー", Marin: "マリン", "Garm Baby": "ガルムベビー", Cookie: "クッキー", Cruiser: "クルーザー",
+  "Myst Case": "ミストケース", "Ice Titan": "アイスタイタン", Snowier: "スノウアー", "Stormy Knight": "ストームナイト",
+  "Christmas Jakk": "クリスマスジャック", Antonio: "アントニオ", "Christmas Goblin": "クリスマスゴブリン", "Christmas Orc": "クリスマスオーク",
+});
 
 // Stage, place and NPC texts, keyed by the game's Spanish source strings.
 export const XMAS_TEXTS = Object.freeze({
@@ -368,6 +375,8 @@ export function xmasIceStep(game, dx, dy, dt) {
 
 // Monster knockback friction per frame.
 export function xmasIceFriction(game, enemy, friction) {
+  // Knockback this small no longer moves anyone, so skip looking for ice.
+  if (Math.abs(enemy.kx) <= 1e-30 && Math.abs(enemy.ky) <= 1e-30) return friction;
   return game.stageId === XMAS_STAGE && xmasOnIce(enemy.x, enemy.y, game) ? friction ** ICE_KNOCKBACK : friction;
 }
 
@@ -410,7 +419,7 @@ export const XMAS_GARM_PET = Object.freeze({
       "Defeat Garm in the Snow Festival for a 1% base chance to drop the Garm Baby egg.",
       "在薑餅城雪夜祭擊敗卡崙，有 1% 基礎機率掉落卡崙寶寶寵物蛋。",
       "Derrote Garm no Festival da Neve para ter 1% de chance base de obter o ovo de Garm Baby.",
-      "雪夜祭でガルムを倒すと、基本確率1%でGarm Babyの卵をドロップします。"
+      "雪夜祭でガルムを倒すと、基本確率1%でガルムベビーの卵をドロップします。"
     );
   },
 });
@@ -458,7 +467,7 @@ export const XMAS_ITEM_NAMES = Object.freeze({
   "Garm's Fang": { "zh-TW": "卡崙之牙", "pt-BR": "Presa de Garm", ja: "ガルムの牙" },
   "Ice Fragment": { "zh-TW": "碎冰塊", "pt-BR": "Fragmento de Gelo Puro", ja: "氷のかけら" },
   "Wish Stocking": { "zh-TW": "許願襪", "pt-BR": "Meia dos Desejos", ja: "願いの靴下" },
-  "Garm Baby Egg": { "zh-TW": "卡崙寶寶寵物蛋", "pt-BR": "Ovo de Garm Baby", ja: "Garm Babyの卵" },
+  "Garm Baby Egg": { "zh-TW": "卡崙寶寶寵物蛋", "pt-BR": "Ovo de Garm Baby", ja: "ガルムベビーの卵" },
   "Christmas Gift": { "zh-TW": "聖誕節禮物", "pt-BR": "Presente de Natal", ja: "クリスマスプレゼント" },
   "Stormy Knight's Gift": { "zh-TW": "冰暴騎士的禮物", "pt-BR": "Presente do Stormy Knight", ja: "ストームナイトの贈り物" },
   "Snow Crystal": { "zh-TW": "雪的結晶", "pt-BR": "Cristal de Neve", ja: "雪の結晶" },
@@ -509,9 +518,9 @@ export function xmasBlindStep(game) {
   return cleared;
 }
 
-// Extension translations (extensions/builtins.js): the UI texts above plus the zh-TW monster names,
+// Extension translations (extensions/builtins.js): the UI texts above plus the zh-TW and Japanese monster names,
 // grouped by language as the registry expects.
 export const XMAS_TRANSLATIONS = Object.freeze(Object.fromEntries(["en", "zh-TW", "pt-BR", "ja"].map(lang => [lang, Object.freeze({
   ...Object.fromEntries(Object.entries(XMAS_TEXTS).filter(([, byLang]) => byLang[lang]).map(([source, byLang]) => [source, byLang[lang]])),
-  ...(lang === "zh-TW" ? XMAS_NAMES_ZH : {}),
+  ...({ "zh-TW": XMAS_NAMES_ZH, ja: XMAS_NAMES_JA })[lang],
 })])));

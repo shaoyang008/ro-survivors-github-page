@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nextBattleSpeed, resolveBattleAutoChoice, canSimplifyBattleDrop, battleControlKeys, pickSkillDeity, wantsAutoDeity, wantsAutoSell, readAutoSell } from "../ro-survivors-frontend-2026-12-02/standalone-battle-controls.js";
-import { createBattleEffects } from "../ro-survivors-frontend-2026-12-02/standalone-battle-effects.js";
+import { createBattleEffects, renderWithoutEffects } from "../ro-survivors-frontend-2026-12-02/standalone-battle-effects.js";
 
 function battleEffects(options = {}) {
   const settings = { fxQuality:"high", resolution:"high", fpsCap:false, fpsLimit:60, ...options };
@@ -31,6 +31,28 @@ test("consecutive slow seconds lower effects one level at a time and longer smoo
   assert.equal(run(16, 63 * 6), "high");
   assert.deepEqual(changes, ["mid", "low", "mid", "high"]);
   assert.equal(settings.resolution, "high");
+});
+
+test("off stays manual across speed changes and automatic quality never drops below low", () => {
+  const {effects, update, run, changes} = battleEffects({fxQuality:"off"});
+  run(50, 180);
+  update({fpsCap:true, fpsLimit:60});
+  assert.equal(run(16, 800), "off");
+  effects.reset();
+  assert.equal(effects.preferred, "off");
+  assert.deepEqual(changes, []);
+  update({fxQuality:"high"});
+  assert.equal(run(50, 240), "low");
+  assert.equal(run(16, 800), "high");
+});
+
+test("off keeps warning and loot meshes and restores visibility after drawing", () => {
+  const warning = {visible:true}, loot = {visible:true}, spark = {visible:true}, inactive = {visible:false};
+  const scene = {children:[warning, loot, spark, inactive]};
+  const visibility = () => scene.children.map(node => node.visible);
+  const renderer = {render() { assert.deepEqual(visibility(), [true,true,false,false]); }};
+  renderWithoutEffects({scene, keep:new WeakSet([warning,loot]), renderer});
+  assert.deepEqual(visibility(), [true,true,true,false]);
 });
 
 test("brief stalls, interruptions and changes to the FPS cap break a streak", () => {

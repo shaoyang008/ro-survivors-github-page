@@ -5,16 +5,35 @@ const weekdays="日一二三四五六";
 const siegeLabels={
   enabled:"開放公會戰",schedule:"排程",days:"開戰日",startMinute:"開戰時間",interval:"間隔（分）",duration:"每場（分）",
   hp:"水晶血量",regenDelay:"未受傷等待（秒）",regenInterval:"回血間隔（秒）",regenPercent:"每次回血（%）",
-  protection:"重生無敵（秒）",pvp:"玩家傷害（%）",respawn:"基礎復活（秒）",respawnStep:"每次增加（秒）",respawnMax:"復活上限（秒）",
+  protection:"重生無敵（秒）",pvp:"玩家傷害（%）",pvpBurst:"玩家單發傷害上限",pvpRefill:"上限每秒補回",respawn:"基礎復活（秒）",respawnStep:"每次增加（秒）",respawnMax:"復活上限（秒）",
   opening:"原城主開場加分",hold:"最後守城加分",
   rightMinute:"右旗開戰時間",rightDuration:"右旗時長（分）",
 };
+// Who each event has now (BOSS_MODES and BOSSES in the game's protocol).
+const maya={name:"蟻后",summons:"兵蟻"};
+const phreeoni={name:"皮里恩"};
+const bosses={world:maya,dungeon:phreeoni};
 const bossLabels={
-  enabled:"開放世界王",schedule:"排程",days:"開放日",times:"開放時刻",startMinute:"開戰時間",
-  interval:"間隔（分）",duration:"每場（分）",auto:"血量模式",hp:"固定血量",
+  enabled:"開放活動",schedule:"排程",days:"開放日",times:"開放時刻",startMinute:"開戰時間",
+  interval:"間隔（分）",duration:"每場（分）",auto:"血量模式",hp:"固定血量",crowd:"總血量",prizes:"獎品",
+  goal:"目標時間（分）",grow:"太快打完增加（%）",shrink:"太慢打完減少（%）",
+  rateFirst:"開場每秒上限（點）",rateMax:"最高每秒上限（點）",rateRamp:"升到最高（分）",
+  attack:"攻擊力（%）",size:"體型（%）",
+  casting:"出招頻率（%）",spread:"每幾人多震一個目標",spreadMax:"地震目標上限",bar:"鑽地血條厚度（%）",
 };
+// An older battle service does not know these rules, so they are neither shown
+// nor sent there. The last group needs the shared map.
+const tuningFields={goal:[1,120],grow:[0,300],shrink:[0,90]};
+const rateFields={rateFirst:[10,5000],rateMax:[10,5000],rateRamp:[1,120]};
+const strengthFields={
+  "boss-body":{attack:[10,5000],size:[50,250]},
+  "boss-casts":{casting:[50,200],spread:[1,100],spreadMax:[1,20],bar:[50,2000]},
+};
+const capFields={pvpBurst:[1,10000],pvpRefill:[1,10000]};
+const strengthRules=["crowd",...Object.values(strengthFields).flatMap(Object.keys)];
 const modes={now:"立即",next:"下一場",at:"指定時間",cancel:"取消排程"};
 const pad=n=>String(n).padStart(2,"0");
+const clock=s=>s%60?(s>60?Math.floor(s/60)+" 分 ":"")+s%60+" 秒":s/60+" 分鐘";
 const time=m=>pad(Math.floor(m/60))+":"+pad(m%60);
 const dayNames=mask=>[...weekdays].filter((_,i)=>mask&(1<<i)).join("、");
 const local=at=>new Date(at+8*3600000).toISOString().slice(0,16);
@@ -24,13 +43,15 @@ function format(key,value){
   if(key==="enabled")return value?"開放":"關閉";
   if(key==="schedule")return {repeat:"固定間隔",weekly:"指定星期",manual:"手動一場",dual:"雙場"}[value];
   if(key==="auto")return value?"自動":"固定";
+  if(key==="prizes")return value?"發放":"不發放";
+  if(key==="crowd")return value?"隨人數增加":"不隨人數變動";
   if(key==="times")return value.join("、");
   if(key==="days")return dayNames(value);
   if(key==="startMinute"||key==="rightMinute")return time(value);
   return String(value);
 }
 function summary(r){
-  if(!r.enabled)return "關閉"+("auto" in r?"世界王":"公會戰");
+  if(!r.enabled)return "auto" in r?"關閉活動":"關閉公會戰";
   if(r.schedule==="dual"){
     const range=(n,d)=>time(n)+"–"+(n+d>=1440?"隔日 ":"")+time((n+d)%1440);
     return (r.days===127?"每天":"週"+dayNames(r.days))+"　左旗 "+range(r.startMinute,r.duration)+"　右旗 "+range(r.rightMinute,r.rightDuration);
@@ -40,7 +61,7 @@ function summary(r){
   return slot+"，每場 "+r.duration+" 分鐘";
 }
 const errors={
-  same_minute:"同一分鐘內無法重開同一場世界王，請稍候再試。",
+  same_minute:"同一分鐘內無法重開同一場討伐，請稍候再試。",
   invalid:"請檢查數值與時段，每場不可互相重疊。",invalid_time:"請選擇未來一年內未使用的生效時間。",
   no_next:"沒有可用的下一場，或已有下一場排程。",full:"最多可保留 20 筆排程。",
   changed:"場次或設定已變更，請重新整理並核對後再送出。",rate:"操作太頻繁，請稍後再試。",
@@ -57,11 +78,11 @@ function button(text,run){
   return b;
 }
 export function warDashboard({rpc,denied}){
-  let boss=false,labels=siegeLabels;
+  let boss=null,labels=siegeLabels;
   const slots=document.getElementById("boss-slots"),add=document.getElementById("boss-add");
   function addSlot(value=""){
     const line=make("div",""),input=document.createElement("input");
-    input.type="time";input.value=value;input.required=true;input.setAttribute("aria-label","世界王開放時刻");
+    input.type="time";input.value=value;input.required=true;input.setAttribute("aria-label","開放時刻");
     const remove=button("移除",()=>{
       line.remove();dirty=true;hints();
     });
@@ -86,17 +107,28 @@ export function warDashboard({rpc,denied}){
   }
   for(const [group,limits] of Object.entries({
     metal:{hp:[100,10000000],protection:[0,600],regenDelay:[0,3600],regenInterval:[1,600],regenPercent:[0,100]},
-    combat:{pvp:[0,100],respawn:[1,300],respawnStep:[0,60],respawnMax:[1,600]},
+    combat:{pvp:[0,100],...capFields,respawn:[1,300],respawnStep:[0,60],respawnMax:[1,600]},
     points:{opening:[0,100],hold:[0,100]},
   })){
     for(const [name,[min,max]] of Object.entries(limits)){
       const label=make("label",labels[name]), input=document.createElement("input");
       Object.assign(input,{name,type:"number",min,max,step:1,required:true});
       label.append(input);
+      if(name in capFields)label.className="war-cap";
       el(group).append(label);
     }
   }
-  let endpoint,state,version,timer,intent,dirty=false,serial=0,posting=false;
+  for(const [group,limits] of Object.entries({"boss-goal":tuningFields,"boss-rate-fields":rateFields,...strengthFields})){
+    for(const [name,[min,max]] of Object.entries(limits)){
+      const label=make("label",bossLabels[name]),input=document.createElement("input");
+      Object.assign(input,{name,type:"number",min,max,step:1,required:true});
+      label.append(input);
+      document.getElementById(group).append(label);
+    }
+  }
+  const usedLabels=()=>Object.keys(labels).filter(k=>!boss&&!(k in capFields)||k in state.rules);
+  const estimate=()=>fields.crowd.checked?state.adaptivePart:state.adaptive;
+  let endpoint,state,version,timer,intent,tunable=false,dirty=false,serial=0,posting=false;
   function say(text="",error=false){
     el("status").textContent=text;
     el("status").toggleAttribute("data-error",error);
@@ -104,9 +136,12 @@ export function warDashboard({rpc,denied}){
   function readForm(){
     const r={};
     const dual=fields.schedule.value==="dual"&&!boss;
-    for(const k of Object.keys(labels)){
+    for(const k of usedLabels()){
       if(k==="rightMinute"||k==="rightDuration")continue;
-      if(k==="auto")r.auto=fields.hpMode.value==="auto";
+      if(k==="crowd"||k==="prizes")r[k]=fields[k].checked;
+      else if(k==="auto")r.auto=fields.hpMode.value==="auto";
+      // Not in use with a fixed HP: whatever was typed there does not count.
+      else if(k in tuningFields&&fields.hpMode.value!=="auto")r[k]=state.rules[k];
       else if(boss&&k==="hp")r.hp=fields.hpMode.value==="auto"?state.rules.hp:Number(fields.fixedHp.value);
       else if(k==="times")r.times=[...slots.querySelectorAll("input")].map(n=>n.value).filter(Boolean).sort();
       else if(k==="enabled")r[k]=fields.enabled.checked;
@@ -131,13 +166,30 @@ export function warDashboard({rpc,denied}){
     fields.leftDuration.value=dual?r.duration:30;
     fields.rightTime.value=time(dual?r.rightMinute:1380);
     fields.rightDuration.value=dual?r.rightDuration:30;
-    for(const k of Object.keys(labels)){
-      if(k==="rightMinute"||k==="rightDuration")continue;
+    const strong=!!boss&&strengthRules.every(k=>k in state.rules);
+    tunable=!!boss&&Object.keys({...tuningFields,...rateFields}).every(k=>k in state.rules);
+    for(const [id,shown] of [["boss-crowd",strong],["boss-rate",tunable],["boss-strength",strong],["boss-map",strong&&boss==="world"],["boss-prizes",!!boss&&"prizes" in state.rules]]){
+      const part=document.getElementById(id);
+      part.hidden=!shown;
+      for(const input of part.querySelectorAll("input"))input.disabled=!shown;
+    }
+    const capped=!boss&&"pvpBurst" in state.rules;
+    for(const label of form.querySelectorAll(".war-cap")){
+      label.hidden=!capped;
+      label.querySelector("input").disabled=!capped;
+    }
+    // Drafts from the history may be older than the strength or player cap rules.
+    if(boss)r={...state.rules,...r};
+    else if(capped)r={pvpBurst:state.rules.pvpBurst,pvpRefill:state.rules.pvpRefill,...r};
+    fields.crowd.checked=!!r.crowd;
+    fields.prizes.checked=r.prizes!==false;
+    for(const k of usedLabels()){
+      if(k==="rightMinute"||k==="rightDuration"||k==="crowd"||k==="prizes")continue;
       if(k==="times"){
         slots.replaceChildren();
         r.times.forEach(t=>addSlot(t));
       }else if(k==="auto")fields.hpMode.value=r.auto?"auto":"fixed";
-      else if(boss&&k==="hp")fields.fixedHp.value=r.auto?state.adaptive:r.hp;
+      else if(boss&&k==="hp")fields.fixedHp.value=r.auto?estimate():r.hp;
       else if(k==="enabled")fields.enabled.checked=r[k];
       else if(k==="days")days.forEach(box=>{box.checked=!!(r.days&Number(box.value));});
       else if(k==="startMinute")fields.startTime.value=time(r[k]);
@@ -183,10 +235,25 @@ export function warDashboard({rpc,denied}){
     for(const b of slots.querySelectorAll("button"))b.disabled=slots.children.length<=1;
     if(boss){
       fields.fixedHp.disabled=r.auto;
-      document.getElementById("boss-hp-label").textContent=r.auto?"自動預估血量":"全服固定血量";
-      document.getElementById("boss-health-hint").textContent=r.auto?
-        "依討伐結果自動調整下一場的全服血量。切回自動時，本場血量維持不變。":
-        "固定值套用於每一場。進行中改血量會保留剩餘百分比和已累積的貢獻。";
+      document.getElementById("boss-hp-label").textContent=(r.crowd?"每人":r.auto?"":"全服")+(r.auto?"自動預估血量":"固定血量");
+      document.getElementById("boss-health-hint").textContent=(r.auto?
+        "依討伐結果自動調整下一場的"+(r.crowd?"每人":"全服")+"血量。切回自動時，本場血量維持不變。":
+        "固定值套用於每一場。進行中改血量會保留剩餘百分比和已累積的貢獻。")+
+        (r.crowd?"總血量是每人血量乘以參加人數。打滿 1,000 點才算一人，加入時依剩餘比例增加。":"")+
+        (!!r.crowd!==!!state.rules.crowd&&state.open?"切換計算方式從下一場開始，本場維持原本的算法。":"");
+      const tuning=document.getElementById("boss-tuning");
+      tuning.hidden=!tunable||!r.auto;
+      for(const input of tuning.querySelectorAll("input"))input.disabled=tuning.hidden;
+      if(tunable)document.getElementById("boss-tuning-hint").textContent=
+        "不到 "+clock(r.goal*54)+"打完，下一場 +"+r.grow+"%。"+clock(r.goal*54)+"到 "+clock(r.goal*60)+"之間打完不變。超過才打完 −"+r.shrink+
+        "%，時間到沒打完則依剩餘血量減少，最多 −"+r.shrink+"%。"+
+        (r.goal>=r.duration?"目標時間不短於每場時間，打得完的場次都會加血。":"");
+      if(tunable)document.getElementById("boss-rate-hint").textContent=
+        "開場每人每秒最多 "+r.rateFirst+" 點，平均升到 "+r.rateRamp+" 分鐘後的 "+r.rateMax+" 點。超過的傷害不扣王的血量，也不列入排行。";
+      fields.rateFirst.setCustomValidity(tunable&&r.rateFirst>r.rateMax?"開場上限不能高於最高上限。":"");
+      if(boss==="world"&&"bar" in r)document.getElementById("boss-map-hint").textContent=
+        "地震目標："+[1,20,50,100].map(n=>n+" 人時 "+Math.min(r.spreadMax,1+Math.floor(n/(r.spread||1)))+" 個").join("、")+
+        "。血條厚度以每位正在攻擊的玩家一條為 100，越厚越久才鑽地一次，不影響總血量。";
     }
     el("repeat").hidden=!repeat;
     el("schedule-explanation").textContent=manual?"只開一場。結束後可再次套用，手動開戰。":
@@ -227,9 +294,9 @@ export function warDashboard({rpc,denied}){
     el("round").textContent=data.open?display(live.start)+" – "+(local(live.end).slice(0,10)===local(live.start).slice(0,10)?display(live.end).slice(11):display(live.end))+"　"+live.players+" 人":
       data.nextStart?"下場 "+display(data.nextStart):"尚未安排下一場";
     if(boss){
-      el("owner").textContent="蟻后　"+(data.rules.auto?"自動血量":"固定血量");
+      el("owner").textContent=bosses[boss].name+"　"+(data.rules.auto?"自動血量":"固定血量");
       el("hp").textContent=data.open?"全服血量　"+live.left.toLocaleString("zh-TW")+" / "+live.max.toLocaleString("zh-TW"):
-        "預計血量　"+data.pool.toLocaleString("zh-TW");
+        (data.rules.crowd?"預計每人血量　":"預計血量　")+data.pool.toLocaleString("zh-TW");
     }else{
       const side=data.open?data.castle:data.nextCastle;
       if(side)el("round").textContent=(side==="left"?"左旗　":"右旗　")+el("round").textContent;
@@ -255,7 +322,7 @@ export function warDashboard({rpc,denied}){
       if(job.due)item.append(make("p","指定生效 "+display(job.due)));
       if(job.rules){
         const details=make("details","");
-        const changed=Object.keys(labels).filter(k=>String(job.rules[k])!==String(job.prior[k]));
+        const changed=usedLabels().filter(k=>String(job.rules[k])!==String(job.prior[k]));
         details.append(make("summary",summary(job.rules)));
         for(const k of changed)details.append(make("p",labels[k]+"　"+format(k,job.prior[k])+" → "+format(k,job.rules[k])));
         item.append(details,button("還原變更前設定",()=>loadDraft(job.prior)));
@@ -307,11 +374,13 @@ export function warDashboard({rpc,denied}){
     if(mode==="at"&&(!due||due<=state.now))return say(errors.invalid_time,true);
     const cmd={mode,version,rules,due};
     if(!rules.enabled&&mode==="now"&&state.open)cmd.confirmCancel=boss?state.event.id:state.start;
-    const changed=Object.keys(labels).filter(k=>String(rules[k])!==String(state.rules[k])).map(k=>
+    const changed=usedLabels().filter(k=>String(rules[k])!==String(state.rules[k])).map(k=>
       labels[k]+"　"+format(k,state.rules[k])+" → "+format(k,rules[k]));
     ask(cmd,(mode==="at"?display(due)+"（台灣時間）":modes[mode])+"套用？",impact(rules,mode),
       [summary(rules),...changed,"將套用整份設定，其他已排定的變更仍會執行。"]);
   };
+  // A pool for everyone and a part for each hunter are far apart: start from the right one.
+  fields.crowd.onchange=()=>{fields.fixedHp.value=estimate();hints();};
   el("confirm-form").onsubmit=e=>{e.preventDefault();dialog.close();void run(intent);};
   el("back").onclick=()=>dialog.close();
   el("reset").onclick=()=>{fill(state.rules);dirty=false;say();};
@@ -322,18 +391,26 @@ export function warDashboard({rpc,denied}){
     dirty=posting=false;form.inert=false;form.hidden=true;form.reset();
     for(const name of ["status","round","owner","hp","queue","history","changes","impact","question","synced"])el(name).replaceChildren();
   }
-  return {close,open(url,isBoss=false){
+  return {close,open(url,mode=null){
     close();
-    boss=isBoss;labels=boss?bossLabels:siegeLabels;
+    boss=mode;labels=boss?bossLabels:siegeLabels;
+    const isBoss=!!boss;
     const dualOption=fields.schedule.querySelector('[value="dual"]');
-    dualOption.disabled=dualOption.hidden=boss;
+    dualOption.disabled=dualOption.hidden=isBoss;
     for(const section of form.querySelectorAll(".siege-only")){
-      section.hidden=boss;
-      for(const input of section.querySelectorAll("input"))input.disabled=boss;
+      section.hidden=isBoss;
+      for(const input of section.querySelectorAll("input"))input.disabled=isBoss;
     }
+    if(boss){document.getElementById("boss-name").textContent=bosses[boss].name;document.getElementById("boss-summons").textContent=bosses[boss].summons?"，召喚的"+bosses[boss].summons+"不受影響":"";}
     document.getElementById("boss-health").hidden=!boss;
+    for(const id of ["boss-tuning","boss-rate","boss-strength","boss-map","boss-prizes"]){
+      const part=document.getElementById(id);
+      part.hidden=true;
+      for(const input of part.querySelectorAll("input"))input.disabled=true;
+    }
+    fields.crowd.disabled=!boss;
     fields.fixedHp.disabled=!boss;
-    el("title").textContent=boss?"世界王管理":"公會戰管理";
+    el("title").textContent=boss==="world"?"世界王管理":boss?"副本王管理":"公會戰管理";
     el("enabled").textContent=labels.enabled;
     fields.duration.min=boss?1:5;
     endpoint=url;el("open").textContent="讀取中…";

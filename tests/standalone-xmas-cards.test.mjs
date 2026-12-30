@@ -127,8 +127,8 @@ test("Christmas Orc reduces damage below 40% HP, also with no attacker", () => {
   game.pvp = {};
   assert.equal(xmasCardResistance(game), 0);
   // The reduction is added inside monsterCardResistance, so the damage-reduction cap still applies.
-  assert.match(main, /const lowHpGuard = xmasCardResistance\(this\);\s*const info = jr\[attacker\?\.def\?\.id\];\s*if \(!info\) return lowHpGuard;/);
-  assert.match(main, /reduction=Math\.min\(cap,this\.stats\.damageReduction\+[^;]*this\.monsterCardResistance\(t\)\)/);
+  assert.match(main, /const lowHpGuard = xmasCardResistance\(this\);\s*const info = jr\[attacker\?\.def\?\.id\];[\s\S]{0,200}?return lowHpGuard \+/);
+  assert.match(main, /reduction=Math\.min\(cap,this\.stats\.damageReduction\+[^;]*this\.monsterCardResistance\(t,fire\)\)/);
 });
 
 test("Marin chills and Christmas Goblin slows on hit, bosses for half as long", () => {

@@ -23,7 +23,7 @@ function fixture({ stage = "pyramid", mobDmg = 1, t3Boss = false } = {}) {
   const context = {
     Q: def => { definitions[def.id] = def; }, Xe: definitions,
     pyO: PYRAMID_WAVES,
-    tb: 120, fr: 1e12, rM: 0, lM: 1, H: { music() {} }, d: text => text,
+    tb: 120, fr: 1e12, rM: 0, lM: 1, H: { music() {} }, Be: { lang: "es" }, d: text => text,
     qj: () => ({ hp: 1, damage: 1, gems: 1 }),
     restoreBossFury, restorePyramidCombat, pyramidStateAdapters: {},
     um: class {

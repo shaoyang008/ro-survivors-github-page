@@ -42,6 +42,11 @@ export function accountQuery(client, owner, operation, value) {
       if (typeof value === "string")
         return client.from("ro_cloud_history").select(metadata + ",save").eq("owner_id", owner)
           .eq("revision", value).maybeSingle();
+      break;
+    case "copies":
+      if (typeof value === "string")
+        return client.from("ro_cloud_history").select("revision").eq("owner_id", owner)
+          .eq("save->>uploadId", value);
   }
   throw new Error("Unsupported account operation");
 }

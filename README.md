@@ -48,6 +48,10 @@ Mochi 是 RO Survivors 的私人伺服器 fork。我們希望持續跟進 upstre
 
 來源優先序：**當前完整 checkout / 實際部署檔案 > 相同 HEAD 的完整 installer payload > 歷史 snapshot > audit excerpts / handoff**。若手上只有舊 bundle 或不完整 diff，先取得當前相關檔案。不從 MMORPG 的官方機制推斷 Survivors 的實作。
 
+## 2026-12-29 upstream integration
+
+合併基準：Mochi `845ae9b`、upstream 2.15.1 `1aace0c7`、共同祖先 `476b0e5`。完整原版玩家與自架文件請參閱 [upstream README](https://github.com/Unknown-ai-game/ro-survivors-github-page/blob/1aace0c70d6a85e83bcc78a1067e7c47263dd220/README.md)。本分支保留 Mochi 工程契約與私人 JSON backend；整合期間不得部署，直到 runtime、存檔、組隊、素材生成與相容性驗證完成。
+
 ## 3. Code map
 
 **技能與天賦開發請先讀 [Mochi Skills 開發指南](ro-survivors-frontend-2026-12-02/mochi-skills/README.md)**。該文件是 Phase 1–4 模組化後的現行開發入口，本 README 保留跨系統工程契約。

@@ -37,8 +37,12 @@ async function matchesHash(response, expected) {
 // A first visit has just requested most of the shell. A URL alone does not
 // establish freshness (even a build/*.js path may keep its old name).
 async function verifiedResponse(url, expected) {
+  const target = new URL(url, SCOPE);
   for (const cache of expected ? ['force-cache', 'reload'] : ['reload']) {
-    const response = await fetch(new Request(url, { cache, priority: 'low' }));
+    // A CDN can serve the same stale bytes on reload. Version only the retry,
+    // even for fixes that keep the same release number.
+    if (cache === 'reload' && expected) target.searchParams.set('v', expected);
+    const response = await fetch(new Request(target, { cache, priority: 'low' }));
     if (!response.ok) {
       if (cache === 'reload') throw new Error(url + ': ' + response.status);
       continue;
@@ -140,19 +144,31 @@ async function collisionModule(req) {
 // While another deployment installs, keep this worker's manifest paired with
 // its verified packs. An incomplete deployment must not poison offline reload.
 const MANIFEST_HASH = PRECACHE.find(([file]) => file === 'assets/manifest.json')?.[2];
-async function networkFirst(req, cacheName) {
+async function manifest(req) {
+  // Only these exact bytes are accepted, so a verified copy needs no request.
+  const hit = await cached(await openCache(ASSETS), req, { ignoreVary: true });
+  if (MANIFEST_HASH && hit && await matchesHash(hit, MANIFEST_HASH).catch(() => false)) return hit;
+  return networkFirst(req, ASSETS, res => matchesHash(res, MANIFEST_HASH));
+}
+
+// A stalled mobile request neither fails nor finishes. Reloading while it is
+// pending makes WebKit bypass this worker and download the whole game again.
+const NETWORK_WAIT = 3000;
+async function networkFirst(req, cacheName, valid) {
   const cache = await openCache(cacheName);
+  const hit = await cached(cache, req, { ignoreVary: true });
+  const controller = new AbortController();
+  const timer = hit && setTimeout(() => controller.abort(), NETWORK_WAIT);
   try {
-    const res = await fetch(req, { cache: 'no-store' });
-    if (res.status !== 200 || !await matchesHash(res, MANIFEST_HASH)) {
-      return (await cached(cache, req, { ignoreVary: true })) || res;
-    }
+    const res = await fetch(req, { cache: 'no-store', signal: controller.signal });
+    if (res.status !== 200 || !await valid(res)) return hit || res;
     store(cache, req, res.clone());
     return res;
   } catch (err) {
-    const hit = await cached(cache, req, { ignoreVary: true });
     if (hit) return hit;
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -184,7 +200,13 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.pathname === SCOPE.pathname + 'assets/manifest.json') {
-    e.respondWith(networkFirst(req, ASSETS));
+    e.respondWith(manifest(req));
+    return;
+  }
+  // Public letters can arrive between game releases. Fall back to the last
+  // list when offline or when a host returns an HTML error page.
+  if (url.pathname === SCOPE.pathname + 'mail.json') {
+    e.respondWith(networkFirst(req, SHELL, async res => Array.isArray(await res.clone().json())));
     return;
   }
   if (url.pathname === SCOPE.pathname + COLLISION) {
@@ -193,6 +215,11 @@ self.addEventListener('fetch', (e) => {
   }
   if (url.pathname.startsWith(SCOPE.pathname + 'assets/')) {
     e.respondWith(cacheFirst(req, ASSETS, ASSETS));
+    return;
+  }
+  // MOD art carries its own version in the address and is kept once it has been seen.
+  if (url.pathname.startsWith(SCOPE.pathname + 'extensions/') && url.pathname.includes('/art/')) {
+    e.respondWith(cacheFirst(req, ASSETS));
     return;
   }
   e.respondWith(caches.match(req, { cacheName: SHELL, ignoreSearch: true, ignoreVary: true }).catch(() => undefined).then((r) => r || fetch(req)));

@@ -47,6 +47,14 @@
 .party-members li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; padding: 4px 0; border-bottom: 1px solid #bdcbe1; }
 .party-members strong { overflow-wrap: anywhere; }
 .party-members span { flex-shrink: 0; }
+.party-members .party-leader { color: #2f4e85; }
+.party-members .party-leader::before { content: "★ "; color: #ae7406; }
+.party-members .party-ready { color: #206446; }
+.party-members .party-ready::before { content: "✓ "; }
+.party-members .party-waiting { color: #586881; }
+.party-members .party-offline { color: #8c3d26; }
+.party-members .party-remove { margin: 0 0 0 8px; min-height: 34px; color: #8c3d26; font-size: 13px; }
+.party-members .party-remove.armed { border-color: #a8442a; background: linear-gradient(#c4583b, #a8442a); color: #fff; }
 .party-members small, .party-members .party-empty { color: #445878; font-size: 13px; }
 #npc-options .party-action, #npc-options .town-captain-action, #town-party { min-height: 42px; color: #263b56; background: linear-gradient(#f9fbff, #dce6f7); }
 #npc-options .town-captain-action.town-captain-primary { color: #fff; background: linear-gradient(#3b65ac, #2f4e85); }
@@ -60,7 +68,7 @@
 #npc-options .party-row { display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; }
 #npc-options .party-row + .party-row { margin-top: 4px; }
 #npc-options .party-row .party-action { flex: 1 1 0; min-width: 0; margin: 0; padding: 6px 10px; white-space: nowrap; }
-#npc-options .party-row-pvp .party-action { min-height: 44px; }
+#npc-options .party-row-pvp .party-action { min-height: 44px; padding-inline: 4px; white-space: normal; text-wrap: balance; }
 #npc-options .party-row-main .party-action { min-height: 48px; font-size: 16px; letter-spacing: .04em; }
 #npc-options .party-action.party-primary { color: #fff; background: linear-gradient(#5f86d6, #3b65ac 55%, #2f4e85); border-color: #2a4479; text-shadow: 0 1px 0 #1d2d57; box-shadow: 0 2px #2a4479, inset 0 1px #ffffff66; }
 #npc-options .party-action.party-primary:active:not(:disabled) { box-shadow: 0 0 #2a4479, inset 0 1px #ffffff66; }
@@ -194,7 +202,7 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
 
 /* Classic party window: south gate only, bottom right, collapsible to its title bar. */
 /* standalone-party-window.js moves it clear of the open chat and top controls and caps its height. */
-#town-party-window { position: absolute; z-index: 2; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); width: 248px; border-radius: 8px; pointer-events: auto; color: #263b56; display: flex; flex-direction: column; }
+#town-party-window { position: absolute; z-index: 2; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); width: 260px; border-radius: 10px; pointer-events: auto; color: #263b56; display: flex; flex-direction: column; }
 #town-party-window[hidden] { display: none; }
 #town-party-window .ro-title { flex: none; }
 #town-party-window .pw-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -204,37 +212,88 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
 #town-party-window .pw-toggle { flex: none; width: 28px; height: 24px; padding: 0; border: 1px solid #2f4a8a; border-radius: 4px; background: linear-gradient(#f9fbff, #cfdcf3); color: #263b56; font-size: 13px; font-weight: 800; line-height: 1; box-shadow: inset 0 1px #fff; }
 #town-party-window .pw-toggle:hover { filter: brightness(1.05); }
 #town-party-window .pw-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-#town-party-window .pw-body { background: #f4f7fc; }
-.pw-members { list-style: none; margin: 0; padding: 2px 8px; }
-.pw-member { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-areas: "leader name state" ". job state"; column-gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid #d3dbef; }
-.pw-member:last-child { border-bottom: none; }
-.pw-leader { grid-area: leader; color: #c98a10; font-size: 12px; text-align: center; text-shadow: 0 1px #fff; }
-.pw-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
-.pw-name small { margin-left: 2px; color: #445878; font-size: 12px; font-weight: 700; }
-.pw-job { grid-area: job; color: #445878; font-size: 12px; line-height: 1.3; }
-.pw-state { grid-area: state; padding: 1px 7px; border: 1px solid #b8c6dd; border-radius: 999px; background: #fff; color: #445878; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.pw-state[data-state="ready"] { border-color: #6fb08d; background: #e6f5ec; color: #206446; }
-.pw-state[data-state="offline"] { border-color: #d6a08f; background: #fbece7; color: #8c3d26; }
+#town-party-window .pw-body { background: #f9fbff; }
+.pw-members { list-style: none; margin: 0; padding: 0; }
+.pw-member {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 72px;
+  grid-template-areas: "portrait name state" "portrait job state";
+  align-items: center;
+  gap: 1px 8px;
+  min-height: 48px;
+  padding: 6px 10px;
+  line-height: 1.25;
+  font-size: 14px;
+}
+.pw-member + .pw-member { border-top: 1px solid #dce4f3; }
+.pw-member.is-me { background: #eaf2ff; box-shadow: inset 3px 0 #527eca; }
+.pw-member.is-me .pw-name { color: #244983; }
+.pw-portrait {
+  grid-area: portrait; display: grid; place-items: center; width: 100%; aspect-ratio: 1;
+  overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #fff, #e5edff 55%, #c1d2ee);
+  box-shadow: 0 0 0 1px #b2c4e2; color: #486aa3; font-weight: 700;
+}
+.pw-portrait canvas { display: block; width: 100%; height: 100%; }
+.pw-portrait .pw-closeup { transform: scale(1.2); }
+.pw-member.offline .pw-portrait { filter: grayscale(1); opacity: .7; }
+.pw-name, .pw-job { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pw-name { grid-area: name; align-self: end; font-weight: 800; }
+.pw-name small { color: #486aa3; font-size: 11px; font-weight: 600; }
+.pw-job { grid-area: job; align-self: start; color: #536886; font-size: 12px; }
+.pw-state {
+  grid-area: state; display: flex; align-items: center; justify-content: flex-end; gap: 5px;
+  color: #586c85; font-size: 12px; font-weight: 700; text-align: right; overflow-wrap: anywhere;
+}
+.pw-leader { color: #c48713; font-size: 13px; }
+.pw-job .pw-leader { margin-right: 3px; }
+.pw-state[data-state="leader"] { color: #8d5a0f; }
+.pw-state[data-state="ready"] { color: #18714e; }
+.pw-state[data-state="ready"]::before {
+  content: ""; flex: none; width: 5px; height: 9px; border: solid currentColor;
+  border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+}
+.pw-state[data-state="waiting"]::before {
+  content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #8596b0;
+}
+.pw-state[data-state="hunting"] { color: #775312; }
+.pw-state[data-state="offline"] { color: #963d2a; }
 .pw-member.offline .pw-name, .pw-member.offline .pw-job { color: #6c7896; }
-.pw-state.pw-ready { min-height: 26px; padding: 2px 10px; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
-.pw-state.pw-ready[data-state="waiting"] { border-color: #2f4e85; background: linear-gradient(#3b65ac, #2f4e85); color: #fff; box-shadow: inset 0 1px rgba(255,255,255,.25); }
-.pw-state.pw-ready:hover:not(:disabled) { filter: brightness(1.06); }
-.pw-state.pw-ready:focus-visible { outline: 2px solid #385da5; outline-offset: 2px; }
-.pw-state.pw-ready:disabled { border-color: #c9d2e2; background: #e3e9f4; color: #617087; cursor: default; filter: none; }
-.pw-member.is-me .pw-name { color: #1d3478; }
-.pw-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px; padding: 4px 8px 6px; border-top: 1px solid #d3dbef; background: #eaeff9; }
-.pw-trip { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #445878; font-size: 12px; }
-.pw-footer .ro-btn.small { flex: none; margin: 0; min-height: 30px; color: #263b56; font-size: 12px; }
-.pw-actions { display: flex; flex: 1 1 100%; justify-content: flex-end; gap: 6px; }
-.pw-footer .ro-btn.pw-leave { margin-right: auto; color: #8c3d26; }
+.pw-footer {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px;
+  padding: 8px 9px 10px; background: #eef3fc; border-top: 1px solid #cdd9ef;
+}
+.pw-trip, .pw-blocked { overflow-wrap: anywhere; font-size: 12px; line-height: 1.4; color: #3f5579; }
+.pw-trip { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.pw-trip:not(:empty)::before {
+  content: ""; flex: none; height: 11px; width: 11px; box-sizing: border-box; margin: 0 2px;
+  background: #5374ac; border-radius: 50% 50% 50% 0; transform: translateY(-1px) rotate(-45deg);
+  background-image: radial-gradient(circle, #eef3fc 2px, transparent 2.5px);
+}
+.pw-blocked { color: #8c3d26; }
+.pw-footer [hidden], .pw-trip:empty { display: none; }
+.pw-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.pw-footer .ro-btn.small {
+  margin: 0; min-width: 0; min-height: 36px; padding: 4px 2px; border-radius: 7px;
+  font-size: 13px; font-weight: 700; line-height: 1.25; white-space: normal; overflow-wrap: anywhere;
+  color: #2c4572;
+}
+.pw-footer .ro-btn:focus-visible { outline: 2px solid #385da5; outline-offset: 1px; }
+.pw-footer .ro-btn.pw-leave { color: #9e4636; }
 .pw-footer .ro-btn.pw-leave.armed { border-color: #a8442a; background: linear-gradient(#c4583b, #a8442a); color: #fff; }
+.pw-footer .ro-btn.pw-primary {
+  background: linear-gradient(#5c84d2, #365ca3); color: #fff; border-color: #32599e;
+  box-shadow: 0 2px #274582, inset 0 1px #ffffff44;
+}
+.pw-footer .ro-btn.pw-primary[aria-pressed="true"] { color: #235094; background: #f9fbff; border-color: #799adb; box-shadow: 0 2px #b2c5e8; }
+.pw-footer .ro-btn.pw-primary:disabled { background: #dde5f3; border-color: #becbe1; color: #586c8a; box-shadow: 0 2px #c3cfe4; opacity: 1; }
+.pw-footer .ro-btn.pw-rejoin { border-color: #20623f; background: linear-gradient(#2b7a54, #20623f); color: #fff; }
 #town-party-window.collapsed { width: auto; min-width: 168px; max-width: 248px; }
 #town-party-window .ro-title { cursor: pointer; user-select: none; -webkit-user-select: none; }
 @media (max-width: 600px) {
   /* Phones: docked under the minimap (standalone-party-window.js sets top and
      max-height), so the bottom row stays free for the NPC prompt and chat.
      Same weight as the minimap: light frame, small title, tight rows. */
-  #town-party-window { top: 60px; bottom: auto; right: max(8px, env(safe-area-inset-right)); width: min(204px, calc(100vw - 16px)); border-radius: 10px; box-shadow: 0 0 0 2px #ffffff59, 0 3px 10px #0006; -webkit-tap-highlight-color: transparent; }
+  #town-party-window { top: 60px; bottom: auto; right: max(8px, env(safe-area-inset-right)); width: min(222px, calc(100vw - 16px)); border-radius: 10px; box-shadow: 0 0 0 2px #ffffff59, 0 3px 10px #0006; -webkit-tap-highlight-color: transparent; }
   #town-party-window .ro-title { min-height: 34px; box-sizing: border-box; gap: 4px; padding: 0 0 0 10px; font-size: 12px; letter-spacing: 0; }
   #town-party-window .ro-title::before { width: 6px; height: 6px; margin-right: 1px; }
   /* The toggle becomes a chevron; the whole title bar is its tap target. */
@@ -242,18 +301,14 @@ body.in-standalone-party-battle #picker .pk-ribbon span { top: 10px; right: -40p
   #town-party-window .pw-toggle::before { content: ""; display: inline-block; width: 7px; height: 7px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(2px) rotate(-135deg); filter: drop-shadow(1px 1px 0 #1d2d57); }
   #town-party-window .pw-toggle[aria-expanded="false"]::before { transform: translateY(-2px) rotate(45deg); }
   #town-party-window .pw-toggle:focus-visible { outline-offset: -3px; }
-  .pw-members { padding: 0 8px; }
-  .pw-member { grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 5px; padding: 4px 0; font-size: 13px; line-height: 1.3; }
-  .pw-leader { font-size: 11px; }
-  .pw-name small { font-size: 11px; }
+  .pw-member { grid-template-columns: 32px minmax(0, 1fr) 58px; column-gap: 6px; min-height: 45px; padding: 5px 9px; font-size: 13px; }
   .pw-job { font-size: 11px; }
-  .pw-state { padding: 1px 6px; font-size: 11px; }
-  .pw-state.pw-ready { min-height: 32px; padding: 2px 10px; font-size: 12px; }
-  .pw-footer { gap: 4px; padding: 4px 6px 6px; }
-  .pw-trip { font-size: 11px; }
-  .pw-actions { gap: 4px; }
-  .pw-footer .ro-btn.small { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 2px 6px; }
-  .pw-footer .ro-btn.pw-leave { margin-right: 0; }
+  .pw-footer { padding: 7px 8px 9px; }
+  .pw-actions { gap: 5px; }
+  .pw-footer .ro-btn.small { min-height: 38px; font-size: 12px; padding-inline: 1px; }
+  .pw-footer .ro-btn.small:lang(zh) { font-size: 13px; }
+  .pw-footer .ro-btn.small:lang(ja) { font-size: 11px; }
+  .pw-state:lang(ja), .pw-state:lang(pt) { font-size: 11px; gap: 3px; }
   /* Collapsed: a one-line chip exactly as wide as the minimap above it. */
   #town-party-window.collapsed { width: 98px; min-width: 0; max-width: none; border-radius: 9px; }
   #town-party-window.collapsed .ro-title { gap: 0; padding-left: 8px; border-bottom: 0; font-size: 11px; }
@@ -503,8 +558,8 @@ html.touch #hud > #run-party { left: max(12px, env(safe-area-inset-left)); top: 
   html.touch #hud > #run-party { top: calc(max(10px, env(safe-area-inset-top)) + 68px); }
 }
 /* One shown teammate row is 44px tall plus the 6px gap. */
-#hud:has(> #run-party > .rp-row:not([hidden])) > #buffs { translate: 0 50px; }
-#hud:has(> #run-party > .rp-row:not([hidden]) ~ .rp-row:not([hidden])) > #buffs { translate: 0 100px; }
+#hud:has(> #run-party > .rp-row:not([hidden])) > #buffs { translate: 0 var(--party-buff-offset,50px); }
+#hud:has(> #run-party > .rp-row:not([hidden]) ~ .rp-row:not([hidden])) > #buffs { translate: 0 var(--party-buff-offset,100px); }
 
 /* Chosen-party challenges reuse the native invitation window. */
 #town-pvp-challenge { position: fixed; z-index: 50; right: max(12px, env(safe-area-inset-right)); top: clamp(12px, 25vh, 270px); width: min(360px, calc(100vw - 24px)); max-height: calc(100dvh - clamp(12px, 25vh, 270px) - 12px); overflow-y: auto; box-sizing: border-box; color: #263b56; pointer-events: auto; }
@@ -541,4 +596,142 @@ body:has(#pvp-scoreboard.duel-panel) #timer-box .hud-chips { display: none; }
   body:has(#picker:not(.hidden)) #pvp-scoreboard.duel-panel {
     top: 190px; right: 10px; max-height: calc(100dvh - 200px); overflow-y: auto;
   }
+}
+
+/* Raid lobbies show occupied seats, with the remaining capacity in the heading. */
+body:has(#npc-dialog:not(.hidden) .raid-lobby) #town-party-window { visibility:hidden }
+.standalone-party.raid-lobby { gap:7px }
+.raid-roster-title {
+  display:flex; justify-content:space-between; align-items:center;
+  color:#385789; font-size:13px; font-weight:800;
+}
+.raid-lobby .party-members li { min-height:29px; padding:2px 0; font-size:14px }
+.raid-lobby .party-members strong { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.raid-lobby .party-members span { font-size:13px }
+#town-party-window.raid-roster .pw-member { min-height: 38px; padding-block: 3px; font-size: 13px; }
+#town-party-window .pw-tank { color:#295ba2; font-weight:800 }
+#town-party-window.raid-roster .pw-name small { display:none }
+#town-party-window.raid-roster .is-me .pw-name { color:#295ba2 }
+
+/* Four compact rows occupy the same corner as the two original portraits. */
+#hud #run-party.raid-compact { width:188px; gap:4px }
+#run-party.raid-compact .rp-row {
+  position:relative; isolation:isolate; gap:5px; overflow:hidden; box-sizing:border-box;
+  height:26px; padding:0 6px; border-radius:5px; border:1px solid #687d9c;
+  background:#101e35f2; color:white; font-size:12px; font-weight:700;
+  text-shadow:0 1px 2px #000; box-shadow:0 1px 2px #0005;
+}
+#run-party.raid-compact b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#run-party.raid-compact small { margin-left:auto; color:#e0ecff; font-weight:500; font-size:11px; flex:none }
+#run-party.raid-compact span { margin-left:auto; font-variant-numeric:tabular-nums; flex:none }
+#run-party.raid-compact span:empty { display:none }
+/* Darken each health band behind the name, keeping its overhead counterpart bright. */
+.raid-compact .rp-row, .raid-ally { --raid-hp:#63df9c; --raid-name-fill:#126c4a }
+.raid-compact [data-health=wounded], .raid-ally[data-health=wounded] { --raid-hp:#ffcf56; --raid-name-fill:#895b06 }
+.raid-compact [data-health=low], .raid-ally[data-health=low] { --raid-hp:#ff6d66; --raid-name-fill:#ad2939 }
+.run-mate.raid-ally:not(.down) i span { background:var(--raid-hp) }
+#run-party.raid-compact i {
+  position:absolute; inset:0; z-index:-1; pointer-events:none;
+}
+#run-party.raid-compact i::before, #run-party.raid-compact i::after {
+  content:""; position:absolute; inset:0 auto 0 0; width:var(--raid-fill, 0%);
+}
+/* A lost segment lingers briefly behind the live fill. Healing covers it immediately. */
+#run-party.raid-compact i::before { background:#823544; transition:width .28s ease-out .2s }
+#run-party.raid-compact i::after { background:linear-gradient(#ffffff18,transparent 45%,#0002),var(--raid-name-fill) }
+#run-party.raid-compact .rp-row:not(.down) i::after { min-width:2px }
+#run-party.raid-compact .down i::before { content:none }
+@media (prefers-reduced-motion:reduce) {
+  #run-party.raid-compact i::before { content:none }
+}
+#run-party.raid-compact [data-health=low] { border-color:#ff8b86 }
+#run-party.raid-compact .targeted { border-color:#ff4b3e }
+#run-party.raid-compact .raid-tank small { color:#ffe3a7; font-weight:800 }
+#run-party.raid-compact .down { --raid-name-fill:#805111; background:#632433f2; border-color:#ff958e }
+#run-party.raid-compact .down small { display:none }
+#hud:has(> #run-party.raid-compact) { --party-buff-offset:122px }
+.raid-ally.stacked:not(.down) { visibility:hidden }
+.raid-ally:not(.down) b { font-size:11px; max-width:9em; overflow:hidden; text-overflow:ellipsis }
+#dark-lord-raid > div > span, #dark-lord-raid > div > strong {
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#dark-lord-raid > div { flex-wrap:nowrap }
+#dark-lord-raid > div > strong { flex-shrink:0; max-width:73% }
+#dark-lord-raid header progress { min-width:0 }
+/* Keep the raid status clear of the extra button below the desktop clock. */
+@media (min-width:721px) and (min-height:501px) {
+  #hud:has(#bank-btn:not(.hidden)) #dark-lord-raid { top:110px }
+}
+@media (max-width:940px), (max-height:500px) {
+  #hud #run-party.raid-compact { width:154px; gap:3px }
+  #run-party.raid-compact .rp-row { height:22px; padding:0 5px }
+  #hud:has(> #run-party.raid-compact) { --party-buff-offset:103px }
+  #hud #dark-lord-raid { font-size:12px; padding:4px 7px }
+}
+/* On a narrow portrait screen, fit a 2×2 roster between the clock and
+   the boss. The minimap and its zoom buttons retain their own column. */
+@media (orientation:portrait) and (max-width:720px) {
+  .phone-ui #hud:has(#bank-btn:not(.hidden)):has(#run-party.raid-compact) {
+    --raid-upgrades:42px;
+  }
+  #hud:has(#dark-lord-raid) {
+    --raid-top:calc(var(--ph-top,6px) + max(160px, var(--ph-map,112px) + 48px) + var(--raid-upgrades,0px));
+  }
+  #hud #dark-lord-raid {
+    top:var(--raid-top); width:calc(100vw - 24px); max-width:420px;
+  }
+  #hud:has(#dark-lord-raid) #run-party.raid-compact {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px;
+    width:calc(100vw - var(--ph-left,12px) - var(--ph-right,12px) - var(--ph-map,120px) - 8px);
+    max-width:350px; left:var(--ph-left,12px); top:calc(var(--ph-top,6px) + 106px + var(--raid-upgrades,0px));
+  }
+  #hud:has(#dark-lord-raid):has(#run-party.raid-compact) {
+    --party-buff-offset:0px;
+  }
+  #hud:has(#dark-lord-raid):has(#run-party.raid-compact) > #buffs {
+    top:calc(var(--raid-top) + 56px); margin-top:0;
+  }
+  #run-party.raid-compact .rp-row:not(.raid-tank) small { display:none }
+  #run-party.raid-compact .rp-row { gap:3px; padding-inline:4px }
+}
+@media (orientation:landscape) and (max-width:960px), (max-height:500px) {
+  #hud #dark-lord-raid {
+    width:clamp(215px,calc(100vw - 352px),360px);
+    top:calc(var(--ph-top, 6px) + 72px);
+  }
+  #hud:has(#dark-lord-raid) #run-party.raid-compact {
+    left:var(--ph-left,8px); top:calc(var(--ph-top, 6px) + 106px);
+  }
+}
+@media (orientation:landscape) {
+  html.phone-ui #hud:has(#dark-lord-raid) #timer-box #bank-btn {
+    top:0; left:calc(100% + 8px);
+  }
+  html.phone-ui #hud #dark-lord-raid {
+    --raid-left:calc(var(--ph-left) + var(--ph-vitals) + 8px);
+    top:var(--ph-top); left:var(--raid-left); transform:none;
+    width:min(390px,calc(100vw - var(--raid-left) - var(--ph-map) - var(--ph-right) - 68px));
+  }
+  html.phone-ui #hud:has(#dark-lord-raid) #run-party.raid-compact {
+    left:var(--ph-left); top:calc(var(--ph-top) + 106px);
+  }
+}
+@media (min-width:640px) and (max-height:580px) {
+  #npc-dialog .npc-window:has(.raid-lobby) { width:min(748px,calc(100vw - 36px)) }
+  .standalone-party.raid-lobby {
+    grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); align-items:start;
+    gap:5px 14px; line-height:1.38;
+  }
+  .raid-lobby > * { grid-column:1 }
+  .raid-lobby > .raid-roster { grid-area:1 / 2 / 6 / 3 }
+  .raid-lobby .party-trip { padding:6px 8px }
+  .raid-lobby .party-members li { min-height:32px }
+  #npc-dialog:has(.raid-lobby) #npc-options {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 8px;
+  }
+  #npc-dialog:has(.raid-lobby) #npc-options:has([data-party-action="start"]) {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  #npc-dialog:has(.raid-lobby) #npc-options .party-row { display:contents }
+  #npc-dialog:has(.raid-lobby) #npc-options .party-action { min-height:42px; margin:0 }
 }

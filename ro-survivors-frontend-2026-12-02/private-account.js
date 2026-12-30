@@ -3,8 +3,9 @@ import {
     installPrivateTranslations
 } from "./private-i18n.js?v=6";
 
-import {accountSlot, guestPrefix, selectSaveSlot, setSaveSlotObserver} from "./save-slots.js";
+import {accountSlot, guestPrefix, savePrefix, selectSaveSlot, setSaveSlotObserver} from "./save-slots.js";
 import {readProgress, makeSave, readSaveEnvelope, replaceProgress, isProgressKey, registerPrivateSaveIntegration} from "./save-transfer.js";
+import {progressStorage, progressSaved} from "./save-storage.js";
 import {sameProgress} from "./cloud-save-sync.js";
 
 installPrivateTranslations();
@@ -58,7 +59,7 @@ const metaKey = () => PREFIX + id + ".native";
 const tab = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 
 function snapshot() {
-    return makeSave(readProgress(raw));
+    return makeSave(readProgress(progressStorage));
 }
 
 function progressMap(save) {
@@ -79,7 +80,7 @@ function checkSave(save) {
 
 function guestSave() {
     // Use the same guest namespace as upstream. Never search other accounts.
-    return checkSave(makeSave(readProgress(raw, guestPrefix)));
+    return checkSave(makeSave(readProgress(progressStorage, guestPrefix)));
 }
 
 function readMeta() {
@@ -282,23 +283,28 @@ function afterProgressWrite(key) {
 async function flush() {
     if (!activated || !nativeReady || blocked || !ownsTab() || pauseProgressSync()) return false;
     if (pending) return pending;
-    let save;
-    try {
-        save = validateNative(snapshot());
-        if (equalSave(save, baseline)) {
-            mark(false);
-            return true;
-        }
-        mark(true);
-    } catch (error) {
-        console.error("Native save validation", error);
-        block("存檔驗證失敗，未上傳：" + error.message);
-        return false;
-    }
-
-    const sentRevision = revision;
-    const owner = id;
     const task = (async () => {
+        if (!await progressSaved(progressStorage)) {
+            status("本機存檔尚未完成，未上傳", true);
+            return false;
+        }
+        if (!activated || !nativeReady || blocked || !ownsTab() || pauseProgressSync()) return false;
+        let save;
+        try {
+            save = validateNative(snapshot());
+            if (equalSave(save, baseline)) {
+                mark(false);
+                return true;
+            }
+            mark(true);
+        } catch (error) {
+            console.error("Native save validation", error);
+            block("存檔驗證失敗，未上傳：" + error.message);
+            return false;
+        }
+
+        const sentRevision = revision;
+        const owner = id;
         status(pt("saving"));
         try {
             const result = await request("/save/" + encodeURIComponent(owner), "PUT", {revision: sentRevision, save});
@@ -337,7 +343,7 @@ async function login(playerId, migrateGuest) {
     let selected = remote;
     const metadata = readMeta();
     const prefix = accountSlot(STORAGE_KEY, id);
-    const cache = readProgress(raw, prefix);
+    const cache = readProgress(progressStorage, prefix);
     const legacyPending = raw.getItem(journalKey());
     let recovery = null;
 
@@ -363,7 +369,7 @@ async function login(playerId, migrateGuest) {
             if (!accepted) throw new Error("已取消登入，本機存檔仍保留");
             // Detect writes from an already-open tab while the dialog was visible.
             if (raw.getItem(journalKey()) !== legacyPending ||
-                !sameProgress(readProgress(raw, prefix), cache) ||
+                !sameProgress(readProgress(progressStorage, prefix), cache) ||
                 JSON.stringify(readMeta()) !== JSON.stringify(metadata))
                 throw new Error("本機存檔已變動，請重新登入");
         }
@@ -375,7 +381,13 @@ async function login(playerId, migrateGuest) {
     raw.setItem(leaseKey(), tab);
     selectSaveSlot(STORAGE_KEY, id);
     if (!ownsTab()) throw new Error("其他分頁已取得帳號使用權");
-    replaceProgress(raw, readProgress(raw), selected.data);
+    const selectedPrefix = savePrefix();
+    const previous = readProgress(progressStorage);
+    if (!sameProgress(previous, cache)) throw new Error("本機存檔已變動，請重新登入");
+    await replaceProgress(progressStorage, previous, selected.data, () =>
+        ownsTab() && savePrefix() === selectedPrefix &&
+        sameProgress(readProgress(progressStorage), previous));
+    if (!ownsTab()) throw new Error("其他分頁已取得帳號使用權");
     baseline = remote;
     loadedSave = selected;
     blocked = false;
@@ -555,6 +567,9 @@ async function startGame() {
         if (nativeReady && !blocked && ownsTab()) { checkpointRun?.(); void flush(); }
     });
 
+    progressStorage.addEventListener?.("externalchange", event => {
+        if (activated && event.detail === savePrefix()) block(pt("otherTab"));
+    });
     window.addEventListener("storage", event => {
         if (event.key === leaseKey() && !ownsTab()) {
             block(pt("otherTab"));
