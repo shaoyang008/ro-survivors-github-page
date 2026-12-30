@@ -52,11 +52,8 @@ export const grandCrossConfig = Object.freeze({
   // Talent B: Golden Cross (黃金十字架)
   goldenHpCostRatio: 0.1,
   goldenDamageBonus: 0.5,
-  // Deity: Converging Light (聖光歸一 - 頭頂光球) - reserved
-  orbMaxCharge: 12,
-  orbEliteWeight: 3,
-  orbBossWeight: 6,
-  orbRadius: 140,
+  // Deity: Converging Light (聖光歸一 - 頭頂光球)
+  // One burst per cast. The radius reaches the corners of the current cross.
   orbDamageRatio: 1.2,
   orbDamagePerRank: 0.2
 });

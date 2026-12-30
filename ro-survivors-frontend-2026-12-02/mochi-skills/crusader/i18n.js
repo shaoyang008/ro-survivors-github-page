@@ -301,7 +301,13 @@ export const messages = {
   "level.damage": ["+{n}% damage.", "傷害 +{n}%。", "+{n}% de daño.", "+{n}% de dano.", "ダメージ +{n}%。"],
   // Deity descriptions
   "deity.trust": ["Sacred Manifestation (TBD).", "神聖顯化（待設計細節）。", "Manifestación Sagrada.", "Manifestação Sagrada.", "神聖顕化。"],
-  "deity.grand_cross": ["Converging Light (TBD).", "聖光歸一（待設計細節）。", "Luz Convergente.", "Luz Convergente.", "聖光合一。"],
+  "deity.grand_cross": [
+    "Converging Light grows with each of the three strikes. After Grand Cross fades, one Holy wave surrounds the cross at the cast site.",
+    "聖光歸一 · 光球隨三段審判逐次成形。十字消退後，於施放點爆發一次聖屬性衝擊波，包覆整座十字。",
+    "Luz Convergente crece con cada uno de los tres golpes. Al desvanecerse la cruz, una onda sagrada rodea la zona de lanzamiento.",
+    "Luz Convergente cresce a cada um dos três golpes. Quando a cruz desaparece, uma onda sagrada envolve o local de conjuração.",
+    "聖光合一 · 3段の攻撃ごとに光球が成長する。十字が消えた後、発動地点を中心に十字全体を包む聖属性の衝撃波を1回放つ。"
+  ],
   "deity.auto_guard": ["Divine Grace (TBD).", "神祐之光（待設計細節）。", "Gracia Divina.", "Graça Divina.", "神祐の光。"],
   "deity.shield_charge": ["Sword & Shield Combo (TBD).", "劍盾合擊（待設計細節）。", "Combo Espada y Escudo.", "Combo Espada e Escudo.", "剣盾合撃。"],
   "deity.spear_quicken": [

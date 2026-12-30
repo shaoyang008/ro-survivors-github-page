@@ -212,7 +212,7 @@ export function registerShieldCharge(native) {
   defineCrusaderSkill(native, {
     id: SHIELD_CHARGE_ID, icon: "cr_shieldcharge", type: "aoe",
     tags: ["melee", "area", "physical"], cooldown: config.cooldown,
-    deity: [native.deityDamage(0.15), native.deityArea(0.1), deityText(native, SHIELD_CHARGE_ID, () => ({}))],
+    deity: [native.deityDamage(0.15), native.deityArea(0.15, 0.03), deityText(native, SHIELD_CHARGE_ID, () => ({}))],
     describe: rank => rank === 1
       ? message(native, "skill.shield_charge")
       : message(native, "level.damage", { n: percent(config.damagePerLevel) }),
@@ -222,4 +222,5 @@ export function registerShieldCharge(native) {
       range: native.constant(config.range)
     })
   });
+  native.skills[SHIELD_CHARGE_ID].needsShield = true;
 }
