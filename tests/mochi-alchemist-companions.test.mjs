@@ -297,8 +297,8 @@ test("Bioethics preserves other nodes and uses native mods, two exclusive paths 
     {key:"s1a1"},{key:"s1bf"},{key:"s2",row:3,col:3},{key:"p3",row:4,col:2},{key:"s2af",row:9,col:3}]};
   const tree=reviseBioethics(native,base), by=Object.fromEntries(tree.talents.map(n=>[n.key,n]));
   assert.equal(by.s1a1,undefined);assert.equal(by.s1bf,undefined);assert.equal(by.s2af,base.talents[5]);
-  assert.equal(by.homun_specialist.row,3);assert.equal(by.homun_army.row,3);assert.equal(by.homun_evolution.row,5);
-  assert.equal(by.homun_evolution.spec.path,undefined);assert.equal(by.homun_evolution.col,5);
+  assert.equal(by.homun_specialist.row,3);assert.equal(by.homun_army.row,3);assert.equal(by.homun_evolution.row,6);
+  assert.equal(by.homun_evolution.spec.path,undefined);assert.equal(by.homun_evolution.col,2);
   assert.equal(by.homun_evolution.req,undefined);assert.equal(by.homun_evolution.req2,undefined);
   assert.equal(by.homun_erosion.row,9);assert.equal(by.homun_resonance.row,9);
   assert.equal(by.homun_erosion.spec.path,by.homun_specialist.spec.path);assert.equal(by.homun_resonance.spec.path,by.homun_army.spec.path);
@@ -391,9 +391,9 @@ test("armor break applies native mark without damage, leaf veil respects source 
 });
 
 import {registerAdvancedTalents} from "../ro-survivors-frontend-2026-12-02/standalone-advanced-skills.js";
-test("standalone evolution occupies the actual rightmost column without pushing advanced talents farther right",()=>{
+test("evolution occupies the center without adding columns",()=>{
   const registry={
-    "alchemist.1.homun_evolution":{id:"alchemist.1.homun_evolution",job:"alchemist",branch:1,row:5,col:5},
+    "alchemist.1.homun_evolution":{id:"alchemist.1.homun_evolution",job:"alchemist",branch:1,row:6,col:2},
     "alchemist.1.s2bf":{id:"alchemist.1.s2bf",job:"alchemist",branch:1,row:9,col:4},
     "assassin.0.example":{id:"assassin.0.example",job:"assassin",branch:0,row:0,col:5}
   };
