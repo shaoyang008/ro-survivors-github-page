@@ -4,10 +4,6 @@ const warned=new Set();
 const warn=(k,e)=>{if(!warned.has(k)){warned.add(k);console.warn("[Amistr FX] "+k,e);}};
 const clamp=t=>Math.max(0,Math.min(1,t));
 const room=game=>!game.fxRoom||game.fxRoom();
-function str(game,engine,id,point,size,lift=0){
-  try{if(!room(game))return;const fx=engine.spriteEffect(id,point.x,point.y,size,lift);if(fx)game.addFx(fx);}
-  catch(e){warn(id,e);}
-}
 function decal(game,engine,key,point,radius,duration,active,kind){
   if(typeof game.groundSprite!=="function"||typeof engine.Container!=="function")return false;
   let d,view;
@@ -42,7 +38,34 @@ export function amistrBurst(game,engine,point,radius,active,broken=false){
     const fx=engine.groundBurst(game,point.x,point.y,radius);if(fx)game.addFx(fx);
   }
 }
-export function amistrDust(game,engine,point,size=.62){str(game,engine,"str_dust",point,size,0);}
+export function amistrDust(game,engine,point,size=.38){
+  // str_dust is a 120-frame explosive STR, not a dust puff. Native only()
+  // keeps just the three near-centre t0 clouds: no rings, lights or dome.
+  // If the native layer selector is unavailable, omit this cosmetic FX.
+  let fx;
+  try{
+    if(!room(game))return;
+    fx=engine.spriteEffect("str_dust",point.x,point.y,size,0);
+    if(!fx)return;
+    if(typeof fx.only!=="function"||!Array.isArray(fx.sprites)){
+      fx.view?.destroy?.({children:true});return;
+    }
+    fx.only([8,10,12]);
+    const update=fx.update.bind(fx);
+    let age=0;
+    fx.update=ms=>{
+      age+=ms;
+      const done=update(ms*1.8);
+      // Native STR pose writes blendMode each frame. Dust should not emit light.
+      for(const sprite of fx.sprites)if(sprite){
+        sprite.blendMode="normal";sprite.tint=0xc4ad91;
+      }
+      fx.view.alpha=.58*Math.min(1,Math.max(0,(440-age)/140));
+      return done||age>=440;
+    };
+    fx.update(0);game.addFx(fx);
+  }catch(e){fx?.view?.destroy?.({children:true});warn("dust",e);}
+}
 export function amistrImpact(game,engine,point){
   // A small native hit spark, not one full Cart Revolution per enemy.
   try{if(!room(game))return;const fx=engine.hitEffect(point.x,point.y);if(fx)game.addFx(fx);}
@@ -70,7 +93,7 @@ export function miniAmistr(game,engine,point,end,seconds){
   let actor;
   try{
     const start=game.fx?.length;
-    actor=engine.summonCreature(game,{sheet:"homun_amistr",controlled:true,scale:1.44,
+    actor=engine.summonCreature(game,{sheet:"homun_amistr",controlled:true,scale:1.2,
       x:point.x,y:point.y,life:seconds+.5,every:1,follow:false});
     suppressMiniSpawnFlash(game,engine,start,actor);
     actor.attack(end); // native camera-relative directional selection

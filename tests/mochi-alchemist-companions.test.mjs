@@ -530,7 +530,7 @@ test("Vanilmirth atlas is registered with valid 80-frame grid",async()=>{
 });
 
 import {beginStampede,stampedeDamage} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/amistr-stampede.js";
-import {amistrCall,amistrBurst,miniAmistr} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/amistr-fx.js";
+import {amistrCall,amistrBurst,miniAmistr,amistrDust} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/amistr-fx.js";
 test("P7.3 Amistr deity starts eight temporary directions after the taunt burst; one hit per enemy per wave",()=>{
   const f=fixture("homun_amistr"),{game,engine,weapon,enemies,hits}=f;
   const near={x:10,y:0,addMark(){}},far={x:210,y:0,addMark(){}},diagonal={x:135,y:135,addMark(){}},gap={x:180,y:74,addMark(){}};
@@ -540,7 +540,7 @@ test("P7.3 Amistr deity starts eight temporary directions after the taunt burst;
   const r=filirRenderer();Object.assign(engine,r.engine);
   const actors=[],options=[];engine.summonCreature=(g,o)=>{options.push(o);const a={x:o.x,y:o.y,alive:true,attack(){},effect:{view:{children:[{play(){}}]}}};actors.push(a);return a;};
   weapon.act(game);assert.equal(actors.length,0);f.drain();
-  assert.equal(actors.length,8);assert.ok(options.every(o=>o.controlled&&!o.follow&&o.sheet==="homun_amistr"&&o.life===2&&o.scale===1.44));
+  assert.equal(actors.length,8);assert.ok(options.every(o=>o.controlled&&!o.follow&&o.sheet==="homun_amistr"&&o.life===2&&o.scale===1.2));
   assert.equal(hits.length,4);assert.equal(hits[0].enemy,near);
   const release=game.time;game.time=release+.1;tickDeities(game,engine);
   assert.equal(hits.length,5);assert.equal(hits[4].enemy,near);assert.equal(hits[4].n,stampedeDamage(3));
@@ -626,4 +626,36 @@ test("P7.3 mini sheep dust is small and starts only after lanes separate",()=>{
   assert.ok(dust.every(d=>d.size===.27&&Math.hypot(d.x,d.y)>50));
   assert.equal(new Set(dust.map(d=>d.x.toFixed(2)+","+d.y.toFixed(2))).size,8);
   game.time=.46;tickDeities(game,engine);assert.equal(dust.length,8);
+});
+
+test("P7.3 Amistr dust keeps only small clouds, never the additive blast layers",async()=>{
+  const {game,engine,visuals}=fixture("homun_amistr");
+  const sprites=Array.from({length:46},()=>({blendMode:"add"}));
+  let chosen;
+  engine.spriteEffect=(id,x,y,size)=>{
+    assert.equal(id,"str_dust");assert.equal(size,.38);
+    return {sprites,view:{alpha:1},only(layers){chosen=layers;for(let i=0;i<sprites.length;i++)if(!layers.includes(i))sprites[i]=null;},
+      update(){for(const s of sprites)if(s)s.blendMode="add";return false;}};
+  };
+  amistrDust(game,engine,{x:0,y:0});
+  assert.deepEqual(chosen,[8,10,12]);assert.equal(visuals.length,1);
+  const fx=visuals[0];
+  assert.equal(sprites[43],null); // t5: the bright dome
+  assert.equal(sprites[42],null);assert.equal(sprites[38],null);
+  assert.equal(fx.update(200),false);
+  assert.ok(sprites.filter(Boolean).every(s=>s.blendMode==="normal"&&s.tint===0xc4ad91));
+  assert.equal(fx.update(240),true);assert.equal(fx.view.alpha,0);
+  let disposed=false;
+  engine.spriteEffect=()=>({view:{destroy(){disposed=true;}}});
+  amistrDust(game,engine,{x:0,y:0});
+  assert.equal(disposed,true);assert.equal(visuals.length,1);
+  // Verify the selected layers against the actual native STR asset.
+  const {readFile}=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/",import.meta.url);
+  const data=JSON.parse(await readFile(new URL("assets/str/str_dust/str.json",root)));
+  assert.ok(chosen.every(i=>data.layers[i].tex.length===1&&data.layers[i].tex[0]==="t0.png"));
+  assert.deepEqual(data.layers[43].tex,["t5.png"]);
+  const native=await readFile(new URL("build/soul_linker-JI7_ZzFw.js",root),"utf8");
+  assert.ok(native.includes("only(e){return this.onlyLayers=e,this.sprites=this.sprites.map"));
+  assert.ok(native.includes("this.onlyLayers&&!this.onlyLayers.includes(a)"));
 });
