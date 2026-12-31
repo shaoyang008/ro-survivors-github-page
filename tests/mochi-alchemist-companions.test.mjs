@@ -13,7 +13,7 @@ function fixture(id) {
     constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0},baseCd:cd,fire,timer:0});}
     aspects(){return this.cards;}
     upgradeAspects(){return this.aspects().filter(x=>({multi:["dmg","cd","count"],aoe:["dmg","cd","count","area"]}[this.type]??this.cards).includes(x));}
-    mod(){return {count:this.count ?? 2,duration:.5,area:this.area??0};}
+    mod(){return {count:this.count ?? 2,duration:.5,area:this.area??0,cd:this.haste??0};}
     eff(){return 8;}
     aim(){return {kind:"self",r:0};}
     claimHold(){return 0;}
@@ -254,11 +254,22 @@ test("evolved first-set sheets are registered and packed with valid frame bounds
   const manifest=JSON.parse(await read("manifest.json")),index=JSON.parse(await read("startup-packs.json"));
   const hash=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
   assert.equal(index.manifestHash,hash(JSON.stringify(manifest)));
-  const packed=index.startup.packs.at(-1),body=await read(packed.file);
-  assert.equal(hash(body),packed.sha256);const entries=JSON.parse(zlib.gunzipSync(body));
-  for(const form of ["filir","vanilmirth","amistr","lif"]){
+  // Pack ordering is not stable after upstream rebuilds. Verify the actual
+  // containing pack, retaining only the four relevant entries in memory.
+  const forms=["filir","vanilmirth","amistr","lif"];
+  const wanted=new Set(forms.map(form=>manifest.sprites["homun_"+form+"_h"]));
+  const entries=new Map();
+  for(const packed of index.startup.packs){
+    const body=await read(packed.file);
+    assert.equal(hash(body),packed.sha256);
+    const contents=JSON.parse(zlib.gunzipSync(body));
+    for(const rel of wanted)if(contents[rel])entries.set(rel,contents[rel].json);
+    if(entries.size===wanted.size)break;
+  }
+  assert.equal(entries.size,wanted.size);
+  for(const form of forms){
     const rel=manifest.sprites["homun_"+form+"_h"],data=JSON.parse(await read(rel));
-    assert.deepEqual(entries[rel].json,data);
+    assert.deepEqual(entries.get(rel),data);
     const png=await read("sprites/"+data.image),w=png.readUInt32BE(16),h=png.readUInt32BE(20);
     for(const [x,y,fw,fh] of data.frames)assert.ok(x>=0&&y>=0&&x+fw<=w&&y+fh<=h);
     for(const action of Object.values(data.actions)){
@@ -367,17 +378,21 @@ test("death mark prioritizes MVP; direct evolved strikes mirror 30% once; bleed 
 });
 test("elemental orbit does not stack four hits on an enemy or apply elemental statuses",()=>{
   const {game,weapon,engine,enemies,hits,visuals,setDeity}=fixture("homun_vanilmirth");
-  class Sprite {anchor={set(){}};scale={set(){}};}
-  engine.Container=class {addChild(){}};engine.Sprite=Sprite;
+  const renderer=filirRenderer();Object.assign(engine,renderer.engine);
   const pet=weapon.ensurePet(game);pet.x=1000;pet.y=1000;game.player.x=20;game.player.y=30;setDeity(1);
   const scans=[];game.enemiesInRadius=(x,y,r)=>{scans.push([x,y,r]);return enemies;};
   tickDeities(game,engine);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n===22&&h.options.mochiHomunSecondary&&!h.options.burn));
   assert.deepEqual(scans[0].slice(0,2),[20,30]);assert.deepEqual(scans[1].slice(0,2),[110,30]);
+  assert.equal(scans[1][2],40);
   assert.equal(visuals[0].anchor.x,110);game.player.x+=100;assert.equal(visuals[0].anchor.x,210);
 
   game.time=.4;tickDeities(game,engine);assert.equal(hits.length,2);
-  game.time=1.1;tickDeities(game,engine);assert.equal(hits.length,4);
-  game.time=11;tickDeities(game,engine);assert.equal(hits.length,4);
+  game.time=.6;tickDeities(game,engine);assert.equal(hits.length,4);
+  weapon.haste=1;game.time=1.2;tickDeities(game,engine);assert.equal(hits.length,6);
+  game.time=1.49;tickDeities(game,engine);assert.equal(hits.length,6);
+  game.time=1.5;tickDeities(game,engine);assert.equal(hits.length,8);
+  const before=scans.length;game.time=1.51;tickDeities(game,engine);assert.equal(scans.length,before+4);
+  game.time=11;tickDeities(game,engine);assert.equal(hits.length,8);assert.equal(visuals[0].update(16),true);
 });
 test("armor break applies native mark without damage, leaf veil respects source and uses native hiding",()=>{
   const {game,weapon,engine,enemies,hits,setDeity}=fixture("homun_amistr");
@@ -475,4 +490,41 @@ test("Filir atlas is registered with valid grid dimensions",async()=>{
   const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
   const png=await fs.readFile(new URL(manifest.fxTextures.tex_mochi_filir_combat,root));
   assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),1408);
+});
+
+import {magicCircle,bombFlight,bombPulse} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/vanilmirth-fx.js";
+test("P7.2 native target decals follow targets, dispose once; bomb travels a fixed parabola",()=>{
+  const {game,engine,pet}=filirRenderer();
+  const decals=[];game.groundSprite=()=>{const d={disposed:0,dispose(){this.disposed++;}};decals.push(d);return d;};
+  const target={x:200,y:100};let active=true;
+  assert.ok(magicCircle(game,engine,target,97,1,()=>active,"water"));
+  assert.equal(decals[0].size,194);target.x=250;
+  game.time=.2;game.fx[0].update(16);assert.equal(decals[0].x,250);
+  active=false;assert.equal(game.fx[0].update(16),true);game.fx[0].destroy();game.fx[0].destroy();assert.equal(decals[0].disposed,1);
+  const point={x:200,y:100};bombFlight(game,engine,pet,point,"fire",()=>true);
+  const flight=game.fx[1];game.time=.425;flight.update(16);
+  assert.ok(Math.abs(flight.anchor.x-100)<1e-8);assert.ok(Math.abs(flight.anchor.y-50)<1e-8);assert.ok(Math.abs(flight.lift-102)<1e-8);
+  game.time=.651;assert.equal(flight.update(16),true);
+  bombPulse(game,engine,point,97,"wind",()=>true);const burst=game.fx.at(-1);
+  assert.equal(burst.anchor,point);assert.equal(burst.view.children[0].texture.frame.y,1536);
+  game.stageId++;assert.equal(burst.update(16),true);
+});
+test("P7.2 cast circle centers on Vanilmirth; base bolt circles follow distinct targets once",()=>{
+  const f=fixture("homun_vanilmirth"),r=filirRenderer();
+  const original=f.engine.effectTexture;Object.assign(f.engine,r.engine);
+  f.engine.effectTexture=k=>k==="tex_magic_target"||k==="tex_mochi_vanilmirth_combat"?r.engine.effectTexture(k):original(k);
+  const decals=[];f.game.groundSprite=()=>{const d={dispose(){}};decals.push(d);return d;};
+  f.weapon.ensurePet(f.game).x=17;f.weapon.pet.y=28;
+  f.weapon.beginCast(f.game);assert.deepEqual([decals[0].x,decals[0].y],[17,28]);
+  f.weapon.rank=5;f.weapon.endCast(f.game,true);
+  assert.equal(decals.length,3);assert.equal(f.visuals[0].update(16),true);
+  f.enemies[0].x=111;f.visuals[1].update(16);assert.equal(decals[1].x,111);
+  f.drain();assert.equal(f.hits.length,4);
+});
+test("Vanilmirth atlas is registered with valid 60-frame grid",async()=>{
+  const fs=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
+  const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
+  const png=await fs.readFile(new URL(manifest.fxTextures.tex_mochi_vanilmirth_combat,root));
+  assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),1920);
 });
