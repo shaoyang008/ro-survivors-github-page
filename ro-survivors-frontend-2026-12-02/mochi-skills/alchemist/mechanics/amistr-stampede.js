@@ -1,4 +1,4 @@
-import {miniAmistr,amistrImpact} from "../amistr-fx.js";
+import {miniAmistr,amistrImpact,amistrDust} from "../amistr-fx.js";
 
 export const STAMPEDE_COUNT=8, STAMPEDE_SECONDS=1.5;
 export const stampedeDamage=rank=>40+8*rank;
@@ -15,7 +15,7 @@ export function beginStampede(game,engine,weapon,point,radius,rank){
     const end={x:origin.x+dx*distance,y:origin.y+dy*distance};
     return {dx,dy,actor:miniAmistr(game,engine,origin,end,STAMPEDE_SECONDS)};
   });
-  list.push({stage,weapon,pet:weapon.pet,origin,distance,width,rank,lanes,start:game.time,last:0,hits:new WeakSet()});
+  list.push({stage,weapon,pet:weapon.pet,origin,distance,width,rank,lanes,start:game.time,last:0,hits:new WeakSet(),nextDust:.28});
   engine.sound.play("ef_bash",.45,2);
 }
 export function tickStampedes(game,engine){
@@ -49,10 +49,13 @@ export function tickStampedes(game,engine){
         engine.skillHit(game,weapon,{fromX:e.x-best.dx*10,fromY:e.y-best.dy*10,knock:50,
           mochiHomunSecondary:true,part:"Sheep Stampede"}));
     }
+    const emitDust=progress>=w.nextDust&&progress<1;
     for(const lane of lanes){
       const p={x:origin.x+lane.dx*hi,y:origin.y+lane.dy*hi};
       if(lane.actor?.alive){lane.actor.x=p.x;lane.actor.y=p.y;}
+      if(emitDust)amistrDust(game,engine,p,.27);
     }
+    if(emitDust)w.nextDust=progress+.28;
     w.last=progress;
     if(progress>=1){retire(w);list.splice(i,1);}
   }

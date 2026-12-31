@@ -42,11 +42,26 @@ export function amistrBurst(game,engine,point,radius,active,broken=false){
     const fx=engine.groundBurst(game,point.x,point.y,radius);if(fx)game.addFx(fx);
   }
 }
-export function amistrDust(game,engine,point){str(game,engine,"str_dust",point,.62,0);}
+export function amistrDust(game,engine,point,size=.62){str(game,engine,"str_dust",point,size,0);}
 export function amistrImpact(game,engine,point){
   // A small native hit spark, not one full Cart Revolution per enemy.
   try{if(!room(game))return;const fx=engine.hitEffect(point.x,point.y);if(fx)game.addFx(fx);}
   catch(e){warn("impact",e);}
+}
+// Native i5 appends its creature FX and then one eight-sprite additive
+// tex_pok3 spawn flash. Suppress only that exact, freshly appended visual
+// for temporary stampede sheep; ordinary summons remain untouched.
+function suppressMiniSpawnFlash(game,engine,start,actor){
+  try{
+    const fx=game.fx;
+    if(!Array.isArray(fx)||fx.length!==start+2||fx[start]!==actor.effect)return;
+    const emission=fx[start+1],view=emission?.view;
+    const tex=engine.effectTexture("tex_pok3");
+    if(!tex||emission?.__mochiNinjaFx||emission?.upright!==true||view?.children?.length!==8||
+      !view.children.every(child=>child.texture===tex&&child.blendMode==="add"))return;
+    // Match native updateFxList disposal, not the creature's own lifecycle.
+    fx.splice(start+1,1);view.destroy({children:true});
+  }catch(e){warn("mini spawn flash",e);}
 }
 export function miniAmistr(game,engine,point,end,seconds){
   // Native controlled creature with follow:false: no homunculus slot,
@@ -54,8 +69,10 @@ export function miniAmistr(game,engine,point,end,seconds){
   if(typeof engine.Container!=="function")return null;
   let actor;
   try{
+    const start=game.fx?.length;
     actor=engine.summonCreature(game,{sheet:"homun_amistr",controlled:true,scale:1.44,
       x:point.x,y:point.y,life:seconds+.5,every:1,follow:false});
+    suppressMiniSpawnFlash(game,engine,start,actor);
     actor.attack(end); // native camera-relative directional selection
     actor.effect?.view?.children?.[0]?.play?.("walk");
     return actor;

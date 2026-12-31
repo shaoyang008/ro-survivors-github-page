@@ -530,7 +530,7 @@ test("Vanilmirth atlas is registered with valid 80-frame grid",async()=>{
 });
 
 import {beginStampede,stampedeDamage} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/amistr-stampede.js";
-import {amistrCall,amistrBurst} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/amistr-fx.js";
+import {amistrCall,amistrBurst,miniAmistr} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/amistr-fx.js";
 test("P7.3 Amistr deity starts eight temporary directions after the taunt burst; one hit per enemy per wave",()=>{
   const f=fixture("homun_amistr"),{game,engine,weapon,enemies,hits}=f;
   const near={x:10,y:0,addMark(){}},far={x:210,y:0,addMark(){}},diagonal={x:135,y:135,addMark(){}},gap={x:180,y:74,addMark(){}};
@@ -593,4 +593,37 @@ test("P7.3 original Amistr decals are registered and have valid PNG dimensions",
     const png=await fs.readFile(new URL(manifest.fxTextures["tex_mochi_amistr_"+kind],root));
     assert.equal(png.readUInt32BE(16),size);assert.equal(png.readUInt32BE(20),size);
   }
+});
+
+test("P7.3 mini sheep suppress only their own native eight-sprite additive spawn FX",async()=>{
+  const {game,engine}=filirRenderer();
+  const marker={view:{destroy(){throw Error("unrelated FX must survive");}}};game.fx.push(marker);
+  const tex={};engine.effectTexture=()=>tex;
+  let destroyed=0,emission,actor;
+  engine.summonCreature=(g,o)=>{
+    actor={alive:true,attack(){},effect:{view:{children:[{play(){}}]}}};
+    emission={upright:true,view:{children:Array.from({length:8},()=>({texture:tex,blendMode:"add"})),destroy(){destroyed++;}}};
+    game.fx.push(actor.effect,emission);return actor;
+  };
+  miniAmistr(game,engine,{x:0,y:0},{x:100,y:0},1.5);
+  assert.deepEqual(game.fx,[marker,actor.effect]);assert.equal(destroyed,1);assert.ok(actor.alive);
+  const summon=engine.summonCreature;engine.summonCreature=(g,o)=>{const a=summon(g,o);emission.view.children[0].blendMode="normal";return a;};
+  miniAmistr(game,engine,{x:0,y:0},{x:0,y:100},1.5);
+  assert.equal(destroyed,1);assert.equal(game.fx.at(-1),emission);
+  const {readFile}=await import("node:fs/promises");
+  const source=await readFile(new URL("../ro-survivors-frontend-2026-12-02/build/soul_linker-JI7_ZzFw.js",import.meta.url),"utf8");
+  const start=source.indexOf("function i5("),end=source.indexOf("const SC=",start);
+  assert.ok(source.slice(start,end).includes('t.addFx(es(e.x,e.y,Xa("tex_pok3"),8,14221264,600,64,.4)),s}'));
+});
+
+test("P7.3 mini sheep dust is small and starts only after lanes separate",()=>{
+  const f=fixture("homun_amistr"),{game,engine,weapon}=f;
+  weapon.ensurePet(game);f.setDeity(1);
+  const dust=[];engine.spriteEffect=(id,x,y,size)=>{if(id==="str_dust")dust.push({x,y,size});return null;};
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5,1);
+  game.time=.3;tickDeities(game,engine);assert.equal(dust.length,0);
+  game.time=.45;tickDeities(game,engine);assert.equal(dust.length,8);
+  assert.ok(dust.every(d=>d.size===.27&&Math.hypot(d.x,d.y)>50));
+  assert.equal(new Set(dust.map(d=>d.x.toFixed(2)+","+d.y.toFixed(2))).size,8);
+  game.time=.46;tickDeities(game,engine);assert.equal(dust.length,8);
 });
