@@ -659,3 +659,91 @@ test("P7.3 Amistr dust keeps only small clouds, never the additive blast layers"
   assert.ok(native.includes("only(e){return this.onlyLayers=e,this.sprites=this.sprites.map"));
   assert.ok(native.includes("this.onlyLayers&&!this.onlyLayers.includes(a)"));
 });
+
+import {lifLeafFX} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/lif-fx.js";
+import {consumePartySupport} from "../ro-survivors-frontend-2026-12-02/standalone-party-healing.js";
+import {validateBattleData} from "../ro-survivors-frontend-2026-12-02/standalone-party-protocol.js";
+function lifFXFixture(){
+  const f=fixture("homun_lif"),{game,engine}=f,calls=[];
+  engine.groundPulseEffect=(g,x,y,r,c,c2,ms)=>{calls.push({type:"pulse",x,y,r,ms});return {view:{}};};
+  engine.particleEffect=(x,y,tex,count,tint,ms)=>{calls.push({type:"regen",x,y,tex,count,ms});return {view:{}};};
+  engine.healEffect=(g,x,y,follow)=>calls.push({type:"emergency",x,y,follow:follow()});
+  engine.spriteSheetEffect=(sheet,x,y,options)=>{calls.push({type:"leaf",sheet,x,y,options});return {view:{},update(){return false;}};};
+  engine.followEffect=(fx,anchor)=>Object.assign(fx,{anchor});
+  const mate=(x,hp=90)=>({hp,mhp:100,avatar:{x,y:0,player:{}}});
+  game.standaloneParty=true;
+  game.coop={me:"self",started:true,link:{online:true},mates:new Map([["near",mate(120,40)],["far",mate(400,20)],["down",{...mate(20,0),down:true}]])};
+  return {...f,calls,mate};
+}
+test("P7.4 native Heal pulse and regeneration cue occur once on actual buff recipients",()=>{
+  const {game,weapon,engine,calls,hits}=lifFXFixture();
+  game.stats.areaMult=1.5;weapon.area=.2;
+  weapon.act(game);
+  assert.deepEqual(calls.map(c=>[c.type,c.x]),[["regen",0],["regen",120],["pulse",0],["pulse",120]]);
+  assert.ok(calls.filter(c=>c.type==="pulse").every(c=>c.r===252&&c.ms===460));
+  assert.ok(calls.filter(c=>c.type==="regen").every(c=>c.count===5&&c.ms===650));
+  assert.ok(hits.every(h=>h.n===12.6&&h.options.src==="homun_lif"));assert.equal(hits.length,2);
+  assert.deepEqual(game.buff,["regen",16,7.5,"homun_lif"]);
+  assert.deepEqual(game.message,{src:"homun_lif",area:[0,0,280],buffs:[["regen",16,7.5]]});
+  assert.ok(validateBattleData({k:"help",x:0,y:0,h:game.message}));
+  game.time=1;assert.equal(calls.length,4); // no scheduled FX/healing tick loop
+  const recipient=lifFXFixture();recipient.game.player.x=120;
+  receiveLeafVeil(recipient.game,game.message,recipient.engine);
+  assert.deepEqual(recipient.calls.map(c=>c.type),["regen"]);
+  assert.equal(recipient.game.buff,undefined); // native receiver, not the FX hook, applies buffs
+  recipient.game.player.x=281;
+  receiveLeafVeil(recipient.game,game.message,recipient.engine);
+  assert.equal(recipient.calls.length,1);
+});
+test("P7.4 remote emergency targets exactly one lowest HP ally with native Heal FX and unchanged fixed cooldown",()=>{
+  const f=lifFXFixture(),{game,weapon,calls}=f;f.evolve();
+  game.coop.mates.get("far").hp=60;game.hp=45;
+  weapon.update(.01,game);
+  assert.equal(game.message.potion.to,"near");assert.equal(game.message.potion.amount,72);
+  assert.equal(game.message.heal,undefined);assert.equal(game.message.buffs,undefined);
+  assert.equal(weapon.fixedEvolutionRemaining,60);
+  assert.deepEqual(calls.filter(c=>c.type==="emergency").map(c=>c.x),[120]);
+  const recipient=lifFXFixture();recipient.game.coop.me="near";recipient.game.player.x=120;
+  const other=lifFXFixture();other.game.coop.me="far";
+  assert.equal(consumePartySupport(other.game,game.message),null);
+  const received=consumePartySupport(recipient.game,game.message);
+  assert.deepEqual(received,{src:"homun_lif",heal:72,buffs:[]});
+  receiveLeafVeil(recipient.game,received,recipient.engine);
+  assert.deepEqual(recipient.calls.map(c=>c.type),["emergency"]);
+  assert.equal(recipient.game.healed,undefined); // native receiveParty owns HP change
+  assert.equal(consumePartySupport(recipient.game,game.message),null);
+});
+test("P7.4 leaf veil uses only native leaf sprites on eligible players, with native hiding duration and clean expiry",()=>{
+  const f=lifFXFixture(),{game,engine,weapon,calls,visuals}=f;
+  f.setDeity(1);weapon.ensurePet(game);game.stageId=1;
+  tickDeities(game,engine);
+  assert.equal(game.hiddenUntil,2);assert.deepEqual(calls.map(c=>[c.type,c.sheet,c.x]),[["leaf","fx_leaf",0],["leaf","fx_leaf",120]]);
+  assert.ok(calls.every(c=>c.options.ms===1100));
+  assert.ok(validateBattleData({k:"help",x:0,y:0,h:game.message}));
+  const receiver=lifFXFixture();receiver.game.player.x=120;receiver.game.time=3;
+  receiveLeafVeil(receiver.game,game.message,receiver.engine);
+  assert.equal(receiver.game.hiddenUntil,5);assert.deepEqual(receiver.calls.map(c=>c.type),["leaf"]);
+  receiver.game.player.x=281;receiveLeafVeil(receiver.game,game.message,receiver.engine);assert.equal(receiver.calls.length,1);
+  assert.equal(receiver.game.healed,undefined);assert.equal(receiver.game.buff,undefined);
+  assert.equal(visuals[0].anchor,game.player);assert.equal(visuals[0].update(900),false);
+  assert.ok(visuals[0].view.alpha<.86);assert.equal(visuals[0].update(200),true);
+  game.stageId=2;assert.equal(visuals[1].update(16),true);
+  game.fxRoom=()=>false;lifLeafFX(game,engine,game.player);assert.equal(calls.length,2);
+});
+test("P7.4 native leaf asset and lazy binding exist; native party receiver owns healing and buff application",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/",import.meta.url);
+  const native=await readFile(new URL("build/soul_linker-JI7_ZzFw.js",root),"utf8");
+  assert.ok(native.includes("get uc(){return uc}"));
+  assert.ok(native.includes('function uc(t,e,a,o={}){const s=new Go(Ma.sheet(t),"a0")'));
+  const bindings=await import("../ro-survivors-frontend-2026-12-02/mochi-skills/engine/bindings.js");
+  assert.equal(bindings.NATIVE_BINDING_SYMBOLS.spriteSheetEffect,"uc");
+  const manifest=JSON.parse(await readFile(new URL("assets/manifest.json",root)));
+  const sheet=JSON.parse(await readFile(new URL("assets/"+manifest.sprites.fx_leaf,root)));
+  assert.equal(sheet.actions.a0.dirs[0].length,30);
+  const png=await readFile(new URL("assets/sprites/"+sheet.image,root));assert.equal(png.subarray(1,4).toString(),"PNG");
+  const main=await readFile(new URL("build/main-B5fPZH1M.js",root),"utf8");
+  assert.ok(main.includes("e=consumePartySupport(this,e);if(!e)return;receiveLeafVeil(this,e);for"));
+  assert.ok(main.includes("this.addBuff(l,c,Math.min(120,Math.max(0,u)),e.src)"));
+  assert.ok(main.includes("e.heal&&Number.isFinite(e.heal)&&e.heal>0&&this.healPlayer(e.heal)"));
+});

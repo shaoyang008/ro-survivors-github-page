@@ -153,6 +153,7 @@ export const NATIVE_BINDING_SYMBOLS = Object.freeze({
   "AuraSkill": "Ao",
   "steppedCount": "um",
   "spriteEffect": "Ea",
+  "spriteSheetEffect": "uc",
   "liftEffect": "Mi",
   "ringBurstEffect": "E1",
   "learnableSkills": "Dp"

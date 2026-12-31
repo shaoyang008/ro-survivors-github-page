@@ -2,6 +2,8 @@ import {tickStampedes,stampedeDamage} from "./amistr-stampede.js";
 import {orbitBall,orbitHit} from "../vanilmirth-fx.js";
 import {filirClaw,filirDeathMark} from "../fx.js";
 import {isPet} from "../loadout.js";
+import {lifRegenerationFX,lifEmergencyFX,lifLeafFX} from "../lif-fx.js";
+import {nearbyMates} from "../../../standalone-party-healing.js";
 import {erosionMultiplier,recordErosion} from "./synergy.js";
 
 export const FILIR_MARK_RATIO=.30;
@@ -12,6 +14,8 @@ export const LIF_HEAL_PER_RANK=.10;
 const states=new WeakMap();
 const installed=new WeakSet();
 const markEngines=new WeakMap();
+// One native runtime registers once. The receiver need not own a homunculus.
+let lifPartyEngine;
 const valid=(game,e)=>e&&!e.dead&&!e.removed&&!(e.hp<=0)&&!(e.hiddenUntil>game.time);
 const level=(game,id)=>game.runItems.deityLevel(id);
 function state(game) {
@@ -31,11 +35,24 @@ export function applyLeafVeil(game,seconds=LIF_STEALTH_SECONDS) {
   game.hiddenUntil=Math.max(game.hiddenUntil??0,game.time+seconds);
   return true;
 }
-export function receiveLeafVeil(game,effect) {
-  if(effect?.src!=="homun_lif" || effect.homunLeafVeil!==LIF_STEALTH_SECONDS ||
-     !Array.isArray(effect.area)||effect.area.length!==3||!effect.area.every(Number.isFinite)||
-     effect.area[2]!==280 || (!game.standaloneParty&&!game.guildWar))return;
-  applyLeafVeil(game);
+// Existing native receiveParty hook runs after range/dead checks and
+// consumePartySupport's target/receipt validation. Native receiveParty still
+// owns healPlayer/addBuff; only the unique hiding state and presentation live here.
+export function receiveLeafVeil(game,effect,engine=lifPartyEngine) {
+  if(effect?.src!=="homun_lif"||(!game.standaloneParty&&!game.guildWar)||game.player.dead||game.state==="over")return;
+  const validArea=Array.isArray(effect.area)&&effect.area.length===3&&effect.area.every(Number.isFinite)&&effect.area[2]===280
+    &&Math.hypot(game.player.x-effect.area[0],game.player.y-effect.area[1])<=280;
+  if(effect.homunLeafVeil!==undefined){
+    if(effect.homunLeafVeil!==LIF_STEALTH_SECONDS||!validArea)return;
+    if(applyLeafVeil(game)&&engine)lifLeafFX(game,engine,game.player);
+    return;
+  }
+  if(!engine)return;
+  if(Number.isFinite(effect.heal)&&effect.heal>0){
+    lifEmergencyFX(game,engine,game.player);
+  }else if(validArea&&effect.buffs?.some?.(b=>Array.isArray(b)&&b[0]==="regen"&&Number.isFinite(b[1])&&b[1]>0&&Number.isFinite(b[2])&&b[2]>0)){
+    lifRegenerationFX(game,engine,game.player);
+  }
 }
 export function amistrWave(game,weapon,engine,point,radius) {
   const rank=level(game,weapon.id);
@@ -97,7 +114,8 @@ export function tickDeities(game,engine) {
   } else if(weapon.id==="homun_lif") {
     applyLeafVeil(game);
     const p=game.player;game.shareParty({src:weapon.id,area:[p.x,p.y,280],homunLeafVeil:LIF_STEALTH_SECONDS});
-    engine.healEffect(game,p.x,p.y,()=>p);
+    lifLeafFX(game,engine,p);
+    for(const [,mate] of nearbyMates(game,280))lifLeafFX(game,engine,mate.avatar);
     s.next=game.time+DEITY_CYCLE;
   }
 }
@@ -122,6 +140,7 @@ export function installHomunculusHooks(engine) {
   const hooks=engine.hooks;
   if(installed.has(hooks))return;
   installed.add(hooks);
+  lifPartyEngine=engine;
   hooks.damageMult.push(erosionMultiplier);
   hooks.hit.push(recordErosion,filirMarkHit);
   hooks.tick.push(game=>tickDeities(game,engine));

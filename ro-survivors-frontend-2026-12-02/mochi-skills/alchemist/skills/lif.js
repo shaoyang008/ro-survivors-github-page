@@ -1,6 +1,8 @@
+// Reuse shared Potion Pitcher targeting/receipt delivery for emergency only.
 import {partyPotionTarget, applyPartyPotion, nearbyMates} from "../../../standalone-party-healing.js";
 
 import {lifHealMultiplier} from "../mechanics/deities.js";
+import {lifDamagePulse,lifRegenerationFX,lifEmergencyFX} from "../lif-fx.js";
 
 // Heal uses the native linear healing curve, not the tier-3 quadratic
 // damage multiplier. Attribute input matches the native hybrid damage family.
@@ -12,7 +14,7 @@ function healingPulse(game, weapon, engine, points) {
   const hit = new Set();
   for (const point of points) {
     if (!point) continue;
-    engine.groundRing(game, point, radius, 0xd6ebae);
+    lifDamagePulse(game,engine,point,radius);
     for (const enemy of game.enemiesInRadius(point.x, point.y, radius)) {
       if (enemy.dead || enemy.removed || hit.has(enemy)) continue;
       hit.add(enemy);
@@ -38,8 +40,8 @@ export const lif = {
       applyPartyPotion(game, target, rate * 4.5, 0, weapon.id);
       const point = target.self ? game.player : (game.guildWar ?? game.coop)?.mates.get(target.mid)?.avatar;
       healingPulse(game, weapon, engine, [point]);
-      pet.attack(); engine.sound.play("heal", .65, 3);
-      engine.healEffect(game, pet.x, pet.y);
+      pet.attack(point); engine.sound.play("heal", .65, 3);
+      if(point)lifEmergencyFX(game,engine,point);
       return true;
     }
   },
@@ -50,15 +52,15 @@ export const lif = {
     if (!game.player.dead && Math.hypot(game.player.x - pet.x, game.player.y - pet.y) <= 280) {
       points.push(game.player);
       game.addBuff("regen", rate, duration, weapon.id);
-      engine.healEffect(game, game.player.x, game.player.y, () => game.player);
     }
     for (const [,mate] of nearbyMates(game,520)) {
       if (Math.hypot(mate.avatar.x-pet.x,mate.avatar.y-pet.y)<=280) points.push(mate.avatar);
     }
+    // Native Blessing-style buff delivery: local addBuff, one area packet.
+    for(const point of points)lifRegenerationFX(game,engine,point);
     healingPulse(game, weapon, engine, points);
     game.shareParty({src: weapon.id, area: [pet.x, pet.y, 280], buffs: [["regen", rate, duration]]});
     pet.attack(); engine.sound.play("heal", .5, 3);
-    engine.healEffect(game, pet.x, pet.y);
     return true;
   }
 };
