@@ -1,3 +1,5 @@
+import {amistrBreakVisual,amistrBroken} from "../amistr-fx.js";
+import {tickStampedes,stampedeDamage} from "./amistr-stampede.js";
 import {orbitBall,orbitHit} from "../vanilmirth-fx.js";
 import {filirClaw,filirDeathMark} from "../fx.js";
 import {isPet} from "../loadout.js";
@@ -36,17 +38,18 @@ export function receiveLeafVeil(game,effect) {
      effect.area[2]!==280 || (!game.standaloneParty&&!game.guildWar))return;
   applyLeafVeil(game);
 }
-export function amistrWave(game,weapon,engine,point,radius) {
+export function amistrWave(game,weapon,engine,point,radius,active=()=>true) {
   const rank=level(game,weapon.id);
   if(!rank)return;
   const amount=.12+.03*rank;
   for(const e of game.enemiesInRadius(point.x,point.y,radius)) {
-    if(valid(game,e))e.addMark("homun_amistr",amount,game.time+5,game.time);
+    if(valid(game,e)){e.addMark("homun_amistr",amount,game.time+5,game.time);amistrBroken(game,engine,e,active);}
   }
-  engine.groundRing(game,point,radius,0xb5c8f1);
+  amistrBreakVisual(game,engine,point,radius,active);
+  return rank;
 }
 
-const elements=["fire","water","wind"];
+const elements=["fire","water","wind","earth"];
 const orbitPoint=(game,player,start,i,r)=>{const a=(game.time-start)*Math.PI*1.5+i*Math.PI/2;return {x:player.x+Math.cos(a)*r,y:player.y+Math.sin(a)*r};};
 const orbitRadius=(game,weapon)=>90*game.stats.areaMult*(1+weapon.mod(game).area);
 const orbitHitRadius=(game,weapon)=>40*game.stats.areaMult*(1+weapon.mod(game).area);
@@ -72,6 +75,7 @@ function orbitTick(game,engine,weapon,s) {
   }
 }
 export function tickDeities(game,engine) {
+  tickStampedes(game,engine);
   if(game.player.dead||game.state==="over")return;
   const weapon=game.weapons.find(w=>isPet(w.id)&&level(game,w.id)>0);
   if(!weapon?.pet?.alive)return;
@@ -89,7 +93,7 @@ export function tickDeities(game,engine) {
   } else if(weapon.id==="homun_vanilmirth") {
     if(!game.enemiesInRadius(game.player.x,game.player.y,orbitRadius(game,weapon)+100).some(e=>valid(game,e)))return;
     s.start=game.time;s.until=game.time+DEITY_WINDOW;s.next=game.time+DEITY_CYCLE;s.hits=new WeakMap();
-    s.elements=[...elements,elements[Math.floor(engine.combatRandom(game)*elements.length)]];
+    s.elements=[...elements];
     for(let i=0;i<4;i++)orbitFX(game,engine,weapon,s,i);
     orbitTick(game,engine,weapon,s);
   } else if(weapon.id==="homun_lif") {
@@ -133,11 +137,11 @@ export function deityEffects(engine,id) {
       "Death Mark: every 20 s marks the highest-ranked enemy for 10 s; Filir direct strikes echo 30% damage to it.",
       "死亡標記：每20秒標記範圍內最高位階的敵人10秒；飛裡勒直接攻擊對標記目標附加30%傷害。"))];
     case "homun_vanilmirth":return [damage(),engine.deityArea(.10,.02),special(r=>tr(
-      `Elemental Orbit: four elemental spheres orbit the player for 10 s every 20 s; ${18+4*r} base damage, contact interval 0.6 s per enemy (affected by cooldown haste).`,
-      `元素環繞：每20秒召喚四顆環繞玩家的元素球10秒，基礎傷害${18+4*r}，同一敵人的基礎接觸命中間隔為0.6秒，受冷卻強化影響。`))];
+      `Elemental Orbit: four fire, water, wind and earth spheres orbit the player for 10 s every 20 s; ${18+4*r} base damage, contact interval 0.6 s per enemy (affected by cooldown haste).`,
+      `元素環繞：每20秒召喚火、水、風、地各一顆環繞玩家的元素球10秒，基礎傷害${18+4*r}，同一敵人的基礎接觸命中間隔為0.6秒，受冷卻強化影響。`))];
     case "homun_amistr":return [damage(),engine.deityArea(.10,.02),special(r=>tr(
-      `Armor Break: when taunt ends, enemies in range take ${12+3*r}% more damage for 5 s.`,
-      `破防波動：嘲諷結束時，範圍內敵人受到的傷害增加${12+3*r}%，持續5秒。`))];
+      `Sheep Stampede: after taunt, enemies in range take ${12+3*r}% more damage for 5 s. Eight mini Amistr charge outward, dealing ${stampedeDamage(r)} base damage and knocking enemies back. Each enemy is hit once per stampede.`,
+      `羊群暴走：嘲諷結束時，範圍內敵人受到的傷害增加${12+3*r}%，持續5秒。八隻小艾咪向外衝鋒，造成基礎傷害${stampedeDamage(r)}及擊退，每個敵人每波至多受擊一次。`))];
     case "homun_lif":return [engine.deityHaste(.06),special(r=>tr(`Healing +${10*r}%.`,`治療量 +${10*r}%。`)),special(()=>tr(
       "Leaf Veil: every 20 s grants 2 s native hiding and its movement speed bonus to self and nearby allies.",
       "樹葉隱身：每20秒為自身及附近隊友提供2秒隱身與原生隱匿跑速加成。"))];

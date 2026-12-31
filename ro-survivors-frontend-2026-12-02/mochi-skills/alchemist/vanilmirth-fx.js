@@ -1,7 +1,7 @@
 // P7.2 — Vanilmirth only. Native projection, game clock and cleanup.
 const CELL=128, KEY="tex_mochi_vanilmirth_combat";
-const offsets={fire:0,water:20,wind:40};
-const colors={fire:0xffb26e,water:0x9ddfff,wind:0xffed94};
+const offsets={fire:0,water:20,wind:40,earth:60};
+const colors={fire:0xffb26e,water:0x9ddfff,wind:0xffed94,earth:0xc9ae69};
 const cache=new WeakMap(), warned=new Set();
 const clamp=t=>Math.max(0,Math.min(1,t));
 function warn(k,e){if(!warned.has(k)){warned.add(k);console.warn("[Vanilmirth FX] "+k,e);}}
@@ -10,7 +10,7 @@ function frames(engine){
   if(!tex?.frame||!tex.source)return null;
   if(!cache.has(tex)){
     const Texture=tex.constructor,Rect=tex.frame.constructor;
-    cache.set(tex,Array.from({length:60},(_,i)=>{
+    cache.set(tex,Array.from({length:80},(_,i)=>{
       const frame=new Rect(i%4*CELL,Math.floor(i/4)*CELL,CELL,CELL);
       return new Texture({source:tex.source,frame,orig:frame});
     }));

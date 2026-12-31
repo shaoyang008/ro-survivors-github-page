@@ -94,8 +94,8 @@ test("Vanilmirth bolts fall vertically on distinct targets, rank grows pulse cou
 test("Amistr respects an occupied lure and only clears its own lure",()=>{
   const {game,weapon,hits,visuals,sounds,drain}=fixture("homun_amistr");const vendor={};game.lure=vendor;
   assert.equal(weapon.act(game),false);assert.equal(game.lure,vendor);game.lure=null;
-  weapon.act(game);assert.equal(game.lure.r,241.5);assert.equal(game.lure.only.size,2);assert.deepEqual(visuals[0],{r:241.5,ms:5250});assert.equal(hits.length,0);game.lure=vendor;drain();
-  assert.equal(game.lure,vendor);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n>115));assert.deepEqual(sounds,["ef_beginspell","ef_magnumbreak"]);
+  weapon.act(game);assert.equal(game.lure.r,241.5);assert.equal(game.lure.only.size,2);assert.deepEqual(visuals.find(v=>v?.ms===5250),{r:241.5,ms:5250});assert.equal(hits.length,0);game.lure=vendor;drain();
+  assert.equal(game.lure,vendor);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n>115));assert.deepEqual(sounds,["swordman_provoke","ef_magnumbreak"]);
 });
 test("Amistr normal expiry clears the lure, and retirement cancels pending damage",()=>{
   const {game,weapon,hits,drain}=fixture("homun_amistr");
@@ -521,10 +521,75 @@ test("P7.2 cast circle centers on Vanilmirth; base bolt circles follow distinct 
   f.enemies[0].x=111;f.visuals[1].update(16);assert.equal(decals[1].x,111);
   f.drain();assert.equal(f.hits.length,4);
 });
-test("Vanilmirth atlas is registered with valid 60-frame grid",async()=>{
+test("Vanilmirth atlas is registered with valid 80-frame grid",async()=>{
   const fs=await import("node:fs/promises");
   const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
   const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
   const png=await fs.readFile(new URL(manifest.fxTextures.tex_mochi_vanilmirth_combat,root));
-  assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),1920);
+  assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),2560);
+});
+
+import {beginStampede,stampedeDamage} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/amistr-stampede.js";
+import {amistrCall,amistrBreakVisual} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/amistr-fx.js";
+test("P7.3 Amistr deity starts eight temporary directions after the taunt burst; one hit per enemy per wave",()=>{
+  const f=fixture("homun_amistr"),{game,engine,weapon,enemies,hits}=f;
+  const near={x:10,y:0,addMark(){}},far={x:300,y:0,addMark(){}},diagonal={x:210,y:210,addMark(){}},gap={x:280,y:116,addMark(){}};
+  enemies.splice(0,enemies.length,near,far,diagonal,gap);
+  game.enemiesInRadius=(x,y,r)=>enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  weapon.ensurePet(game);f.setDeity(3);
+  const r=filirRenderer();Object.assign(engine,r.engine);
+  const actors=[],options=[];engine.summonCreature=(g,o)=>{options.push(o);const a={x:o.x,y:o.y,alive:true,attack(){},effect:{view:{children:[{play(){}}]}}};actors.push(a);return a;};
+  weapon.act(game);assert.equal(actors.length,0);f.drain();
+  assert.equal(actors.length,8);assert.ok(options.every(o=>o.controlled&&!o.follow&&o.sheet==="homun_amistr"&&o.life===1));
+  assert.equal(hits.length,1);assert.equal(hits[0].enemy,near);
+  const release=game.time;game.time=release+.1;tickDeities(game,engine);
+  assert.equal(hits.length,2);assert.equal(hits[1].enemy,near);assert.equal(hits[1].n,stampedeDamage(3));
+  assert.ok(Math.abs(actors[0].x-43.47)<.1);
+  game.time=release+.76;tickDeities(game,engine);
+  assert.deepEqual(hits.slice(1).map(h=>h.enemy),[near,far,diagonal]);
+  assert.ok(hits.slice(1).every(h=>h.options.knock===50&&h.options.mochiHomunSecondary));
+  assert.ok(actors.every(a=>!a.alive));assert.equal(game.weapons.length,1);
+  tickDeities(game,engine);assert.equal(hits.length,4);
+});
+test("P7.3 stampede area scales distance and width; stage change cancels pending hits",()=>{
+  const f=fixture("homun_amistr"),{game,engine,weapon,enemies,hits}=f;
+  weapon.ensurePet(game);f.setDeity(1);game.stageId=12;
+  const e={x:390,y:44};enemies.splice(0,enemies.length,e);
+  game.enemiesInRadius=(x,y,r)=>enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5,1);
+  game.time=.76;tickDeities(game,engine);assert.equal(hits.length,0);
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5*1.5,1);
+  game.time=1.52;tickDeities(game,engine);assert.equal(hits.length,1);
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5*1.5,1);
+  game.stageId=13;game.time=2.3;tickDeities(game,engine);assert.equal(hits.length,1);
+});
+test("P7.3 native Amistr decal uses actual lure extent, cleans up when lure ends",()=>{
+  const {game,engine}=filirRenderer(),point={x:12,y:20};let active=true;
+  const decals=[];game.groundSprite=()=>{const d={dispose(){this.disposed=(this.disposed??0)+1;}};decals.push(d);return d;};
+  engine.spriteEffect=()=>null;engine.groundRing=()=>{};
+  amistrCall(game,engine,point,241.5,3.5,()=>active);
+  assert.equal(decals[0].size,483);assert.equal(decals[0].x,12);
+  active=false;assert.equal(game.fx[0].update(16),true);game.fx[0].destroy();game.fx[0].destroy();assert.equal(decals[0].disposed,1);
+  amistrBreakVisual(game,engine,point,241.5,()=>true);
+  assert.equal(decals[1].tint,0xaac6ff);game.stageId++;
+  assert.equal(game.fx[1].update(16),true);
+});
+test("P7.3 orbit uses fixed earth as fourth ball, without affecting elemental arrows",()=>{
+  const f=fixture("homun_vanilmirth"),{game,engine,weapon,enemies,hits,visuals}=f;
+  Object.assign(engine,filirRenderer().engine);weapon.ensurePet(game);f.setDeity(1);
+  enemies.splice(0,enemies.length,{x:0,y:-90});
+  game.enemiesInRadius=(x,y,r)=>enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  engine.combatRandom=()=>{throw Error("four fixed elements must not roll random");};
+  tickDeities(game,engine);assert.equal(hits.length,1);assert.equal(hits[0].options.elementOverride,"earth");
+  assert.equal(visuals[3].view.children[0].texture.frame.y,1920);
+  assert.ok(!hits[0].options.slow&&!hits[0].options.burn);
+});
+test("P7.3 original Amistr decals are registered and have valid PNG dimensions",async()=>{
+  const fs=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
+  const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
+  for(const [kind,size] of [["call",256],["shock",256],["broken",128]]){
+    const png=await fs.readFile(new URL(manifest.fxTextures["tex_mochi_amistr_"+kind],root));
+    assert.equal(png.readUInt32BE(16),size);assert.equal(png.readUInt32BE(20),size);
+  }
 });

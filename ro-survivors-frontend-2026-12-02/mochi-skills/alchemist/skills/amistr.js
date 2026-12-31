@@ -1,4 +1,6 @@
 import {amistrWave} from "../mechanics/deities.js";
+import {beginStampede} from "../mechanics/amistr-stampede.js";
+import {amistrCall,amistrBurst,amistrDust,amistrImpact} from "../amistr-fx.js";
 
 export const amistr = {
   id: "homun_amistr", name: "Amistr", zhName: "艾咪斯可魯",
@@ -25,16 +27,15 @@ export const amistr = {
         game.schedule(.25, refresh);
       };
       refresh();
-      engine.sound.play("ef_beginspell", .55, 2);
-      engine.groundRing(game, lure, radius, 0xedcc78);
-      engine.persistentGroundRing(game, lure, radius, 0xedcc78, duration * 1000);
+      engine.sound.play("swordman_provoke", .55, 2);
+      amistrCall(game,engine,lure,radius,duration,()=>active()&&game.lure===lure);
       game.schedule(duration, () => {
         if (game.lure === lure) game.lure = null;
         if (!active()) return;
         engine.sound.play("ef_magnumbreak", .65, 2);
-        game.addFx(engine.groundBurst(game, lure.x, lure.y, radius));
+        amistrBurst(game,engine,lure,radius,active);
         game.shake(.12, 4);
-        amistrWave(game,weapon,engine,lure,radius);
+        const deityRank=amistrWave(game,weapon,engine,lure,radius,active);
         for (const enemy of game.enemiesInRadius(lure.x, lure.y, radius)) {
           if (!enemy.dead && !enemy.removed) {
             const falloff = Math.min(1, Math.max(0, (Math.hypot(enemy.x - lure.x, enemy.y - lure.y) / radius - .33) / .67));
@@ -42,6 +43,8 @@ export const amistr = {
               engine.skillHit(game, weapon, {fromX: lure.x, fromY: lure.y}));
           }
         }
+        // The deity volley starts only after the original burst has resolved.
+        if(deityRank)beginStampede(game,engine,weapon,lure,radius,deityRank);
       });
     };
     if (!evolutionRank) { startLure(); return true; }
@@ -60,23 +63,37 @@ export const amistr = {
     const width = 45 * game.stats.areaMult * (1 + mod.area);
     pet.attack(to,true); pet.holdUntil = game.time + .3 + duration;
     engine.sound.play("ef_bash", .5, 2);
-    game.schedule(.3, () => {
-      if (!active()) return;
-      if (game.lure) { pet.holdUntil = game.time; return; }
-      // Resolve the swept path once, at arrival, using the companion's actual
-      // dash endpoint. Knock to the sides (native Cart Rush convention).
-      const end = {x: pet.x, y: pet.y};
-      const dx = end.x-from.x, dy = end.y-from.y, length = Math.hypot(dx,dy);
-      const squared = length*length;
-      for (const enemy of game.enemiesInRadius((from.x+end.x)/2,(from.y+end.y)/2,length/2+width)) {
-        if (enemy.dead || enemy.removed) continue;
-        const u = squared ? Math.max(0,Math.min(1,((enemy.x-from.x)*dx+(enemy.y-from.y)*dy)/squared)) : 0;
-        if (Math.hypot(enemy.x-from.x-u*dx,enemy.y-from.y-u*dy)>width) continue;
-        const side = Math.sign(dx*(enemy.y-from.y)-dy*(enemy.x-from.x)) || 1;
-        const ux = length ? -dy*side/length : 1, uy = length ? dx*side/length : 0;
-        game.damageEnemy(enemy,engine.skillDamage(game,weapon,70),
-          engine.skillHit(game,weapon,{knock:80,fromX:enemy.x-ux*10,fromY:enemy.y-uy*10}));
+    // Use the same native controlled-creature dash and one hit per enemy,
+    // but resolve swept segments along the moving body instead of waiting
+    // until arrival. Never derive collision from cosmetic dust.
+    let last=from;
+    const hit=new WeakSet();
+    const sweep=final=>{
+      if(!active()||game.lure)return;
+      const end={x:pet.x,y:pet.y};
+      const dx=end.x-last.x,dy=end.y-last.y,length=Math.hypot(dx,dy),squared=length*length;
+      if(length>0||final){
+        for(const enemy of game.enemiesInRadius((last.x+end.x)/2,(last.y+end.y)/2,length/2+width)){
+          if(enemy.dead||enemy.removed||enemy.hiddenUntil>game.time||hit.has(enemy))continue;
+          const u=squared?Math.max(0,Math.min(1,((enemy.x-last.x)*dx+(enemy.y-last.y)*dy)/squared)):0;
+          if(Math.hypot(enemy.x-last.x-u*dx,enemy.y-last.y-u*dy)>width)continue;
+          hit.add(enemy);
+          const vx=to.x-from.x,vy=to.y-from.y,d=Math.hypot(vx,vy)||1;
+          const side=Math.sign(vx*(enemy.y-from.y)-vy*(enemy.x-from.x))||1;
+          const ux=-vy*side/d,uy=vx*side/d;
+          amistrImpact(game,engine,enemy);
+          game.damageEnemy(enemy,engine.skillDamage(game,weapon,70),
+            engine.skillHit(game,weapon,{knock:80,fromX:enemy.x-ux*10,fromY:enemy.y-uy*10}));
+        }
+        if(length>0)amistrDust(game,engine,end);
       }
+      last=end;
+    };
+    for(let i=1;i<5;i++)game.schedule(i*.06,()=>sweep(false));
+    game.schedule(.3,()=>{
+      if(!active())return;
+      if(game.lure){pet.holdUntil=game.time;return;}
+      sweep(true);
       startLure();
     });
     return true;
