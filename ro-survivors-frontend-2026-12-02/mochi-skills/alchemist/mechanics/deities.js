@@ -1,4 +1,3 @@
-import {amistrBreakVisual,amistrBroken} from "../amistr-fx.js";
 import {tickStampedes,stampedeDamage} from "./amistr-stampede.js";
 import {orbitBall,orbitHit} from "../vanilmirth-fx.js";
 import {filirClaw,filirDeathMark} from "../fx.js";
@@ -38,14 +37,13 @@ export function receiveLeafVeil(game,effect) {
      effect.area[2]!==280 || (!game.standaloneParty&&!game.guildWar))return;
   applyLeafVeil(game);
 }
-export function amistrWave(game,weapon,engine,point,radius,active=()=>true) {
+export function amistrWave(game,weapon,engine,point,radius) {
   const rank=level(game,weapon.id);
   if(!rank)return;
   const amount=.12+.03*rank;
   for(const e of game.enemiesInRadius(point.x,point.y,radius)) {
-    if(valid(game,e)){e.addMark("homun_amistr",amount,game.time+5,game.time);amistrBroken(game,engine,e,active);}
+    if(valid(game,e))e.addMark("homun_amistr",amount,game.time+5,game.time);
   }
-  amistrBreakVisual(game,engine,point,radius,active);
   return rank;
 }
 

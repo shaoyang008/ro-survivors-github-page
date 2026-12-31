@@ -1,6 +1,6 @@
-import {miniAmistr,amistrDust,amistrImpact} from "../amistr-fx.js";
+import {miniAmistr,amistrImpact} from "../amistr-fx.js";
 
-export const STAMPEDE_COUNT=8, STAMPEDE_SECONDS=.75;
+export const STAMPEDE_COUNT=8, STAMPEDE_SECONDS=1.5;
 export const stampedeDamage=rank=>40+8*rank;
 const waves=new WeakMap();
 const valid=(game,e)=>e&&!e.dead&&!e.removed&&!(e.hp<=0)&&!(e.hiddenUntil>game.time);
@@ -8,14 +8,14 @@ const clamp=t=>Math.max(0,Math.min(1,t));
 const retire=w=>{for(const lane of w.lanes)if(lane.actor)lane.actor.alive=false;};
 export function beginStampede(game,engine,weapon,point,radius,rank){
   if(!rank||!weapon.pet?.alive)return;
-  const stage=game.stageId,origin={x:point.x,y:point.y},distance=radius*1.35,width=radius/241.5*36;
+  const stage=game.stageId,origin={x:point.x,y:point.y},distance=radius*.8,width=radius/241.5*36;
   let list=waves.get(game);if(!list)waves.set(game,list=[]);
   const lanes=Array.from({length:STAMPEDE_COUNT},(_,i)=>{
     const angle=i*Math.PI/4,dx=Math.cos(angle),dy=Math.sin(angle);
     const end={x:origin.x+dx*distance,y:origin.y+dy*distance};
-    return {dx,dy,actor:miniAmistr(game,engine,origin,end)};
+    return {dx,dy,actor:miniAmistr(game,engine,origin,end,STAMPEDE_SECONDS)};
   });
-  list.push({stage,weapon,pet:weapon.pet,origin,distance,width,rank,lanes,start:game.time,last:0,hits:new WeakSet(),dust:0});
+  list.push({stage,weapon,pet:weapon.pet,origin,distance,width,rank,lanes,start:game.time,last:0,hits:new WeakSet()});
   engine.sound.play("ef_bash",.45,2);
 }
 export function tickStampedes(game,engine){
@@ -52,9 +52,7 @@ export function tickStampedes(game,engine){
     for(const lane of lanes){
       const p={x:origin.x+lane.dx*hi,y:origin.y+lane.dy*hi};
       if(lane.actor?.alive){lane.actor.x=p.x;lane.actor.y=p.y;}
-      if(progress>=w.dust+.24)amistrDust(game,engine,p);
     }
-    if(progress>=w.dust+.24)w.dust=progress;
     w.last=progress;
     if(progress>=1){retire(w);list.splice(i,1);}
   }

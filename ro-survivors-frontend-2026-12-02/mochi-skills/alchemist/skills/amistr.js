@@ -33,9 +33,9 @@ export const amistr = {
         if (game.lure === lure) game.lure = null;
         if (!active()) return;
         engine.sound.play("ef_magnumbreak", .65, 2);
-        amistrBurst(game,engine,lure,radius,active);
+        const deityRank=amistrWave(game,weapon,engine,lure,radius);
+        amistrBurst(game,engine,lure,radius,active,!!deityRank);
         game.shake(.12, 4);
-        const deityRank=amistrWave(game,weapon,engine,lure,radius,active);
         for (const enemy of game.enemiesInRadius(lure.x, lure.y, radius)) {
           if (!enemy.dead && !enemy.removed) {
             const falloff = Math.min(1, Math.max(0, (Math.hypot(enemy.x - lure.x, enemy.y - lure.y) / radius - .33) / .67));
