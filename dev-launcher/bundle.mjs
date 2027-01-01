@@ -134,7 +134,11 @@ export async function validatedBundle(gameRoot) {
   requireOnce(main, "const Mv = (a,", "native specialization selection");
   requireOnce(main, "spawnEnemy(e,t,s=!0,n,o=!1)", "native monster spawn");
   requireOnce(main, "vanishEnemy(e){", "native monster removal");
-  requireOnce(main, "hurtPlayer(e,t,s=!1)", "native player damage");
+  // The private-server build adds two damage flags. Match the declaration,
+  // including its opening brace, so ordinary hurtPlayer calls do not count.
+  requirePatternOnce(main,
+    /\bhurtPlayer\s*\(\s*e\s*,\s*t\s*,\s*s\s*=\s*(?:!\s*1|false)(?:\s*,\s*magic\s*=\s*(?:false|!\s*1)\s*,\s*fire\s*=\s*(?:false|!\s*1))?\s*\)\s*\{/,
+    "native player damage");
   requireOnce(main, "gainExp(e){", "native run progression");
   requireOnce(main, "updateRunWeapons(dt) {", "native active skill update loop");
   requireOnce(main, 'data-skill="${e}"', "native skill bar binding");

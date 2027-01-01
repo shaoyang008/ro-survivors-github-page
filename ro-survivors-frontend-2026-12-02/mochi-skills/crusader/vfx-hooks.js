@@ -7,6 +7,38 @@ import { SPEAR_WEAPONS, grandCrossConfig } from "./config.js";
 // 特效時長統一設定區（單位：秒），方便直接微調每個技能的視覺節奏
 // ============================================================================
 export const DURATIONS = {
+  guardCast: 1.18,             // 自動防禦：銀白聖盾顯形至消散
+  guardEnter: .33,             // 兩枚盾徽淡入
+  guardOrbit: 4.20,            // 雙盾繞行一周
+  guardGleam: 2.40,            // 盾面光澤循環
+  guardBlock: .405,             // 單次格擋衝擊
+  guardPulse: .26,             // 格擋後盾徽發亮
+  guardRelease: .34,           // 防禦結束後淡出
+  lightHeal: .82,              // 光之盾格擋後的回血螺旋
+  lightHealGap: .17,           // 密集格擋的流光最小視覺間隔，不影響回血
+  graceLight: 1.42,            // 神祐之光：施放時落下的聚光
+  graceEdgeIn: .16,            // 盾徽金邊浮現
+  graceEdgeOut: .29,           // 神祐之光結束，金邊退去
+  graceStep: .16,              // 增傷菱晶亮起
+  graceShine: 1.85,            // 滿層金光週期
+  reflectHit: .52,             // 反擊星芒
+  reflectWave: .63,            // 神祐反射：符文與金弧
+  reflectTravel: .21,          // 外弧抵達射程
+  reflectOpen: .065,           // 冰藍扇形展開
+  waveRefresh: 1 / 60,         // 扇形動態貼圖更新間隔
+  counterLead: .042,           // 單體受擊視覺延遲，傷害即時結算
+  counterHit: .39,             // 冰藍反擊星芒
+  trustCast: 1.14,             // 信任：雙螺旋升起與消散
+  trustGrace: 2.60,            // 信任期間：一輪微光上升
+  trustRelease: .30,           // 信任結束：殘光消退
+  baneForm: .16,               // 破邪印記：每層光劍成形
+  baneFloat: 1.75,             // 印記懸浮週期
+  baneSmite: .70,              // 第五層：天罰閃擊
+  protectionRise: .28,         // 護盾累積或消耗的過渡
+  protectionBreath: 2.90,      // 護盾穩定時緩慢明滅
+  protectionBreak: .32,        // 護盾耗盡淡出
+  protectionAbsorb: .46,       // 護盾吸收光芒
+  sacredArrowFade: 0.12,       // 聖光箭尾端淡出。飛行時間由 config.js 的射程與速度決定。
   grandCrossGround: 2.00,      // 三段審判共用同一片聖光
   grandCrossPillar: 2.00,      // 光幕與地面同步淡出
   goldenCrossGround: 2.00,
@@ -96,7 +128,7 @@ const shieldChargeAtlas = sheet("shield_charge", 12, 64, 128);
 function preloadCrusaderFx(game) {
   if (atlasState.has(game)) return atlasState.get(game);
   if (!visualNative || typeof document === "undefined" || !canUseSharedFxAssets()) return;
-  try { prepareCrossSheets(); } catch (error) { onError(error); }
+  try { prepareCrossSheets(); prepareArrow(); prepareTrust(); } catch (error) { onError(error); }
   const fx = createSharedFxRuntime(game, visualNative);
   atlasState.set(game, fx);
   for (const atlas of [grandCrossAtlas, grandCrossPillarAtlas, goldenCrossAtlas, goldenCrossPillarAtlas, goldenGloryAtlas, ...Object.values(holySheets), holyCrossAtlas, shieldChargeAtlas]) {
@@ -352,8 +384,259 @@ function drawGroundRect(game, { x, y, direction, length, halfWidth, color = 0xff
 }
 
 // Trust
-export function showTrustCast(game, { x, y }) {
-  ring(game, { x, y, radius: 75 }, 0xffe885);
+// One texture set shared by all arrows. The native projectile handles position,
+// camera projection, rotation, collision and disposal. Keep its normal sprite
+// as a fallback if the sheet is still loading or unavailable.
+let arrowImage, arrowFrames;
+function prepareArrow() {
+  if (arrowImage || typeof Image !== "function") return;
+  arrowImage = new Image();
+  arrowImage.src = new URL("../../assets/crusader-fx/sacred_armament_arrow.png", import.meta.url).href;
+}
+
+export function showSacredArrow(projectile) {
+  try {
+    prepareArrow();
+    if (!arrowFrames) {
+      const Sprite = visualNative?.Sprite;
+      if (!Sprite?.from || !arrowImage?.complete || arrowImage.naturalWidth !== 1024 ||
+          arrowImage.naturalHeight !== 768) return;
+      arrowFrames = Array.from({ length: 12 }, (_, i) => {
+        const cell = crossCanvas(256, 256);
+        cell.getContext("2d").drawImage(arrowImage, i % 4 * 256, Math.floor(i / 4) * 256,
+          256, 256, 0, 0, 256, 256);
+        const sprite = Sprite.from(cell);
+        const texture = sprite.texture;
+        sprite.destroy({ texture: false, textureSource: false });
+        return texture;
+      });
+    }
+    const view = projectile.view;
+    projectile.baseScale = .49;
+    view.scale.set(projectile.baseScale);
+    view.texture = arrowFrames[0];
+    const update = view.update?.bind(view);
+    view.update = ms => {
+      update?.(ms);
+      const fade = Math.min(DURATIONS.sacredArrowFade, projectile.maxLife * .35);
+      const elapsed = projectile.maxLife - projectile.life;
+      const frame = projectile.life > fade
+        ? Math.min(8, Math.floor(9 * elapsed / (projectile.maxLife - fade)))
+        : 9 + Math.floor(3 * (1 - projectile.life / Math.max(.001, fade)));
+      view.texture = arrowFrames[Math.max(0, Math.min(11, frame))];
+    };
+  } catch (error) { onError(error); }
+}
+
+// Trust and Auto Guard atlases are shared across all casters and enemies. Effects own their
+// sprites only. No per-enemy canvas drawing or per-frame texture uploads.
+const trustFiles = {
+  guardGold: "auto_guard_contact_gold", lightGold: "shield_of_light_contact_gold", reflectSingle: "reflect_shield_single",
+  reflectCore: "reflect_shield_contact",
+  reflectCast: "reflect_shield_cast", reflectCrest: "reflect_shield_crest",
+  reflectTrail: "reflect_shield_orbit", reflectBlock: "reflect_shield_block",
+  reflectHit: "reflect_shield_hit", reflectWave: "reflect_shield_wave",
+  lightCast: "shield_of_light_cast", lightCrest: "shield_of_light_crest",
+  lightTrail: "shield_of_light_orbit", lightBlock: "shield_of_light_block",
+  lightHeal: "shield_of_light_heal",
+  graceLight: "divine_grace_light", graceTrim: "divine_grace_trim",
+  graceStacks: "divine_grace_stacks",
+  guardCast: "auto_guard_cast", guardCrest: "auto_guard_crest",
+  guardTrail: "auto_guard_orbit", guardBlock: "auto_guard_block",
+  cast: "trust_cast", grace: "trust_grace", mark: "demon_bane_mark",
+  smite: "demon_bane_smite", shield: "divine_protection", absorb: "divine_absorb"
+};
+const trustImages = new Map();
+const trustObjects = new WeakMap();
+
+function prepareTrust() {
+  if (typeof Image !== "function") return;
+  for (const [name, file] of Object.entries(trustFiles)) {
+    if (trustImages.has(name)) continue;
+    const image = new Image();
+    const slot = { image, frames: [], failed: false };
+    trustImages.set(name, slot);
+    image.onerror = () => { slot.failed = true; onError(new Error("Cannot load " + file)); };
+    image.src = new URL("../../assets/crusader-fx/" + file + ".png", import.meta.url).href;
+  }
+}
+
+function trustTexture(slot, i) {
+  if (slot.frames[i]) return slot.frames[i];
+  const cell = crossCanvas(256, 256);
+  cell.getContext("2d").drawImage(slot.image, i % 4 * 256, (i >> 2) * 256, 256, 256, 0, 0, 256, 256);
+  const src = visualNative.Sprite.from(cell);
+  const texture = src.texture;
+  src.destroy({ texture: false, textureSource: false });
+  return slot.frames[i] = texture;
+}
+
+// Fractional frames blend two neighboring cells. For persistent states, frame
+// position represents the stack count or actual shield ratio, not elapsed time.
+function trustLayer(game, owner, name, scale, priority = false) {
+  if (game.mochiVisualOnly || !owner || !game.player || !game.addFx || !visualNative?.Sprite?.from ||
+      !visualNative.Container || typeof document === "undefined") return;
+  const stage = game.stageId;
+  let slots = trustObjects.get(owner);
+  if (!slots) trustObjects.set(owner, slots = {});
+  const previous = slots[name];
+  if (previous && previous.stage === stage && previous.game === game && !previous.view.destroyed)
+    return previous;
+  if (!priority && typeof game.fxRoom === "function" && !game.fxRoom()) return;
+  prepareTrust();
+  const sheet = trustImages.get(name);
+  if (!sheet || sheet.failed) return;
+  const view = new visualNative.Container();
+  const fx = {
+    view, game, stage, anchor: owner, upright: true, lift: 0,
+    __mochiNinjaFx: true, sharedFx: true, age: 0, sprites: [], scale,
+    draw(pair, position, alpha, x = 0, y = 0, flip = 1, overlay = null) {
+      // The talent changes the art only. Reuse the same slots, anchors and animation.
+      const source = overlay ? trustImages.get(overlay)
+        : this.altSheet?.image.naturalWidth ? this.altSheet : sheet;
+      if (!source || source.failed || !source.image.complete || !source.image.naturalWidth) return;
+      const f = Math.max(0, Math.min(11, position)), left = Math.floor(f);
+      const blend = f - left;
+      for (let i = 0; i < 2; i++) {
+        const idx = pair * 2 + i;
+        let s = this.sprites[idx];
+        const opacity = Math.min(1, alpha * (i ? blend : 1 - blend));
+        if (opacity < .002) { if (s) s.visible = false; continue; }
+        const texture = trustTexture(source, left + i);
+        if (!s) {
+          s = this.sprites[idx] = new visualNative.Sprite(texture);
+          s.anchor.set(.5, name === "mark" || name === "guardTrail" || name === "reflectWave" ? .5 : 184 / 256);
+          view.addChild(s);
+        } else if (s.texture !== texture) s.texture = texture;
+        s.visible = true;
+        s.scale.set(this.scale * flip, this.scale);
+        s.position.set(x, y);
+        s.alpha = opacity;
+      }
+    },
+    update(ms) {
+      try {
+        if (slots[name] !== this || view.destroyed || game.stageId !== stage || game.state === "over" ||
+            game.player.dead || sheet.failed || (name === "mark" && (owner.dead || owner.removed || owner.hp <= 0))) return true;
+        const dt = Math.max(0, +ms || 0) / 1000;
+        this.age += dt;
+        return this.paint(this.age, dt);
+      } catch (error) { onError(error); return true; }
+    },
+    destroy() {
+      if (slots[name] === this) delete slots[name];
+      if (!view.destroyed) view.destroy({ children: true });
+    }
+  };
+  slots[name] = fx;
+  try { game.addFx(fx); } catch (error) { fx.destroy(); throw error; }
+  return fx;
+}
+
+function trustBurst(fx, duration, flip = 1, dx = 0, dy = 0) {
+  if (!fx) return;
+  fx.age = 0;
+  fx.paint = function (time) {
+    if (time >= duration) return true;
+    this.draw(0, 11 * time / duration, 1, dx, dy, flip);
+    return false;
+  };
+  fx.paint(0);
+}
+
+export function showTrustCast(game) {
+  try {
+    const D = DURATIONS;
+    const cast = trustLayer(game, game.player, "cast", .76, true);
+    trustBurst(cast, D.trustCast);
+    const grace = trustLayer(game, game.player, "grace", .76, true);
+    if (!grace) return;
+    grace.age = 0;
+    grace.release = 0;
+    grace.paint = function (t, dt) {
+      if (game.buffValue("crusaderTrust") > 0) this.release = 0;
+      else this.release += dt;
+      if (this.release >= D.trustRelease) return true;
+      const a = crossEase(t, D.trustCast) * (1 - crossEase(this.release, D.trustRelease));
+      const phase = (t / D.trustGrace) % 1;
+      this.draw(0, 11 * phase, .91 * a);
+      this.draw(1, 11 * ((phase + .5) % 1), .72 * a, 0, 0, -1);
+      return false;
+    };
+  } catch (error) { onError(error); }
+}
+
+function baneHeight(enemy) {
+  const scale = enemy.def?.scale || 1;
+  const height = enemy.sprite?.height || enemy.view?.height || 62 * scale;
+  return Math.max(62, Math.min(260, height + 23));
+}
+
+export function showBaneMark(game, enemy, marks) {
+  try {
+    const fx = trustLayer(game, enemy, "mark", enemy.def?.boss ? .43 : .34, !!enemy.def?.boss);
+    if (!fx) return;
+    fx.lift = baneHeight(enemy);
+    fx.from = fx.frame ?? 0;
+    fx.goal = Math.min(6, 2 * ((marks.get(enemy) ?? 1) - 1));
+    fx.changed = fx.age;
+    if (fx.paint) return;
+    fx.paint = function (t) {
+      if (!marks.get(enemy)) return true;
+      const p = crossEase(t - this.changed, DURATIONS.baneForm);
+      const angle = Math.PI * 2 * t / DURATIONS.baneFloat;
+      this.frame = this.from + (this.goal - this.from) * p;
+      this.scale = (enemy.def?.boss ? .43 : .34) * (1 + .15 * Math.sin(p * Math.PI));
+      this.draw(0, this.frame, enemy.hiddenUntil > game.time ? 0 : .95 + .05 * Math.cos(angle), 0, -2.4 * Math.sin(angle));
+      return false;
+    };
+    fx.paint(0);
+  } catch (error) { onError(error); }
+}
+
+export function showBaneSmite(game, enemy) {
+  try {
+    // A new stack can be applied before the next update. Remove only the
+    // consumed mark, and keep the impact at the hit position even on a kill.
+    const slots = trustObjects.get(enemy);
+    if (slots?.mark) { slots.mark.view.visible = false; delete slots.mark; }
+    const fx = trustLayer(game, enemy, "smite", enemy.def?.boss ? 1.05 : .88, !!enemy.def?.boss);
+    if (!fx) return;
+    fx.anchor = { x: enemy.x, y: enemy.y };
+    fx.lift = Math.max(8, baneHeight(enemy) * .52 - 29 * fx.scale);
+    trustBurst(fx, DURATIONS.baneSmite);
+  } catch (error) { onError(error); }
+}
+
+export function showTrustShield(game, state, cap, source, absorbed = 0) {
+  try {
+    const D = DURATIONS;
+    const fx = trustLayer(game, game.player, "shield", .73, true);
+    if (!fx) return;
+    const goal = Math.min(1, state.holyShield / Math.max(1, cap));
+    if (!fx.paint) {
+      fx.level = goal;
+      fx.alpha = 0;
+      fx.paint = function (t, dt) {
+        const k = Math.min(1, dt / (this.goal > 0 ? D.protectionRise : D.protectionBreak));
+        this.alpha = Math.max(0, Math.min(1, this.alpha + (this.goal > 0 ? k : -k)));
+        if (this.goal <= 0 && this.alpha <= 0) return true;
+        this.level += (this.goal - this.level) * (1 - Math.exp(-4 * k));
+        const a = .90 + .08 * Math.sin(Math.PI * 2 * t / D.protectionBreath);
+        this.draw(0, this.level * 8, a * this.alpha);
+        return false;
+      };
+    }
+    fx.goal = goal;
+    if (absorbed > 0) {
+      const impact = trustLayer(game, game.player, "absorb", .73, true);
+      const dx = (source?.x ?? game.player.x) - game.player.x;
+      const dy = (source?.y ?? game.player.y) - game.player.y;
+      const side = dx < 0 ? -1 : 1;
+      const vertical = Math.max(-1, Math.min(1, dy / (Math.hypot(dx, dy) || 1)));
+      trustBurst(impact, D.protectionAbsorb, side, -side * 39 * vertical ** 2, 20 * vertical);
+    }
+  } catch (error) { onError(error); }
 }
 
 // One buildup per cast. Damage events never restart the light.
@@ -1493,12 +1776,499 @@ export function showConvergingBurst(game,{x,y,radius,gold,gridField}) {
     holyGrid(game,holySheets[theme+'flash'],anchor,1,D.convergenceCore,true);
 }
 
-// Auto Guard
-export function showAutoGuardCast(game, { x, y }) {
-  ring(game, { x, y, radius: 68 }, 0xdbeeff);
+// Auto Guard. Snapshot the actor's idle height so attacks cannot stretch the art.
+const guardHits = new WeakMap();
+function guardHeight(game) {
+  return game.playerIdleHeight || game.player?.sprite?.height || 96;
 }
-export function showAutoGuardBlock(game, { x, y }) {
-  ring(game, { x, y, radius: 52 }, 0xfff3b0);
+function guardActive(game) {
+  return !!game.loadout?.shield && game.buffValue("crusaderAutoGuard") > 0;
+}
+
+function lightShieldOn(game) {
+  return !!game.stats?.ext?.crusaderShieldOfLight;
+}
+
+// Two overlapping ribbons at most. Never throttle or schedule the heal itself.
+function showLightRecovery(game, height) {
+  const player = game.player, D = DURATIONS;
+  const fx = trustLayer(game, player, "lightHeal", height / 143, true);
+  if (!fx) return;
+  if (!fx.paint) {
+    fx.starts = [-Infinity, -Infinity];
+    fx.paint = function(t) {
+      if (game.player !== player) return true;
+      const latest = Math.max(...this.starts);
+      if (t - latest >= D.lightHeal) return true;
+      for (let n = 0; n < 2; ++n) {
+        const p = (t - this.starts[n]) / D.lightHeal;
+        this.draw(n, Math.min(1, p) * 11, p < 1 ? 1 : 0, 0, this.scale * 65 - height * .52);
+      }
+      return false;
+    };
+  }
+  if (fx.age - Math.max(...fx.starts) < D.lightHealGap) return;
+  const first = fx.starts[0] <= fx.starts[1] ? 0 : 1;
+  if (fx.age - fx.starts[first] < .78 * D.lightHeal) return;
+  fx.starts[first] = fx.age;
+  fx.paint(fx.age);
+}
+
+// Light Shield + Divine Grace. Use the actual count reported by autoGuardHurt.
+// This is one small strip below the HP bar, never five independent emitters.
+function showGraceStacks(game, height, count) {
+  const player = game.player, D = DURATIONS;
+  const fx = trustLayer(game, player, "graceStacks", height / 234, true);
+  if (!fx) return;
+  if (fx.goal !== count) {
+    fx.from = count > (fx.level || 0) ? (fx.level || 0) : 0;
+    fx.changed = fx.age;
+    fx.goal = count;
+  }
+  fx.release = 0;
+  if (fx.paint) return;
+  fx.paint = function(t, dt) {
+    if (game.player !== player) return true;
+    if (!guardActive(game) || !lightShieldOn(game) || game.buffValue("crusaderDivineGrace") <= 0)
+      this.release += dt;
+    if (this.release >= D.graceEdgeOut) return true;
+    const age = t - this.changed;
+    this.level = this.from + (this.goal - this.from) * crossEase(age, D.graceStep);
+    const shine = Math.max(0, age - D.graceStep) * Math.PI * 2 / D.graceShine;
+    const frame = this.level >= 5 ? 5 + 1.5 * (1 - Math.cos(shine)) : this.level;
+    const alpha = crossEase(t, D.graceEdgeIn) * (1 - crossEase(this.release, D.graceEdgeOut));
+    this.draw(0, frame, alpha, 0, Math.max(23, height * .221));
+    return false;
+  };
+}
+
+function guardOrbitLayer(game, height, name) {
+  const player = game.player, D = DURATIONS;
+  const fx = trustLayer(game, player, name, 1, true);
+  if (!fx) return;
+  fx.altSheet = guardArt(game, name === "guardTrail" ? "Trail" : "Crest");
+  fx.release = 0;
+  if (fx.paint) return; // keep the same orbit through a refresh
+  fx.pulse = -Infinity;
+  fx.gilding = 0;
+  fx.paint = function(t, dt) {
+    if (game.player !== player) return true;
+    if (game.buffValue("crusaderAutoGuard") <= 0) this.release += dt;
+    else this.release = 0;
+    this.view.alpha = game.loadout?.shield ? 1 : 0;
+    if (this.release >= D.guardRelease) return true;
+    const enter = crossEase(t - D.guardCast * .6, D.guardEnter);
+    const alpha = enter * (1 - crossEase(this.release, D.guardRelease));
+    if (alpha <= 0) return false;
+    const theta = 2 * Math.PI * Math.max(0, t - D.guardCast * .86) / D.guardOrbit;
+    const glint = Math.cos(2 * Math.PI * t / D.guardGleam);
+    const y = -.47 * height;
+    if (name === "guardTrail") {
+      this.scale = height / 130;
+      this.draw(0, 4 + 4 * glint, .84 * alpha, 0, y);
+      return false;
+    }
+    const active = game.buffValue("crusaderDivineGrace") > 0;
+    this.gilding = active ? Math.min(1, this.gilding + dt / D.graceEdgeIn)
+      : Math.max(0, this.gilding - dt / D.graceEdgeOut);
+    const pulse = 1 - crossEase(t - this.pulse, D.guardPulse);
+    for (let i = 0; i < 2; ++i) {
+      const sign = i ? -1 : 1;
+      const depth = sign * Math.sin(theta);
+      const x = sign * Math.cos(theta);
+      // Hide the rear crest behind the torso. Keep the face and HP bar clear.
+      const visibility = depth < 0 ? crossEase(Math.abs(x) - .13, .45) : 1;
+      this.scale = height / 310 * (.84 + .16 * enter) * (1 + .08 * depth + .095 * pulse);
+      const shine = .94 + .06 * glint * sign;
+      const frame = 4 + 4 * glint * sign;
+      const opacity = alpha * visibility * shine * (1 - .25 * Math.max(0, depth) ** 4);
+      const tx = x * height * .708, ty = y + depth * height * .185 + this.scale * 65;
+      this.draw(i, frame, opacity, tx, ty);
+      if (this.gilding || this.sprites.length > 4) {
+        const gold = crossEase(this.gilding, 1) * opacity;
+        this.draw(2 + i, frame, gold, tx, ty, 1, "graceTrim");
+      }
+    }
+    return false;
+  };
+}
+
+export function showAutoGuardCast(game) {
+  try {
+    const h = guardHeight(game), D = DURATIONS;
+    // Only the initial cast gets the overhead light. A refresh uses the impact.
+    if (game.buffValue("crusaderDivineGrace") > 0) {
+      const light = trustLayer(game, game.player, "graceLight", h / 93, true);
+      if (light) {
+        light.age = 0;
+        light.paint = function(t) {
+          if (game.player !== this.anchor || !guardActive(game) ||
+              game.buffValue("crusaderDivineGrace") <= 0 || t >= D.graceLight) return true;
+          this.draw(0, 11 * t / D.graceLight, 1);
+          return false;
+        };
+        light.paint(0);
+      }
+    }
+    const cast = trustLayer(game, game.player, "guardCast", h / 138, true);
+    if (cast) {
+      cast.altSheet = guardArt(game, "Cast");
+      cast.age = 0;
+      cast.paint = function(t) {
+        if (game.player !== this.anchor || !guardActive(game) || t >= D.guardCast) return true;
+        const p = t / D.guardCast;
+        this.scale = h / 138 * (.93 + .07 * crossEase(p, .35));
+        this.draw(0, p * 11, 1, 0, this.scale * 65 - h * .585);
+        return false;
+      };
+      cast.paint(0);
+    }
+    guardOrbitLayer(game, h, "guardTrail");
+    guardOrbitLayer(game, h, "guardCrest");
+    if (lightShieldOn(game) && game.buffValue("crusaderDivineGrace") > 0)
+      showGraceStacks(game, h, 0);
+  } catch (error) { onError(error); }
+}
+
+export function showAutoGuardBlock(game, attacker, grace = false, stacks = 0) {
+  try {
+    const player = game.player, D = DURATIONS;
+    if (!player || game.mochiVisualOnly) return;
+    const light = lightShieldOn(game);
+    const orbit = trustObjects.get(player)?.guardCrest;
+    if (orbit) orbit.pulse = orbit.age;
+    let dx = attacker?.x - player.x, dy = attacker?.y - player.y;
+    if (!(Math.hypot(dx, dy) > .001)) {
+      dx = player.facingX || 0; dy = player.facingY || 0;
+      if (!dx && !dy) dx = 1;
+    }
+    let angle = Math.atan2(dy * .62, dx);
+    if (typeof game.screenPos === "function") {
+      const {x,y} = player;
+      const a = game.screenPos(x, y, 0), ax = a.x, ay = a.y;
+      const b = game.screenPos(x + dx, y + dy, 0);
+      if (Math.hypot(b.x - ax, b.y - ay) > .001) angle = Math.atan2(b.y - ay, b.x - ax);
+    }
+    // Four simultaneous directions at most, even inside a dense crowd.
+    let pool = guardHits.get(player);
+    if (!pool) guardHits.set(player, pool = { owners: [{}, {}, {}, {}], cursor: 0 });
+    const key = pool.owners[pool.cursor++ % pool.owners.length];
+    const h = guardHeight(game);
+    const hit = trustLayer(game, key, "guardBlock", h / 158, true);
+    if (!hit) return;
+
+    const reflect = !!game.stats?.ext?.crusaderReflectShield;
+    hit.altSheet = grace ? trustImages.get(reflect ? "reflectCore" : light ? "lightGold" : "guardGold") : guardArt(game, "Block");
+    hit.anchor = player;
+    hit.age = 0;
+    const ux = Math.cos(angle), uy = Math.sin(angle);
+    const distance = .29 * h * Math.hypot(dx, dy * .62) / Math.max(.001, Math.hypot(dx, dy));
+    hit.paint = function(t) {
+      if (game.player !== player || t >= D.guardBlock) return true;
+      const x = ux * distance, y = uy * distance - h * (reflect && grace ? .32 : .48);
+      this.draw(0, 11 * t / D.guardBlock, 1, x, y);
+      const glow = grace || light || reflect ? .15 : .028;
+      this.draw(1, 11 * t / D.guardBlock, glow, x, y);
+      for (const s of this.sprites) if (s) {
+        s.blendMode = s === this.sprites[2] || s === this.sprites[3] ? "add" : "normal";
+        // Rotate around the contact point, not the atlas baseline.
+        s.pivot.set(0, -65);
+        s.rotation = angle;
+      }
+      return false;
+    };
+    hit.paint(0);
+    if (light) {
+      showLightRecovery(game, h);
+      if (grace) showGraceStacks(game, h, stacks);
+    }
+  } catch (error) { onError(error); }
+}
+
+// The two talents use the same casting, orbit and blocking poses.
+function guardArt(game, part) {
+  if (game.stats?.ext?.crusaderReflectShield) return trustImages.get("reflect" + part);
+  return lightShieldOn(game) ? trustImages.get("light" + part) : null;
+}
+
+// Keep the visual cost bounded even when many enemies trigger a block together.
+// The combat loop still handles every target independently of this pool.
+const reflectionSlots = new WeakMap();
+function reflectionLayer(game, name, limit, priority) {
+  if (!game.player || game.mochiVisualOnly) return;
+  let pools = reflectionSlots.get(game.player);
+  if (!pools) reflectionSlots.set(game.player, pools = {});
+  const pool = pools[name] ??= { keys: Array.from({ length: limit }, () => ({})), next: 0 };
+  const key = pool.keys[pool.next++ % limit];
+  return trustLayer(game, key, name, 1, priority);
+}
+
+export function showReflectImpact(game, target, area = false) {
+  try {
+    if (!target) return;
+    const hit = reflectionLayer(game, "reflectHit", 20, !area || target.def?.boss);
+    if (!hit) return;
+    const h = target.sprite?.height || target.view?.height || 62 * (target.def?.scale || 1);
+    // Snapshot the hit location before damage can kill or despawn the enemy.
+    hit.anchor = { x: target.x, y: target.y };
+    hit.age = 0;
+    hit.altSheet = area ? null : trustImages.get("reflectSingle");
+    hit.scale = Math.max(.36, Math.min(.78, h / 138)) * (area ? .92 : 1.24);
+    const dy = 65 * hit.scale - Math.max(11, Math.min(110, h * .48));
+    hit.paint = function(t) {
+      
+      const age = area ? t : t - DURATIONS.counterLead;
+      const span = area ? DURATIONS.reflectHit : DURATIONS.counterHit;
+      if (age >= span) return true;
+      this.draw(0, 11 * age / span, age < 0 ? 0 : 1, 0, dy);
+      this.draw(1, 11 * age / span, age < 0 ? 0 : .34, 0, dy);
+      for (let i = 2; i < 4; ++i) if (this.sprites[i]) this.sprites[i].blendMode = "add";
+      return false;
+    };
+    hit.paint(0);
+  } catch (error) { onError(error); }
+}
+
+// Reuse one cropped, ground-projected surface per wave slot. The 12-frame
+// atlas covers renderers that cannot refresh a CanvasSource texture.
+function waveSurface(wave, radius, half) {
+  if (!wave.view.once || !visualNative.Sprite?.from) return null;
+  const pad = 20 + .09 * radius, width = radius + 2 * pad;
+  const height = 2 * (radius * Math.sin(half) + pad);
+  const density = Math.min(2, 1024 / Math.max(width, height));
+  const w = Math.ceil(width * density), h = Math.ceil(height * density);
+  let surface = wave.surface;
+  if (surface && (surface.canvas.width !== w || surface.canvas.height !== h)) {
+    surface.sprite.visible = false;
+    surface.release();
+    surface.sprite.destroy({ texture: false, textureSource: false });
+    wave.surface = surface = null;
+  }
+  if (!surface) {
+    const canvas = crossCanvas(w, h), ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const sprite = visualNative.Sprite.from(canvas);
+    const texture = sprite.texture, source = texture.source ?? texture.baseTexture;
+    if (!source?.update) {
+      sprite.destroy({ texture: true, textureSource: true });
+      return null;
+    }
+    const release = () => { if (!texture.destroyed) texture.destroy(true); };
+    wave.view.addChild(sprite);
+    if (!wave.hasCleanup) {
+      wave.view.once("destroyed", () => wave.surface?.release());
+      wave.hasCleanup = true;
+    }
+    wave.surface = surface = { canvas, ctx, sprite, source, release };
+  }
+  surface.sprite.anchor.set(pad * density / w, .5);
+  surface.sprite.scale.set(1 / density, 1 / density);
+  surface.sprite.visible = true;
+  for (const s of wave.sprites) if (s) s.visible = false;
+  surface.redraw = age => {
+    const ctx = surface.ctx;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(pad * density, h / 2);
+    ctx.scale(density, density);
+    runeFan(ctx, radius, half, age, DURATIONS);
+    ctx.restore();
+    surface.source.update();
+  };
+  return surface;
+}
+
+export function showReflectWave(game, { x, y, direction, radius, halfAngle }) {
+  try {
+    if (!(radius > 0)) return;
+    const wave = reflectionLayer(game, "reflectWave", 4, true);
+    if (!wave) return;
+    wave.anchor = { x, y };
+    wave.age = 0;
+    wave.upright = false;
+    wave.lift = guardHeight(game) * .22;
+    let surface;
+    try { surface = waveSurface(wave, radius, halfAngle); }
+    catch (error) { onError(error); }
+    let last = -Infinity;
+    const duration = DURATIONS.reflectWave;
+    const opening = Math.tan(halfAngle) / Math.tan(22.5 * Math.PI / 180);
+    wave.paint = function(t) {
+      if (t >= duration) return true;
+      // The engine squashes the parent. Rotate its child in the ground plane.
+      let heading = Math.atan2(direction.y, direction.x);
+      if (typeof game.screenPos === "function") {
+        const a = game.screenPos(x, y, 0), ax = a.x, ay = a.y;
+        const b = game.screenPos(x + direction.x * 10, y + direction.y * 10, 0);
+        const squash = game.world3d?.groundSquashAt?.(x, y) || .62;
+        if (Math.hypot(b.x - ax, b.y - ay) > .001)
+          heading = Math.atan2((b.y - ay) / squash, b.x - ax);
+      }
+      if (surface) {
+        surface.sprite.rotation = heading;
+        if (t - last + 1e-7 >= DURATIONS.waveRefresh) {
+          surface.redraw(t);
+          last = t;
+        }
+        return false;
+      }
+      this.scale = radius / 102;
+      this.draw(0, t / duration * 11, 1);
+      for (const sprite of this.sprites) if (sprite) {
+        sprite.rotation = heading;
+        sprite.scale.set(this.scale, this.scale * opening);
+      }
+      return false;
+    };
+    wave.paint(0);
+  } catch (error) { onError(error); }
+}
+
+
+// Vector strokes are local to a unit square, +x tangent, -y outward.
+const runePaths=[
+ [0,0,0,4,3,2,0,0, -1, 3,2,4,5],
+ [0,0,4,4,-1,0,5,4,0,-1,2,1,2,4],
+ [0,0,3,0,3,5,1,5,-1,1,2,4,2],
+ [0,1,2,0,2,5,-1,0,4,4,2],
+ [0,4,2,0,4,4,1,3,-1,2,3,2,5],
+ [0,0,0,4,4,4,4,2,-1,2,1,2,5],
+ [0,1,2,3,4,1,-1,2,0,2,5],
+ [0,3,2,0,4,3,2,5,0,3,-1,2,2,2,3],
+ [0,0,2,2,0,5,-1,4,0,4,5,-1,2,2,4,2],
+ [0,0,4,0,2,3,4,5,-1,0,2,2,3],
+ [1,0,1,5,4,3,1,1,-1,0,3,2,3],
+ [0,3,2,4,4,3,4,1,2,0,0,1,1,2],
+ [0,1,4,1,1,4,4,4,-1,2,0,2,5],
+ [0,0,4,3,3,4,-1,4,0,0,3,1,5],
+ [0,1,2,0,4,1,-1,2,0,2,5,-1,1,4,4,4],
+ [0,0,0,3,3,3,3,5,-1,2,1,4,1],
+ [0,1,2,2,4,1,-1,2,2,3,5,-1,0,4,4,4],
+ [0,3,1,1,4,0,2,5,-1,1,3,3,3]
+];
+function runeFan(ctx,R,half,t,D,contact=0) {
+ const {min,max,cos,sin,PI,abs,pow}=Math;
+ const ease=x=>{x=min(1,max(0,x));return x*x*(3-2*x)};
+ const seed=i=>{const x=sin(113.01*i+7.284)*3194.54;return x-Math.floor(x)};
+ const life=t/D.reflectWave;
+ const fade=1-ease((life-.54)/.46), wind=1-ease((life-.4)/.48);
+ const travel=min(1,max(0,t/D.reflectTravel));
+ const progress=1-(1-travel)**2.2;
+ const r=R*(.14+.86*progress), rise=ease(t/D.reflectOpen);
+ const h=half;
+ if(life>=1||rise<=0)return;
+ const stroke=(color,width,alpha)=>{
+  if(alpha<=0)return;
+  ctx.globalAlpha=min(1,alpha*rise);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()
+ };
+ const fill=(color,alpha)=>{
+  if(alpha<=0)return;
+  ctx.globalAlpha=min(1,alpha*rise);ctx.fillStyle=color;ctx.fill()
+ };
+ const grad=(stops)=>{
+  const g=ctx.createRadialGradient(0,0,0,0,0,r)
+  for(const [k,v] of stops)g.addColorStop(k,v)
+  return g
+ };
+ const unit=min(1.2,max(.72,R/260));
+ ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+ const sector=rad=>{ctx.beginPath();ctx.moveTo(min(contact,rad*.68),0);ctx.arc(0,0,rad,-h,h);ctx.closePath()};
+ sector(r)
+ fill(grad([[0,'#fff8cd99'],[.16,'#95dcff4c'],[.32,'#52beff42'],[.39,'#9beeff33'],[.58,'#54bfff21'],[.76,'#329cff2b'],[.86,'#62cff654'],[.95,'#75dcf536'],[1,'#ffe7933d']]),wind)
+ const air=(rad,w,lo,hi,phase,alpha,ink,flutter=0)=>{
+  if(hi<=lo||alpha<=0)return
+  const n=96
+  ctx.beginPath()
+  for(let side of [1,-1])for(let i=0;i<=n;i++){
+    const p=side===1?i/n:1-i/n,b=lo+(hi-lo)*p
+    const q=sin(p*PI)**.62
+    const off=flutter*(sin(13*b+phase)+.55*sin(29*b-phase*.8)+.28*cos(44*b+phase))
+    const d=rad+off+side*q*w*(.86+.16*cos(b*15+phase))
+    ctx.lineTo(d*cos(b),d*sin(b))
+  }
+  ctx.closePath();fill(ink,alpha)
+ };
+ ctx.save();sector(r);ctx.clip()
+ const z=life*6
+ for(const a of [-1,1]){
+  const start=a<0?-h:-.12*h,end=a<0?.27*h:h
+  const d=r*(.842+.018*sin(z+a))
+  air(d,.092*r,start,end,z,.073*wind,'#4da6ff',r*.006)
+  air(d,.044*r,start,end,z,.15*wind,'#6bdaff',r*.006)
+  air(d,.033*r,start,end,z,.18*wind,'#7cefff',r*.006)
+  air(d,.017*r,start,end,z,.42*wind,'#abffff',r*.006)
+  air(d-r*.028,.006*r,start,end,z,.35*wind,'#d3ffff',r*.006)
+  air(r*(.71+life*.085),.009*r,start,end,z,.4*wind,'#68b9ff',r*.004)
+  air(r*(.49+life*.1),.031*r,a<0?-h:.11*h,a<0?-.14*h:h,z,.13*wind,'#a5f3ff',r*.006)
+  air(r*(.49+life*.1),.012*r,a<0?-h:.11*h,a<0?-.14*h:h,z,.31*wind,'#b5faff',r*.006)
+ }
+ const inner=r*(.345+.022*life)
+ const wash=ctx.createRadialGradient(0,0,0,0,0,inner)
+ wash.addColorStop(0,'#ffffff08');wash.addColorStop(.6,'#47b5ff20');wash.addColorStop(.89,'#75dfff62');wash.addColorStop(1,'#bbf8ffa8')
+ sector(inner);fill(wash,wind)
+ ctx.beginPath();ctx.arc(0,0,inner,-h,h);
+ stroke('#4da6ff',10*unit,.2*wind);stroke('#c2ffff',2.2*unit,.83*wind)
+ // Some spear-like white streaks run along the radius, inside the fan.
+ function speed(b,d,len,w,blue) {
+   const x=d*cos(b),y=d*sin(b)
+   ctx.save();ctx.translate(x,y);ctx.rotate(b)
+   ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-.1*len,w);ctx.lineTo(-len,0);ctx.lineTo(-.1*len,-w);ctx.closePath()
+   const gr=ctx.createLinearGradient(0,0,-len,0)
+   gr.addColorStop(0,'#fffef9');gr.addColorStop(.36,blue?'#bcf5ff':'#fff0ae');gr.addColorStop(1,blue?'#90ddff00':'#ffe16b00')
+   fill(gr,wind);ctx.restore()
+ }
+ for(const [j,b] of [-.94,-.79,-.46,.04,.28,.58,.89].entries()){
+   const d=r*(.8+.15*seed(j)+.07*life)
+   speed(b*h,d,r*(.12+.2*seed(j+5)),unit*(.8+seed(j+3)),j%3!==0)
+ }
+ ctx.restore()
+ // Ivory script, glowing lightly above both rims; add glyphs rather than stretching.
+ const glyphSize=min(8.5*unit,R*.048)
+ function script(distance,which){
+   const n=max(3,Math.floor(2*R*(which?.953:.4)*half/(glyphSize*1.57)))
+   const power=ease((progress-.46)/.43)*fade
+   if(power<=0)return
+   const sz=min(glyphSize,2*h*distance/n*.68)
+   ctx.beginPath()
+   for(let j=0;j<n;j++){
+    const inset=Math.asin(Math.min(.8,contact*sin(h)/distance));
+    const b=(h-inset*.96)*(2*(j+.5)/n-1)*.965
+    const list=runePaths[(j*7+which*5+Math.floor(j/6))%runePaths.length]
+    const X=cos(b),Y=sin(b),u=sz/5
+    let pen=false
+    for(let i=0;i<list.length;){
+     const a=list[i++]
+     if(a<0){pen=false;continue}
+     const y=distance-(list[i++]-2.5)*u,x=(a-2)*u
+     if(pen)ctx.lineTo(X*y-Y*x,Y*y+X*x)
+     else ctx.moveTo(X*y-Y*x,Y*y+X*x)
+     pen=true
+    }
+   }
+   stroke('#ffab1d',sz*.61,.17*power);stroke('#ffdf6d',sz*.29,.39*power)
+   stroke('#fff9c6',sz*.121,.96*power)
+ }
+ script(r-1.58*glyphSize,1);script(inner+1.35*glyphSize,0)
+ for(const edge of [-h,h]){
+   ctx.beginPath();ctx.moveTo(min(contact,r*.68),0);ctx.lineTo(r*cos(edge),r*sin(edge))
+   stroke('#61cfff',9*unit,.18*wind);stroke('#8feaff',4*unit,.36*wind)
+   stroke(grad([[0,'#fffce0'],[.45,'#90eeff'],[.86,'#c9fcff'],[1,'#fff3b2']]),1.85*unit,.96*fade)
+ }
+ ctx.beginPath();ctx.arc(0,0,r,-h,h)
+ for(const [w,col,k] of [[38,'#ffcd62',.035],[27,'#ffc340',.07],[16,'#ffbf29',.13],[9,'#ffcd36',.24],[5.6,'#ffd559',.56],[3.1,'#ffec88',1],[1.8,'#fffccd',1]])stroke(col,w*unit,k*fade)
+ for(let j=0;j<5;j++){
+   const center=(j/2-1)*h*.975
+   air(r-1.3*unit,1.65*unit,max(-h,center-.145),min(h,center+.145),0,.84*fade,'#fffdd4')
+ }
+ // Occasional thin highlights projecting from the rim.
+ for(const [j,b] of [-.69,-.31,.17,.72].entries()){
+  ctx.save();ctx.rotate(b*h);
+  const L=(.07+.05*seed(9+j))*r
+  const a=(.65+.32*sin(6*z+.95*j))*wind
+  ctx.beginPath();ctx.moveTo(r+L*.64,0);ctx.lineTo(r,1.4*unit);ctx.lineTo(r-L*1.7,0);ctx.lineTo(r,-1.4*unit);ctx.closePath()
+  fill(j===1?'#adf3ff':'#ffe699',a);ctx.restore()
+ }
+ ctx.restore()
 }
 
 // Shield Charge & Boomerang

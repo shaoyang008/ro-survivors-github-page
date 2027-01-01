@@ -45,7 +45,7 @@ const DEFAULTS = {
   flurryFinisherTargets: config.flurryFinisherTargets ?? 4,
   flurryFinisherDmgMult: config.flurryFinisherDmgMult ?? 1.4,
   flurryFinisherKnock: config.flurryFinisherKnock ?? 180,
-  flurryHitGap: config.flurryHitGap ?? 0.16,
+  flurryHitGap: config.flurryHitGap,
 
   // 大嘴鳥守護（B 路線）
   pecoDamageReduction: config.pecoDamageReduction ?? 0.2,
@@ -90,6 +90,7 @@ export function registerSpearQuicken(native) {
       game.addBuff(buff, bonus, duration, skill.id);
       const state = crusaderState(game).spearQuicken;
       state.active = true;
+      installFlurryBasic(game, native);
       state.pecoNextWing = game.time + DEFAULTS.pecoWingInterval;
       showSpearQuickenCast(game, { x: game.player.x, y: game.player.y, duration });
       return true;
@@ -202,8 +203,11 @@ export function spearQuickenHurt(game, damage) {
     : damage;
 }
 
-export function spearQuickenTick(game) {
-  if (!spearQuickenActive(game) || !talent(game, "crusaderPecoGuard")) return;
+export function spearQuickenTick(game, native) {
+  if (!spearQuickenActive(game)) return;
+  // A weapon change or a saved run may create a new basic skill instance.
+  if (talent(game, "crusaderPeerlessFlurry")) installFlurryBasic(game, native);
+  if (!talent(game, "crusaderPecoGuard")) return;
   const state = crusaderState(game).spearQuicken;
   if (game.time >= (state.pecoNextWing ?? Infinity)) {
     state.pecoNextWing = game.time + DEFAULTS.pecoWingInterval;
@@ -211,123 +215,124 @@ export function spearQuickenTick(game) {
   }
 }
 
+// The engine calls hooks.cast AFTER skill.fire. Intercept only the equipped
+// basic skill so that native release, cooldown, upgrades and echoes stay intact.
+const wrappedBasics = new WeakSet();
+export function installFlurryBasic(game, native) {
+  if (!native || !game.weapons || !game.stats?.ext?.crusaderPeerlessFlurry || !wieldsSpear(game)) return;
+  const skill = meleeBasic(game);
+  if (!skill || typeof skill.fire !== "function" || wrappedBasics.has(skill)) return;
+  const fire = skill.fire;
+  skill.fire = function (world, aim, ...rest) {
+    if (this.id !== world.basicAttack || world.mochiVisualOnly || !spearQuickenActive(world) ||
+        !talent(world, "crusaderPeerlessFlurry")) return fire.call(this, world, aim, ...rest);
+    return fireFlurry(world, this, aim, native);
+  };
+  wrappedBasics.add(skill);
+}
+
+// Without Peerless Flurry the original basic attack and four-attack cyclone remain.
 export function spearQuickenCast(game, skill) {
-  if (!spearQuickenActive(game) || skill.id !== game.basicAttack || !skill.has("melee")) return;
-  const player = game.player;
+  if (game.mochiVisualOnly || !spearQuickenActive(game) || skill.id !== game.basicAttack ||
+      !skill.has("melee") || talent(game, "crusaderPeerlessFlurry")) return;
   const rank = deityRank(game, SPEAR_QUICKEN_ID);
-  const hasFlurry = Boolean(talent(game, "crusaderPeerlessFlurry"));
+  if (!rank || skill.shot?.kind !== "enemy") return;
+  const target = (skill.shot.all ?? [skill.shot.e]).find(alive);
+  if (!target) return;
   const state = crusaderState(game).spearQuicken;
+  state.hitCount = (state.hitCount ?? 0) + 1;
+  if (state.hitCount < DEFAULTS.cycloneEveryHits) return;
+  state.hitCount = 0;
+  const damage = skill.hitDamage(game) * DEFAULTS.cycloneDamageMult * (1 + (rank - 1) * 0.15);
+  triggerCyclone(game, target.x, target.y, damage,
+    DEFAULTS.cycloneRadius * (game.stats.areaMult ?? 1), skill.hitOpts(game));
+}
+
+function fireFlurry(game, skill, aim, native) {
+  const count = Math.max(1, Math.round(skill.targets(game)));
+  const aimed = aim?.kind === "enemy" ? (aim.all ?? [aim.e]).filter(alive) : [];
+  const picked = aim?.only ? [] : skill.pick(game, count);
+  const targets = [...new Set([...aimed, ...picked])].filter(alive).slice(0, count);
+  if (!targets.length) return false;
+
+  skill.shot = { kind: "enemy", e: targets[0], all: targets };
+  skill.firedBow = false;
   const stage = game.stageId;
-
-  const shot = skill.shot;
-  const targets = shot?.kind === "enemy" ? (shot.all ?? [shot.e]).filter(alive) : [];
-  if (!targets.length) return;
-
+  const state = crusaderState(game).spearQuicken;
+  // A manually reset cooldown starts a new sequence. Echoes do not cancel it.
+  const sequence = aim?.only ? null : (state.sequence = {});
   const reach = skill.reach(game);
-  const areaMult = game.stats.areaMult ?? 1;
-  const baseDamage = skill.hitDamage(game);
-  const hitOpts = skill.hitOpts(game);
+  const area = game.stats.areaMult ?? 1;
+  const base = skill.hitDamage(game);
+  const opts = skill.hitOpts(game);
+  const rank = deityRank(game, SPEAR_QUICKEN_ID);
+  const spinLast = count >= DEFAULTS.flurryFinisherTargets;
+  // The first strike is immediate. Only N-1 gaps need to fit, and a
+  // finisher at the exact cooldown boundary would collide with the next swing.
+  const cooldown = skill.finalCooldown(game);
+  const interval = aim?.only && skill.timer > 0 ? Math.min(cooldown, skill.timer) : cooldown;
+  const gap = (count - 1) * DEFAULTS.flurryHitGap < interval - 1e-9
+    ? DEFAULTS.flurryHitGap : interval / count;
 
-  if (!hasFlurry) {
-    if (rank > 0) {
-      state.hitCount = (state.hitCount ?? 0) + 1;
-      if (state.hitCount >= DEFAULTS.cycloneEveryHits) {
-        state.hitCount = 0;
-        const t = targets[0];
-        const cycDmg = baseDamage * DEFAULTS.cycloneDamageMult * (1 + (rank - 1) * 0.15);
-        triggerCyclone(game, t.x, t.y, cycDmg, DEFAULTS.cycloneRadius * areaMult, hitOpts);
-      }
+  function strike(index) {
+    if (!stillFighting(game, stage) || !spearQuickenActive(game) || game.mochiVisualOnly ||
+        crusaderState(game).spearQuicken !== state || (sequence && state.sequence !== sequence) ||
+        skill.id !== game.basicAttack || !game.weapons.includes(skill)) return;
+    const { x, y, facingX, facingY } = game.player;
+    const spin = spinLast && index === count - 1;
+    const spinRadius = reach * 1.2 * area;
+    const maxReach = spin ? spinRadius : reach * DEFAULTS.flurryThrustLengthMult;
+    const valid = e => alive(e) && !(e.hiddenUntil > game.time) &&
+      Math.hypot(e.x - x, e.y - y) <= maxReach;
+    const assigned = targets[index % targets.length];
+    const primary = valid(assigned) ? assigned : game.nearestEnemies(1, maxReach).find(valid);
+    if (!primary) return;
+    const tx = primary.x, ty = primary.y;
+    const dir = unit(tx - x, ty - y, facingX, facingY);
+    const close = Math.hypot(tx - x, ty - y) <= reach * DEFAULTS.flurrySweepRatio;
+    native.faceTarget(game, tx, ty);
+    native.animateAttack(game, skill);
+    if (skill.cfg?.sound) native.sound.play(skill.cfg.sound, .45, 3);
+
+    let victims, part, damage = base;
+    const bonus = {};
+    if (spin) {
+      part = "Flurry Spin";
+      damage *= DEFAULTS.flurryFinisherDmgMult;
+      bonus.knock = DEFAULTS.flurryFinisherKnock;
+      showFlurrySpin(game, { x, y, radius: spinRadius });
+      victims = enemiesInCircle(game, x, y, spinRadius);
+    } else if (close) {
+      part = "Flurry Sweep";
+      damage *= 1 + DEFAULTS.flurrySweepDmgBonus;
+      const radius = reach * .95 * area, halfAngle = DEFAULTS.flurrySweepHalfAngle;
+      showFlurrySweep(game, { x, y, direction: dir, radius, halfAngle });
+      victims = enemiesInCone(game, x, y, dir, radius, halfAngle);
+    } else {
+      part = "Flurry Thrust";
+      // Hit-local modifier: the bonus cannot leak to arrows, smites or cyclones.
+      bonus.critBonus = (opts.critBonus ?? 0) + DEFAULTS.flurryThrustCritBonus;
+      const halfWidth = DEFAULTS.flurryThrustHalfWidth * area;
+      showSpearLineThrust(game, { x, y, direction: dir, length: maxReach, halfWidth });
+      victims = enemiesInLine(game, x, y, dir, maxReach, halfWidth);
     }
-    return;
+
+    // Only the primary counts as a new direct basic attack. All victims keep
+    // the weapon's element and on-hit modifiers. Never hit the primary twice.
+    const hit = { knock: 40, ...opts, ...bonus, src: skill.id, part, fromX: x, fromY: y };
+    game.damageEnemy(primary, damage, { ...hit, mochiDirect: true, crusaderFlurryPrimary: true });
+    for (const enemy of victims) {
+      if (enemy === primary || !alive(enemy)) continue;
+      game.damageEnemy(enemy, damage, { ...hit, mochiDerived: true });
+    }
+    if (rank > 0) {
+      const cycloneDamage = base * DEFAULTS.cycloneDamageMult * (1 + (rank - 1) * .15);
+      triggerCyclone(game, spin ? x : tx, spin ? y : ty, cycloneDamage,
+        spin ? spinRadius : DEFAULTS.cycloneRadius * .85 * area, opts, "Flurry Cyclone");
+    }
   }
 
-  // A 路線：無雙亂舞（間距上限為 普攻間隔 / 次數，確保在下次普攻前完整打完不重疊）
-  const maxCapacity = Math.max(targets.length, Math.round(skill.targets?.(game) ?? targets.length));
-  const totalStrikes = Math.max(1, maxCapacity);
-  const isMaxTargets = totalStrikes >= DEFAULTS.flurryFinisherTargets;
-
-  const basicInterval = typeof skill.finalCooldown === "function"
-    ? skill.finalCooldown(game)
-    : (skill.timer > 0 ? skill.timer : (skill.cooldown?.() ?? 0.6));
-  const hitGap = Math.min(DEFAULTS.flurryHitGap, Math.max(0.015, basicInterval / totalStrikes));
-
-  for (let idx = 0; idx < totalStrikes; idx++) {
-    const isFinisher = isMaxTargets && idx === totalStrikes - 1;
-    const assigned = targets[idx % targets.length];
-    game.schedule(idx * hitGap, () => {
-      if (!stillFighting(game, stage) || !spearQuickenActive(game)) return;
-      const px = game.player.x;
-      const py = game.player.y;
-
-      if (isFinisher) {
-        const spinRadius = reach * 1.2 * areaMult;
-        const spinDmg = baseDamage * DEFAULTS.flurryFinisherDmgMult;
-        showFlurrySpin(game, { x: px, y: py, radius: spinRadius });
-        for (const enemy of enemiesInCircle(game, px, py, spinRadius)) {
-          if (!alive(enemy)) continue;
-          game.damageEnemy(enemy, spinDmg, derivedHit(hitOpts, "Flurry Spin", px, py, {
-            src: SPEAR_QUICKEN_ID,
-            knock: DEFAULTS.flurryFinisherKnock
-          }));
-        }
-        if (rank > 0) {
-          const cycDmg = baseDamage * DEFAULTS.cycloneDamageMult * (1 + (rank - 1) * 0.15);
-          triggerCyclone(game, px, py, cycDmg, spinRadius, hitOpts, "Flurry Cyclone");
-        }
-        return;
-      }
-
-      // 若原本指定的目標已死，改找目前射程內最近的存活敵人
-      const currentTarget = alive(assigned)
-        ? assigned
-        : game.nearestEnemies?.(1, reach * 1.3)?.[0];
-      const tx = currentTarget ? currentTarget.x : px + player.facingX * reach * 0.6;
-      const ty = currentTarget ? currentTarget.y : py + player.facingY * reach * 0.6;
-      const dist = Math.hypot(tx - px, ty - py);
-      const dir = unit(tx - px, ty - py, player.facingX, player.facingY);
-
-      if (dist <= reach * DEFAULTS.flurrySweepRatio) {
-        // 近距離：弧形揮擊（顯示扇形範圍，基礎傷害提升）
-        const sweepRadius = reach * 0.95 * areaMult;
-        const sweepDmg = baseDamage * (1 + DEFAULTS.flurrySweepDmgBonus);
-        showFlurrySweep(game, {
-          x: px,
-          y: py,
-          direction: dir,
-          radius: sweepRadius,
-          halfAngle: DEFAULTS.flurrySweepHalfAngle
-        });
-        const victims = enemiesInCone(game, px, py, dir, sweepRadius, DEFAULTS.flurrySweepHalfAngle);
-        for (const enemy of victims) {
-          if (!alive(enemy)) continue;
-          game.damageEnemy(enemy, sweepDmg, derivedHit(hitOpts, "Flurry Sweep", px, py, {
-            src: SPEAR_QUICKEN_ID
-          }));
-        }
-      } else {
-        // 遠距離：直線長方形刺擊（顯示長方形範圍，爆擊率提升）
-        const thrustLen = reach * DEFAULTS.flurryThrustLengthMult;
-        const thrustHalfW = DEFAULTS.flurryThrustHalfWidth * areaMult;
-        showSpearLineThrust(game, { x: px, y: py, direction: dir, length: thrustLen, halfWidth: thrustHalfW });
-        const victims = enemiesInLine(game, px, py, dir, thrustLen, thrustHalfW);
-        const prevCrit = game.stats.critChance;
-        game.stats.critChance = Math.min(1, (prevCrit ?? 0) + DEFAULTS.flurryThrustCritBonus);
-        try {
-          for (const enemy of victims) {
-            if (!alive(enemy)) continue;
-            game.damageEnemy(enemy, baseDamage, derivedHit(hitOpts, "Flurry Thrust", px, py, {
-              src: SPEAR_QUICKEN_ID
-            }));
-          }
-        } finally {
-          game.stats.critChance = prevCrit;
-        }
-      }
-
-      if (rank > 0) {
-        const cycDmg = baseDamage * DEFAULTS.cycloneDamageMult * (1 + (rank - 1) * 0.15);
-        triggerCyclone(game, tx, ty, cycDmg, DEFAULTS.cycloneRadius * 0.85 * areaMult, hitOpts, "Flurry Cyclone");
-      }
-    });
-  }
+  strike(0);
+  for (let i = 1; i < count; i++) game.schedule(Math.max(0, i * gap - 1e-9), () => strike(i));
+  return true;
 }

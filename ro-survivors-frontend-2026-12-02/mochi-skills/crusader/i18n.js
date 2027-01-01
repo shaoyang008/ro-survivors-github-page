@@ -86,13 +86,7 @@ export const paths = {
   },
   "auto_guard.reflect_shield": {
     name: ["Reflect Shield", "反射盾", "Escudo reflejo", "Escudo Refletor", "リフレクトシールド"],
-    desc: [
-      "Blocks reflect damage back at attackers; upgrades into a cone wave with Divine Grace.",
-      "格擋時反射傷害；搭配神祐之光升級為扇形震波。",
-      "Al bloquear refleja daño; con Gracia Divina se vuelve una onda cónica.",
-      "Bloqueios refletem dano; com Graça Divina vira uma onda cônica.",
-      "ガード時にダメージを反射。神祐の光で扇状衝撃波に進化する。"
-    ]
+    desc: ["Counter attackers within melee reach. Divine Grace widens the strike to a 45° cone.", "僅反擊近戰射程內的攻擊者，神祐之光使反擊擴為 45° 扇形。", "Contraataca en alcance cuerpo a cuerpo. Gracia Divina amplía a un cono de 45°.", "Contra-ataca no alcance corpo a corpo. Graça Divina amplia para um cone de 45°.", "近接射程内のみ反撃。神祐の光で45°の扇状に拡大。"]
   },
   "auto_guard.shield_of_light": {
     name: ["Shield of Light", "光之盾", "Escudo de luz", "Escudo de Luz", "光の盾"],
@@ -127,11 +121,11 @@ export const paths = {
   "spear_quicken.peerless_flurry": {
     name: ["Peerless Flurry", "無雙亂舞", "Ráfaga sin igual", "Rajada Sem Igual", "無双乱舞"],
     desc: [
-      "Sweeps nearby foes for higher base damage, thrusts distant foes for higher crit, and finishes with a 360° spin at max targets.",
-      "近距離揮擊提高基礎傷害，遠距離刺擊提高爆擊率；目標數達上限時最後一下舉槍旋轉終結。",
-      "Barre enemigos cercanos con más daño base, ensarta lejanos con más crítico y remata con un giro 360° al máximo.",
-      "Varre inimigos próximos com mais dano base, perfura distantes com mais crítico e finaliza com giro 360° no máximo.",
-      "近距離は基礎ダメージ増加の薙ぎ払い、遠距離はクリティカル率増加の突き、最大対象時は360°回転で締める。"
+      "Spear Quicken turns basic attacks into a flurry. Each target slot adds one strike. Spare strikes repeat against available enemies.",
+      "長矛加速術期間，普攻轉為亂舞。每個普攻目標名額提供一段攻擊，敵人不足時可重複攻擊同一目標。",
+      "Con Rapidez con lanza, cada ataque básico se vuelve una ráfaga. Cada objetivo máximo aporta un golpe. Si faltan enemigos, los golpes se repiten.",
+      "Com Rapidez com Lança, ataques básicos viram rajadas. Cada alvo máximo concede um golpe. Se faltarem inimigos, os golpes se repetem.",
+      "スピアクイッケン中は通常攻撃が乱舞に変化。最大対象数だけ攻撃し、敵が少なければ同じ敵を繰り返し攻撃する。"
     ]
   },
   "spear_quicken.peco_guard": {
@@ -176,7 +170,7 @@ export const talentNames = {
   holy_ward: ["Holy Ward", "神聖庇護", "Resguardo sagrado", "Proteção Sagrada", "神聖なる加護"],
   // Trust A: Demon Bane
   bane_dmg: ["Bane Training", "破邪鍛鍊", "Entrenamiento de azote", "Treino de Flagelo", "破邪鍛錬"],
-  bane_stacks: ["Deepened Bane", "破邪疊層", "Marcas profundas", "Marcas Profundas", "破邪深化"],
+  bane_stacks: ["Deepened Bane", "破邪強化", "Marcas profundas", "Marcas Profundas", "破邪深化"],
   bane_boss: ["Smite the Wicked", "懲戒強敵", "Castigar al malvado", "Punir os Ímpios", "強敵懲戒"],
   demon_bane: ["Demon Bane", "天使之擊", "Azote de demonios", "Flagelo dos Demônios", "デーモンベイン"],
   // Trust B: Divine Protection
@@ -253,12 +247,15 @@ export const talentNames = {
 };
 
 export const messages = {
+  "card.guard_heal": ["Max HP per block", "格擋回血量（最大 HP）", "HP máx. por bloqueo", "HP máx. por bloqueio", "ガード時回復率（最大HP）"],
+  "card.guard_reduction": ["Shield of Light damage reduction", "光之盾減傷率", "Reducción de Escudo de luz", "Redução do Escudo de Luz", "光の盾・軽減率"],
+  "card.guard_block": ["Block chance", "格擋率", "Probabilidad de bloqueo", "Chance de bloqueio", "ガード率"],
   "skill.trust": [
-    "For {d} s, basic attacks and physical skills are converted to Holy element and gain +{n}% holy damage.",
-    "持續 {d} 秒，普攻及物理攻擊技能轉換為聖屬性，聖屬性傷害 +{n}%。",
-    "Durante {d} s, ataques básicos y habilidades físicas pasan a ser Sagrados con +{n}% de daño sagrado.",
-    "Por {d} s, ataques básicos e habilidades físicas viram Sagrados com +{n}% de dano sagrado.",
-    "{d}秒間、通常攻撃と物理スキルが聖属性になり、聖属性ダメージ +{n}%。"
+    "For {d}s, convert Neutral basic attacks and Neutral physical skills to Holy. Holy damage +{n}%.",
+    "持續 {d} 秒，將無屬性的普攻與無屬性的物理技能轉為聖屬性，聖屬性傷害 +{n}%。",
+    "Durante {d} s, convierte ataques básicos neutros y habilidades físicas neutras en sagrados. Daño sagrado +{n}%.",
+    "Por {d} s, converte ataques básicos neutros e habilidades físicas neutras em sagrados. Dano sagrado +{n}%.",
+    "{d}秒間、無属性の通常攻撃と無属性の物理スキルを聖属性に変え、聖属性ダメージ +{n}%。"
   ],
   "level.trust": ["Holy damage +{n} percentage points.", "聖屬性傷害 +{n} 個百分點。", "+{n} puntos porcentuales de daño sagrado.", "+{n} pontos percentuais de dano sagrado.", "聖属性ダメージ +{n}ポイント。"],
   "skill.grand_cross": [
@@ -268,14 +265,7 @@ export const messages = {
     "Após {delay} s, causa dano sagrado {n} vezes a intervalos de {s} s em uma grande cruz centrada no local da conjuração.",
     "聖光が集まり、{delay}秒後に発動地点を中心とした広い十字範囲に、{s}秒間隔で{n}回の聖属性ダメージを与える。"
   ],
-  "skill.auto_guard": [
-    "For {d} s, gain a {c}% chance to block incoming hits and reduce their damage by {r}%.",
-    "持續 {d} 秒，獲得 {c}% 機率格擋敵人攻擊並減少 {r}% 傷害。",
-    "Durante {d} s, {c}% de probabilidad de bloquear ataques y reducir su daño un {r}%.",
-    "Por {d} s, {c}% de chance de bloquear ataques e reduzir o dano em {r}%.",
-    "{d}秒間、{c}%の確率で攻撃をガードし、ダメージを{r}%軽減する。"
-  ],
-  "level.auto_guard": ["Block chance +{n} percentage points.", "格擋機率 +{n} 個百分點。", "+{n} puntos porcentuales de bloqueo.", "+{n} pontos percentuais de bloqueio.", "ガード率 +{n}ポイント。"],
+  "skill.auto_guard": ["For {d}s with a shield, {c}% base block chance (max {cap}%). A block reduces hit damage by {r}%.", "裝盾時持續 {d} 秒，基礎格擋率 {c}%（上限 {cap}%）。成功格擋使本次傷害降低 {r}%。", "Con escudo, {c}% de bloqueo (máx. {cap}%) por {d} s. Bloquear reduce el daño del golpe un {r}%.", "Com escudo, {c}% de bloqueio (máx. {cap}%) por {d} s. Bloquear reduz o dano do golpe em {r}%.", "盾装備時、{d}秒間ガード率{c}%（上限{cap}%）。成功時、その一撃のダメージを{r}%軽減。"],
   "skill.shield_charge": [
     "Smash enemies in front of you with your shield, dealing damage with knockback and a chance to stun.",
     "使用盾牌重擊前方敵人，造成物理傷害並附帶擊退與暈眩機率。",
@@ -300,7 +290,13 @@ export const messages = {
   ],
   "level.damage": ["+{n}% damage.", "傷害 +{n}%。", "+{n}% de daño.", "+{n}% de dano.", "ダメージ +{n}%。"],
   // Deity descriptions
-  "deity.trust": ["Sacred Manifestation (TBD).", "神聖顯化（待設計細節）。", "Manifestación Sagrada.", "Manifestação Sagrada.", "神聖顕化。"],
+  "deity.trust": [
+    "Sacred Armament — While Trust is active, fire {count} piercing Holy arrows every {interval}s. Fire one extra arrow per primary basic target or one per Flurry strike. Each arrow deals {atk}% ATK + {matk}% MATK. Holy elemental multiplier is at least {floor}%.",
+    "聖光武裝｜信任期間，每 {interval} 秒發射 {count} 支貫穿聖光箭。普攻對每個主目標追加 1 支箭，無雙亂舞則每段追加 1 支。每支箭造成 {atk}% ATK + {matk}% MATK 的聖屬性傷害。聖屬性對所有屬性的傷害倍率至少為 {floor}%。",
+    "Armamento sagrado — Con Trust, dispara {count} flechas sagradas perforantes cada {interval} s. Dispara una flecha adicional por objetivo principal del ataque básico o por golpe de Ráfaga sin igual. Cada flecha inflige {atk}% ATK + {matk}% MATK. Multiplicador elemental sagrado mínimo del {floor}%.",
+    "Armamento Sagrado — Com Confiança, dispara {count} flechas sagradas perfurantes a cada {interval} s. Dispara uma flecha extra por alvo principal do ataque básico ou por golpe de Rajada Sem Igual. Cada flecha causa {atk}% ATK + {matk}% MATK. Multiplicador elemental sagrado mínimo de {floor}%.",
+    "聖光武装｜フェイス中、{interval}秒ごとに貫通する聖光の矢を{count}本放つ。通常攻撃の主対象ごとに1本、無双乱舞では各段につき1本追加で放つ。矢1本の威力はATK {atk}% + MATK {matk}%。聖属性の相性倍率は最低{floor}%。"
+  ],
   "deity.grand_cross": [
     "Converging Light grows with each of the three strikes. After Grand Cross fades, one Holy wave surrounds the cross at the cast site.",
     "聖光歸一 · 光球隨三段審判逐次成形。十字消退後，於施放點爆發一次聖屬性衝擊波，包覆整座十字。",
@@ -308,7 +304,7 @@ export const messages = {
     "Luz Convergente cresce a cada um dos três golpes. Quando a cruz desaparece, uma onda sagrada envolve o local de conjuração.",
     "聖光合一 · 3段の攻撃ごとに光球が成長する。十字が消えた後、発動地点を中心に十字全体を包む聖属性の衝撃波を1回放つ。"
   ],
-  "deity.auto_guard": ["Divine Grace (TBD).", "神祐之光（待設計細節）。", "Gracia Divina.", "Graça Divina.", "神祐の光。"],
+  "deity.auto_guard": ["Casting or blocking grants Divine Grace for {d}s. +{c} points of block chance (60% cap). ×{m} to reflection, Light reduction and healing. Reflect in a 45° cone.", "施放或格擋獲得 {d} 秒神祐之光。格擋率加 {c} 個百分點（上限 60%）。反傷、光之盾減傷與回血 ×{m}，反擊擴為 45° 扇形。", "Al usar o bloquear, Gracia Divina por {d} s. +{c} puntos de bloqueo (máx. 60%). Reflejo en cono de 45°, daño reflejado, reducción y cura de Luz ×{m}.", "Ao usar ou bloquear, Graça Divina por {d} s. +{c} pontos de bloqueio (máx. 60%). Reflexo em cone de 45°, dano refletido, redução e cura de Luz ×{m}.", "発動・ガード時に神祐の光を{d}秒付与。ガード率+{c}ポイント（上限60%）。反射は45°の扇状。反射ダメージと光の盾の軽減・回復が{m}倍。"],
   "deity.shield_charge": ["Sword & Shield Combo (TBD).", "劍盾合擊（待設計細節）。", "Combo Espada y Escudo.", "Combo Espada e Escudo.", "剣盾合撃。"],
   "deity.spear_quicken": [
     "Cyclone Spear: Spear attacks conjure Holy cyclones (multi-cyclone with Peerless Flurry; giant wing storm with Peco Guard).",
@@ -335,19 +331,37 @@ export const messages = {
   "basic.crit": ["Basic attack critical chance +{n}%.", "普攻爆擊率 +{n}%。", "Probabilidad de crítico del ataque básico +{n}%.", "Chance de crítico do ataque básico +{n}%.", "通常攻撃のクリティカル率 +{n}%。"],
   "physicalSkillDamage": ["Physical skill damage +{n}%.", "物理技能傷害 +{n}%。", "Daño de habilidades físicas +{n}%.", "Dano de habilidades físicas +{n}%.", "物理スキルダメージ +{n}%。"],
   // Crusader talent descriptions
-  "talent.bane_stacks": ["Demon Bane max stacks +{n}.", "破邪印記疊層上限 +{n}。", "Cargas máximas de Azote +{n}.", "Acúmulos máximos de Flagelo +{n}.", "破邪の印の最大スタック +{n}。"],
-  "talent.bane_boss": ["Bane bonus against bosses and elites +{n}%.", "破邪印記對 Boss／菁英效果 +{n}%。", "Bonificación de marca contra jefes y élites +{n}%.", "Bônus da marca contra chefes e elites +{n}%.", "ボス・エリートへの破邪効果 +{n}%。"],
-  "talent.demon_bane": ["Holy damage applies Bane marks. At {max} stacks, triggers Smite for {p}% damage.", "聖屬性傷害附加破邪印記，疊滿 {max} 層時觸發天罰閃擊造成 {p}% 傷害。", "El daño sagrado aplica marcas; al llegar a {max} cargas lanza Castigo ({p}%).", "Dano sagrado aplica marcas; com {max} cargas ativa Punição ({p}%).", "聖属性ダメージで破邪の印を付与。{max}層で天罰の閃撃（{p}%）を発動。"],
+  "talent.bane_stacks": [
+    "Increase the damage bonus per Bane mark by {n} percentage points.",
+    "每層破邪印記的增傷提高 {n} 個百分點。",
+    "Cada marca aumenta la bonificación de daño en {n} puntos porcentuales adicionales.",
+    "Cada marca aumenta o bônus de dano em mais {n} pontos percentuais.",
+    "破邪の印1層あたりのダメージ増加率 +{n}ポイント。"
+  ],
+  "talent.bane_boss": [
+    "Add {n} percentage points to the mark multiplier against bosses and elites.",
+    "破邪印記對 Boss／菁英的增傷倍率提高 {n} 個百分點。",
+    "El multiplicador de marcas contra jefes y élites sube {n} puntos porcentuales.",
+    "O multiplicador das marcas contra chefes e elites aumenta {n} pontos percentuais.",
+    "ボス・エリートに対する破邪の印の効果倍率 +{n}ポイント。"
+  ],
+  "talent.demon_bane": [
+    "Holy hits mark enemies. Each mark increases damage taken by a base {n}% (×{b} vs. bosses and elites). At {max} marks, consume them to deal (ATK + MATK) × {p}% Holy damage with Smite.",
+    "聖傷附加破邪印記，每層使目標受到的傷害增加基礎 {n}%（對 Boss／菁英為 {b} 倍）。疊滿 {max} 層時消耗印記，觸發天罰閃擊，造成（ATK + MATK）× {p}% 的聖屬性傷害。",
+    "Los golpes sagrados marcan al objetivo. Cada marca aumenta el daño recibido un {n}% base (×{b} contra jefes y élites). Al llegar a {max}, consume las marcas para infligir daño sagrado equivalente al {p}% de (ATK + MATK).",
+    "Golpes sagrados aplicam marcas. Cada marca aumenta o dano recebido em {n}% base (×{b} contra chefes e elites). Ao atingir {max}, consome as marcas e causa dano sagrado equivalente a {p}% de (ATK + MATK).",
+    "聖属性攻撃で破邪の印を付与。1層ごとに被ダメージが基本{n}%増加（ボス・エリートには{b}倍）。{max}層で印を消費し、天罰の閃撃で（ATK + MATK）× {p}%の聖属性ダメージを与える。"
+  ],
   "talent.protect_guard": ["Damage reduction while Trust is active +{n}%.", "信任期間常駐減傷 +{n}%。", "Reducción de daño con Trust +{n}%.", "Redução de dano com Trust +{n}%.", "フェイス中の被ダメージ軽減 +{n}%。"],
   "talent.divine_protection": ["Holy damage builds a regenerating shield up to {s}% Max HP and grants {r}% damage reduction.", "聖屬性傷害累積可再生的聖光護盾（最多 {s}% 最大 HP）並提供 {r}% 常駐減傷。", "El daño sagrado carga un escudo regenerable hasta {s}% HP máx. y {r}% de reducción.", "Dano sagrado gera escudo regenerável até {s}% HP máx. e {r}% de redução.", "聖属性ダメージで最大HP{s}%分の再生シールドと{r}%軽減を得る。"],
   "talent.consecrated_ground": ["Grand Cross leaves consecrated ground for {d} s dealing {p}% Holy damage per tick.", "聖十字審判後留下持續 {d} 秒的聖化之地，每次造成 {p}% 聖屬性傷害。", "Grand Cross deja suelo consagrado {d} s infligiendo {p}% de daño sagrado.", "Crux Magnum deixa solo consagrado por {d} s causando {p}% de dano sagrado.", "グランドクロス後に{d}秒間、聖域を残し{p}%の聖属性ダメージを与える。"],
   "talent.golden_cross": ["Grand Cross consumes {c}% HP to deal +{p}% damage.", "黃金十字架消耗 {c}% 生命值，使聖十字審判傷害 +{p}%。", "Grand Cross consume {c}% HP para infligir +{p}% de daño.", "Crux Magnum consome {c}% HP para causar +{p}% de dano.", "HPを{c}%消費し、グランドクロスのダメージ +{p}%。"],
   "talent.guard_chance": ["Auto Guard block chance +{n}%.", "自動防禦格擋機率 +{n}%。", "Probabilidad de bloqueo de Auto Guard +{n}%.", "Chance de bloqueio de Bloqueio +{n}%.", "オートガードのガード率 +{n}%。"],
   "talent.reflect_power": ["Reflect Shield damage +{n}%.", "反射盾反射傷害 +{n}%。", "Daño de Escudo reflejo +{n}%.", "Dano de Escudo Refletor +{n}%.", "リフレクトシールドの反射ダメージ +{n}%。"],
-  "talent.reflect_shield": ["Blocking reflects {p}% damage back at the attacker (cone wave with Divine Grace).", "格擋時反射 {p}% 傷害（搭配神祐之光升級為扇形震波）。", "Bloquear refleja {p}% de daño (onda cónica con Gracia Divina).", "Bloquear reflete {p}% de dano (onda cônica com Graça Divina).", "ガード時に{p}%反射（神祐の光で扇状衝撃波に進化）。"],
+  "talent.reflect_shield": ["Only blocks within melee reach counter for ATK × ({p}% + 1% per VIT). Divine Grace hits a 45° cone.", "格擋時僅反擊近戰射程內的攻擊者。基礎傷害為 ATK ×（{p}% ＋ 每點 VIT 1%）。神祐之光使反擊擴為 45° 扇形。", "Solo contraataca al bloquear dentro del alcance cuerpo a cuerpo. ATK × ({p}% + 1% por VIT). Con Gracia Divina, cono de 45°.", "Só contra-ataca ao bloquear no alcance corpo a corpo. ATK × ({p}% + 1% por VIT). Com Graça Divina, cone de 45°.", "近接射程内の攻撃者にのみガード時反撃。ATK ×（{p}%＋VITごとに1%）。神祐の光で45°の扇状に拡大。"],
   "talent.light_heal": ["Auto Guard block heal +{n}% Max HP.", "光之盾格擋回復 +{n}% 最大 HP。", "Curación al bloquear +{n}% HP máx.", "Cura ao bloquear +{n}% HP máx.", "ガード時回復 +{n}% 最大HP。"],
   "talent.light_guard": ["Damage reduction while Auto Guard is active +{n}%.", "自動防禦期間額外減傷 +{n}%。", "Reducción de daño adicional con Auto Guard +{n}%.", "Redução de dano adicional com Bloqueio +{n}%.", "オートガード中の追加軽減 +{n}%。"],
-  "talent.shield_of_light": ["Blocking restores {h}% Max HP. During Divine Grace, stacks +{p}% physical damage (up to {max} stacks).", "格擋回復 {h}% 最大 HP；神祐之光期間每層 +{p}% 物理傷害（最多 {max} 層）。", "Bloquear cura {h}% HP máx. Con Gracia Divina da +{p}% daño físico (máx. {max}).", "Bloquear cura {h}% HP máx. Com Graça Divina dá +{p}% dano físico (máx. {max}).", "ガードで最大HP{h}%回復。神祐の光中は物理ダメージ+{p}%（最大{max}層）。"],
+  "talent.shield_of_light": ["{r}% reduction (max 60%, higher of this and Endure). Blocks heal {h}% Max HP. Each 10 VIT adds 1 and 0.1 points respectively. During Grace gain +{p}% physical damage per block, up to {max} stacks.", "常駐減傷 {r}%（上限 60%，與霸體取高），格擋回復最大 HP 的 {h}%。每 10 VIT 分別增加 1、0.1 個百分點。神祐期間每次格擋 +{p}% 物傷，最多 {max} 層。", "Reduce daño {r}% (máx. 60%, prevalece el mayor con Aguante). Bloquear cura {h}% HP máx. Cada 10 VIT añade 1 y 0,1 puntos. Con Gracia, +{p}% de daño físico por bloqueo, máx. {max}.", "Reduz dano em {r}% (máx. 60%, vale o maior com Vigor). Bloquear cura {h}% do HP máx. Cada 10 VIT soma 1 e 0,1 pontos. Com Graça, +{p}% de dano físico por bloqueio, máx. {max}.", "{r}%軽減（上限60%、インデュアと高い方のみ）。ガードで最大HPの{h}%回復。VIT10ごとに各1、0.1ポイント加算。神祐中はガードごとに物理ダメージ+{p}%（最大{max}累積）。"],
   "talent.heavy_shield": ["Shield Charge deals +{p}% damage and gains +{c}% stun chance.", "盾擊傷害 +{p}%，暈眩機率額外 +{c}%。", "Shield Charge hace +{p}% de daño y +{c}% de aturdimiento.", "Choque Rápido causa +{p}% de dano e +{c}% de atordoamento.", "シールドチャージのダメージ+{p}%、スタン確率+{c}%。"],
   "talent.shield_boomerang": ["Shield Charge extends into a returning shield throw that inherits knockback and stun.", "盾擊延伸為迴旋盾擊，並繼承盾擊的擊退與暈眩控場。", "Shield Charge se convierte en un escudo bumerán que hereda empuje y aturdimiento.", "Choque Rápido vira um escudo bumerangue que herda repulsão e atordoamento.", "シールドチャージが戻り盾に拡張され、ノックバックとスタンを継承する。"],
   "talent.p0": [
@@ -365,11 +379,11 @@ export const messages = {
     "槍装備時、通常攻撃が直線長方形の貫通突きになり、軌道上の敵すべてに命中する。"
   ],
   "talent.peerless_flurry": [
-    "During Spear Quicken, close targets take sweeps (+{p}% base damage), distant targets take thrusts (+crit), and max targets end with a 360° spin.",
-    "長矛加速術期間，近距離目標以揮擊攻擊（基礎傷害 +{p}%），遠距離目標以刺擊攻擊（提高爆擊率）；目標數達上限時最後一下舉槍旋轉終結。",
-    "Con Spear Quicken, objetivos cercanos reciben barridos (+{p}% daño base), lejanos estocadas (+crítico) y al máximo remata con giro 360°.",
-    "Com Rapidez com Lança, alvos próximos sofrem varreduras (+{p}% dano base), distantes estocadas (+crítico) e no máximo finaliza com giro 360°.",
-    "スピアクイッケン中、近距離は薙ぎ払い（基礎ダメージ+{p}%）、遠距離は突き（クリ率上昇）、最大対象時は360°回転で締める。"
+    "During Spear Quicken, replace each basic attack with one strike per target slot. Each strike inherits basic effects. Sweep up close (+{p}% base damage) or thrust at range (+{crit}% crit). At {n}+ strikes, end with a 360° spin. Strikes are {gap}s apart, faster if needed to finish before the next attack.",
+    "長矛加速術期間，普攻改為亂舞，段數等於普攻目標上限，每段繼承普攻效果。近距離揮擊（基礎傷害 +{p}%），遠距離刺擊（爆擊率 +{crit}%）。達 {n} 段時，最後一段改為 360° 旋轉。每段間隔 {gap} 秒，攻速提高時自動縮短，於下次普攻前打完。",
+    "Con Rapidez con lanza, cada ataque básico se convierte en tantos golpes como objetivos máximos. Cada golpe conserva los efectos básicos. Barrido de cerca (+{p}% de daño base), estocada de lejos (+{crit}% de crítico). Con {n} golpes o más, termina con un giro de 360°. Intervalo de {gap} s, menor si hace falta para terminar antes del siguiente ataque.",
+    "Com Rapidez com Lança, cada ataque básico vira uma sequência com um golpe por alvo máximo. Cada golpe mantém os efeitos básicos. Varredura de perto (+{p}% de dano base), estocada de longe (+{crit}% de crítico). Com {n} golpes ou mais, termina com um giro de 360°. Intervalo de {gap} s, reduzido para terminar antes do próximo ataque.",
+    "スピアクイッケン中、通常攻撃を最大対象数と同じ回数の乱舞に変更。各段が通常攻撃の効果を継承する。近距離は薙ぎ払い（基礎ダメージ+{p}%）、遠距離は突き（クリティカル率+{crit}%）。{n}段以上で最後は360°回転攻撃。間隔は{gap}秒で、次の通常攻撃に間に合うよう自動短縮。"
   ],
   "talent.peco_dr": ["Damage reduction while Spear Quicken is active +{n}%.", "長矛加速術期間額外減傷 +{n}%。", "Reducción de daño con Spear Quicken +{n}%.", "Redução de dano com Rapidez com Lança +{n}%.", "スピアクイッケン中の被ダメージ軽減 +{n}%。"],
   "talent.peco_guard": [

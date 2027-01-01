@@ -20,6 +20,8 @@ import {
 import { defineCrusaderSkill, deityText, message, percent } from "./shared.js";
 
 export const GRAND_CROSS_ID = "grand_cross";
+// 黃金十字架專用，乘上本次審判已套用範圍加成的半徑。
+const GOLDEN_BURST_RADIUS_MULT = 1.25;
 
 // The player carries the light, but the shockwave and damage share the cast site.
 function convergingCast(game, stage, x, y, arm, halfWidth, diamond, baseDamage, hitOpts, gold) {
@@ -28,7 +30,9 @@ function convergingCast(game, stage, x, y, arm, halfWidth, diamond, baseDamage, 
   const state = crusaderState(game).grandCross;
   const valid = () => stillFighting(game, stage) && crusaderState(game).grandCross === state
     && deityRank(game, GRAND_CROSS_ID) > 0;
-  const radius = Math.max(Math.hypot(arm, halfWidth), diamond);
+  const radius = gold
+    ? arm * GOLDEN_BURST_RADIUS_MULT
+    : Math.max(Math.hypot(arm, halfWidth), diamond);
   const cast = { x, y, radius, gold, valid, timing: convergenceTiming(gold), released: false };
   showConvergingLight(game, cast);
   // Only the three scheduled strikes advance this cast. No hit or enemy counters.

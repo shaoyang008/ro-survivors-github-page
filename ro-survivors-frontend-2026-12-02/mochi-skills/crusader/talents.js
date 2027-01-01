@@ -66,11 +66,11 @@ export const createTalentTree = native => {
       // Trust Path A: Demon Bane
       at(1, 0, "bane_dmg", onPath("trust", "demon_bane", damage("cr_trust", "trust")), "learn_trust"),
       at(3, 0, "bane_stacks", onPath("trust", "demon_bane", extra("al_demonbane", 3, "crusaderBaneStacks", 1,
-        rank => text("talent.bane_stacks", { n: rank }))), "bane_dmg"),
-      at(6, 0, "bane_boss", onPath("trust", "demon_bane", extra("lg_banishingpoint", 3, "crusaderBaneBoss", 0.25,
-        rank => text("talent.bane_boss", { n: percent(0.25 * rank) }))), "bane_stacks"),
+        rank => text("talent.bane_stacks", { n: percent(trust.baneBonusPerRank * rank) }))), "bane_dmg"),
+      at(6, 0, "bane_boss", onPath("trust", "demon_bane", extra("lg_banishingpoint", 3, "crusaderBaneBoss", trust.baneBossPerRank,
+        rank => text("talent.bane_boss", { n: percent(trust.baneBossPerRank * rank) }))), "bane_stacks"),
       at(9, 0, "demon_bane", final("trust", "demon_bane", "al_demonbane", "crusaderDemonBane",
-        () => text("talent.demon_bane", { max: trust.baneMaxStacks, p: percent(trust.smiteDamage) })), "bane_boss"),
+        () => text("talent.demon_bane", { max: trust.baneMaxStacks, n: percent(trust.baneBonusPerStack), b: trust.baneBossMult, p: percent(trust.smiteDamage) })), "bane_boss"),
 
       // Trust Path B: Divine Protection
       at(1, 1, "protect_dur", onPath("trust", "divine_protection", mod("cr_trust", "trust", 3, { duration: 0.08 },
@@ -184,7 +184,7 @@ export const createTalentTree = native => {
       at(6, 0, "flurry_crit", onPath("spear_quicken", "peerless_flurry", hit("gc_counterslash", native.basicAttackKey, 3,
         rank => ({ critBonus: 0.02 * rank }), rank => text("basic.crit", { n: 2 * rank }))), "flurry_haste"),
       at(9, 0, "peerless_flurry", final("spear_quicken", "peerless_flurry", "hn_doublebowlingbash", "crusaderPeerlessFlurry",
-        () => text("talent.peerless_flurry", { p: percent(quicken.flurryBonusDamage ?? 0.25) })), "flurry_crit"),
+        () => text("talent.peerless_flurry", { p: percent(quicken.flurrySweepDmgBonus), crit: percent(quicken.flurryThrustCritBonus), gap: quicken.flurryHitGap, n: quicken.flurryFinisherTargets })), "flurry_crit"),
 
       // Spear Quicken Path B: Peco Guard (大嘴鳥守護：必須先點「神聖大嘴鳥 p0」與「長矛加速術」才能點此路線)
       at(1, 1, "peco_hp", onPath("spear_quicken", "peco_guard", stat("lg_piety", native.percentMaxHpStat(0.025), 3)), "p0", "learn_spear_quicken"),

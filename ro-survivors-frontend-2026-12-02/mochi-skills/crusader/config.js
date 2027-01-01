@@ -1,3 +1,24 @@
+// 信任神祇「聖光武裝」 Sacred Armament。時間用秒，倍率 1 = 100%。
+export const sacredArmamentConfig = Object.freeze({
+  // 效果一：每輪優先瞄準不同目標，多出的箭集中射向最近的敵人。
+  interval: 1.50,            // 固定齊射間隔（秒），不受傷害量或命中數影響
+  arrowCount: 3,
+  atkRatio: 1.50,            // 每箭基礎傷害 = ATK × atkRatio + MATK × matkRatio
+  matkRatio: 1.50,
+  range: 520,
+  speed: 620,
+  radius: 10,
+  launchSpread: 18,          // 相鄰箭的起點間距
+
+  // 效果二：聖屬性相剋倍率下限，保留更高的原生倍率。
+  holyFloor: 1.25,
+
+  // 沿用信任原有的神祇冷卻與持續時間加成
+  hastePerRank: 0.12,
+  durationBase: 0.25,
+  durationPerRank: 0.25
+});
+
 // Provisional Crusader balance. Distances are world units, times are seconds,
 // ratios are fractions of the named hit. Every value here is expected to be tuned.
 const degrees = value => value * Math.PI / 180;
@@ -20,18 +41,16 @@ export const trustConfig = Object.freeze({
   duration: 20,
   holyDamageBonus: 0.1,
   holyDamagePerLevel: 0.02,
-  // Talent A: Demon Bane (破邪印記 -> 天罰閃擊) - reserved
+  // Talent A: Demon Bane (破邪印記 -> 天罰閃擊)
   baneMaxStacks: 5,
   baneBonusPerStack: 0.04,
+  baneBonusPerRank: 0.01,
+  baneBossPerRank: 0.25,
   baneBossMult: 2,
-  smiteDamage: 1.5,
-  // Talent B: Divine Protection (再生型聖光護盾 + 常駐減傷) - reserved
+  smiteDamage: 2.5, // 天罰閃擊基礎傷害 = (ATK + MATK) × 250%
+  // Talent B: Divine Protection (再生型聖光護盾 + 常駐減傷)
   shieldCapRatio: 0.25,
-  guardReduction: 0.08,
-  // Deity: Sacred Manifestation (神聖顯化) - reserved
-  manifestInterval: 1.5,
-  manifestDamage: 1.0,
-  manifestDamagePerRank: 0.2
+  guardReduction: 0.08
 });
 
 export const grandCrossConfig = Object.freeze({
@@ -62,20 +81,25 @@ export const grandCrossConfig = Object.freeze({
 export const autoGuardConfig = Object.freeze({
   cooldown: 28,
   duration: 18,
-  blockChance: 0.25,
-  blockChancePerLevel: 0.02,
-  blockReduction: 0.5,
-  // Talent A: Reflect Shield (反射盾) - reserved
-  reflectRatio: 1.2,
-  reflectConeRange: 165,
-  reflectConeHalfAngle: degrees(50),
-  // Talent B: Shield of Light (光之盾 - 需神祐之光才有物傷加成) - reserved
-  lightHealRatio: 0.03,
+  blockChance: 0.20,
+  blockStep: 0.02,         // 白卡，其他稀有度沿用引擎倍率
+  blockCap: 0.60,
+  blockReduction: 0.50,    // 成功格擋當下的減傷，獨立於常駐減傷
+  reflectRatio: 1.50,      // ATK 倍率
+  reflectPerVit: 0.01,     // 每點 VIT +1 個百分點
+  reflectConeHalfAngle: degrees(22.5),
+  lightReduction: 0.20,
+  lightReductionStep: 0.04, // 霸體卡片未註冊時的後備值
+  lightReductionPerVit: 0.001,
+  lightReductionCap: 0.60,
+  lightHealRatio: 0.01,
+  lightHealStep: 0.005,
+  lightHealPerVit: 0.0001,
   lightPhysBonusPerStack: 0.05,
   lightMaxStacks: 5,
-  // Deity: Divine Grace (神祐之光) - reserved
   graceDuration: 5,
-  graceBlockBonus: 0.15
+  graceBlockBonus: 0.15,
+  graceMultiplier: 1.5     // 反傷、光之盾減傷與回血，減傷最後套用上限
 });
 
 export const shieldChargeConfig = Object.freeze({
@@ -126,7 +150,7 @@ export const spearQuickenConfig = Object.freeze({
   flurryFinisherTargets: 4,
   flurryFinisherDmgMult: 1.4,
   flurryFinisherKnock: 180,
-  flurryHitGap: 0.16,
+  flurryHitGap: 0.50, // 首段立即出手，僅在末段趕不上下次普攻時縮短間隔（秒）
   // Talent B: Peco Guard (大嘴鳥守護：減傷＋定時/受擊振翅推開)
   pecoDamageReduction: 0.2,
   pecoWingRadius: 135,

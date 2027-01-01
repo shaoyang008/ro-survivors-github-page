@@ -6,7 +6,8 @@ import {
   installTrustElementHook,
   trustDamageMult,
   trustHurt,
-  trustOnHit
+  trustOnHit,
+  trustTick
 } from "./skills/trust.js";
 import { registerGrandCross } from "./skills/grand_cross.js";
 import {
@@ -18,6 +19,7 @@ import { registerShieldCharge } from "./skills/shield_charge.js";
 import { installCrusaderFx } from "./vfx-hooks.js";
 import {
   registerSpearQuicken,
+  installFlurryBasic,
   spearBasicLineCast,
   spearQuickenAttackSpeed,
   spearQuickenCast,
@@ -35,8 +37,10 @@ export function installCrusaderHooks(native) {
   hooks.start.push(game => {
     resetCrusaderState(game);
     installTrustElementHook(game);
+    installFlurryBasic(game, native);
   });
-  hooks.tick.push(spearQuickenTick);
+  hooks.tick.push(game => spearQuickenTick(game, native));
+  hooks.tick.push(game => trustTick(game, native));
   hooks.cast.push(spearBasicLineCast);
   hooks.cast.push(spearQuickenCast);
   hooks.hurt.push(autoGuardHurt);
@@ -45,7 +49,7 @@ export function installCrusaderHooks(native) {
   hooks.damageMult.push(trustDamageMult);
   hooks.damageMult.push(autoGuardDamageMult);
   hooks.hit.push((game, enemy, dmg, hit) => {
-    trustOnHit(game, enemy, dmg, hit);
+    trustOnHit(game, enemy, dmg, hit, native);
     holyCrossBrandHit(game, enemy, dmg, hit);
   });
   registerBasicAttackSpeedBonus(spearQuickenAttackSpeed);
