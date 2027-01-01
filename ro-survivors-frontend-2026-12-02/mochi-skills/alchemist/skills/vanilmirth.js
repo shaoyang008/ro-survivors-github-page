@@ -1,3 +1,4 @@
+import {magicCircle,bombFlight,bombPulse} from "../vanilmirth-fx.js";
 const elements = ["fire", "water", "wind"];
 const pulseCount = weapon => 1 + Math.floor((Math.max(weapon.rank ?? 1, weapon.level ?? 1) - 1) / 4);
 
@@ -38,10 +39,13 @@ export const vanilmirth = {
       const elementOverride=elements[Math.floor(engine.combatRandom(game)*elements.length)];
       const colors={fire:0xf18b57,water:0x83c9ff,wind:0xe9da61};
       pet.attack(target);
-      engine.groundRing(game,{x,y},radius,colors[elementOverride]);
+      const point={x,y};
+      if(!magicCircle(game,engine,point,radius,.45+(hits-1)*interval+.16,active,elementOverride))
+        engine.groundRing(game,point,radius,colors[elementOverride]);
+      bombFlight(game,engine,pet,point,elementOverride,active);
       for(let i=0;i<hits;i++)game.schedule(.45+i*interval,()=>{
         if(!active())return;
-        game.addFx(engine.groundBurst(game,x,y,radius));
+        bombPulse(game,engine,point,radius,elementOverride,active);
         engine.sound.play("ef_magnumbreak",.4,3);
         for(const enemy of game.enemiesInRadius(x,y,radius)) {
           if(enemy.dead||enemy.removed||enemy.hiddenUntil>game.time)continue;
@@ -63,6 +67,8 @@ export const vanilmirth = {
     const hits = pulseCount(weapon);
     for (const target of targets) {
       const elementOverride = elements[Math.floor(engine.combatRandom(game) * elements.length)];
+      magicCircle(game,engine,target,39*(target.def?.scale??1),.45+(hits-1)*.15+.10,
+        ()=>active()&&!target.dead&&!target.removed,elementOverride);
       for (let i = 0; i < hits; i++) {
         const cast = () => {
           if (!active() || target.dead || target.removed) return;

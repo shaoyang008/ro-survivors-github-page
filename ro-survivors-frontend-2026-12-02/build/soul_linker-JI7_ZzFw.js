@@ -1,4 +1,5 @@
 import { translations as mochiLegacyTranslationsV2, localizationFixesV2 as mochiI18nFixesV2 } from "../mochi-skills/translations.js";
+import { JUPITEL_ORB_VISUAL_MULTIPLIER, showFirePillarArmed } from "../mochi-skills/mage/wizard-visuals.js";
 import { swordsmanText as __swordsmanText, swordsmanSkillNameKey as __swordsmanSkillNameKey } from "../mochi-skills/swordsman/talent-i18n.js";
 import { registerCrusader as __mochiRegisterCrusader, createTalentTree as __mochiCrusaderTree, crusaderText as __mochiCrusaderText } from "../mochi-skills/crusader/index.js";
 import { captureQuickenSwing as __mochiCaptureQuickenSwing } from "../mochi-skills/knight/skills/two_hand_quicken.js";
@@ -7205,7 +7206,7 @@ function mochiMageThunderOrb(){
       if(fallback){fallback.destroy({children:true});fallback=null;}
       // Imported artwork is centered at (320,240), native origin is (320,320).
       // Offset just the child artwork; FP collision and projectile transforms stay native.
-      const scale=.25;
+      const scale=.25*JUPITEL_ORB_VISUAL_MULTIPLIER;
       fx=new i1(data,0,80*scale,scale);
       root.addChild(fx.view);
     }
@@ -7243,7 +7244,7 @@ function mochiMageThunderOrbFallback(){
     g.blendMode="add";g.visible=f===0;bank.addChild(g);variants.push(g);
   }
   const visual=new fe();
-  visual.scale.set(.55);
+  visual.scale.set(.55*JUPITEL_ORB_VISUAL_MULTIPLIER);
   visual.alpha=.75;
   visual.addChild(core,ring,bank);
   root.addChild(visual);
@@ -7452,17 +7453,13 @@ class MochiMageFirePillar extends Cn{
       const trap={x,y,active:true,expires},registry=game.mochiMagePillars??(game.mochiMagePillars=new Set());registry.add(trap);
       const stop=()=>{active=false;trap.active=false;registry.delete(trap)};
       const rank=mochiMageRank(game,this.id);
-      const g=new Qe();const fx=mochiMageVisual(game,g,x,y,life*1000,progress=>{
-        g.clear();if(!active)return;
-        g.circle(0,0,trigger).fill({color:0x8d3719,alpha:.16}).stroke({color:0xf5752d,width:2,alpha:.65});
-        g.circle(0,0,trigger*.25).fill({color:0xffbf62,alpha:.35+.3*Math.sin(progress*40)**2});
-      },false);
+      const fx=showFirePillarArmed(game,{Texture:Ra,Sprite:Pt,Container:fe},{x,y},trigger,expires,()=>active);
       function poll(){
         if(!active||game.time>=expires){stop();return}
         if(!game.enemiesInRadius(x,y,trigger).some(e=>!e.dead&&!e.removed&&!(e.hiddenUntil>game.time))){
           game.schedule(t.pillarCheck,poll);return;
         }
-        stop();if(fx)fx.t=fx.duration;
+        stop();fx?.finish();
         if(rank)mochiMageLinks(game,trap,rank,damage,hit,r);
         mochiMageFireBurst(game,x,y,r);he.play("ef_firehit",.4,2);
         for(let j=0;j<t.pillarHits;j++)game.schedule(j*t.pillarHitGap,()=>{

@@ -13,7 +13,7 @@ function fixture(id) {
     constructor(id,cd,fire,cards){Object.assign(this,{id,cards,rank:1,level:1,up:{targets:0},baseCd:cd,fire,timer:0});}
     aspects(){return this.cards;}
     upgradeAspects(){return this.aspects().filter(x=>({multi:["dmg","cd","count"],aoe:["dmg","cd","count","area"]}[this.type]??this.cards).includes(x));}
-    mod(){return {count:this.count ?? 2,duration:.5,area:this.area??0};}
+    mod(){return {count:this.count ?? 2,duration:.5,area:this.area??0,cd:this.haste??0};}
     eff(){return 8;}
     aim(){return {kind:"self",r:0};}
     claimHold(){return 0;}
@@ -94,8 +94,8 @@ test("Vanilmirth bolts fall vertically on distinct targets, rank grows pulse cou
 test("Amistr respects an occupied lure and only clears its own lure",()=>{
   const {game,weapon,hits,visuals,sounds,drain}=fixture("homun_amistr");const vendor={};game.lure=vendor;
   assert.equal(weapon.act(game),false);assert.equal(game.lure,vendor);game.lure=null;
-  weapon.act(game);assert.equal(game.lure.r,241.5);assert.equal(game.lure.only.size,2);assert.deepEqual(visuals[0],{r:241.5,ms:5250});assert.equal(hits.length,0);game.lure=vendor;drain();
-  assert.equal(game.lure,vendor);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n>115));assert.deepEqual(sounds,["ef_beginspell","ef_magnumbreak"]);
+  weapon.act(game);assert.equal(game.lure.r,241.5);assert.equal(game.lure.only.size,2);assert.deepEqual(visuals.find(v=>v?.ms===5250),{r:241.5,ms:5250});assert.equal(hits.length,0);game.lure=vendor;drain();
+  assert.equal(game.lure,vendor);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n>115));assert.deepEqual(sounds,["swordman_provoke","ef_magnumbreak"]);
 });
 test("Amistr normal expiry clears the lure, and retirement cancels pending damage",()=>{
   const {game,weapon,hits,drain}=fixture("homun_amistr");
@@ -254,11 +254,22 @@ test("evolved first-set sheets are registered and packed with valid frame bounds
   const manifest=JSON.parse(await read("manifest.json")),index=JSON.parse(await read("startup-packs.json"));
   const hash=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
   assert.equal(index.manifestHash,hash(JSON.stringify(manifest)));
-  const packed=index.startup.packs.at(-1),body=await read(packed.file);
-  assert.equal(hash(body),packed.sha256);const entries=JSON.parse(zlib.gunzipSync(body));
-  for(const form of ["filir","vanilmirth","amistr","lif"]){
+  // Pack ordering is not stable after upstream rebuilds. Verify the actual
+  // containing pack, retaining only the four relevant entries in memory.
+  const forms=["filir","vanilmirth","amistr","lif"];
+  const wanted=new Set(forms.map(form=>manifest.sprites["homun_"+form+"_h"]));
+  const entries=new Map();
+  for(const packed of index.startup.packs){
+    const body=await read(packed.file);
+    assert.equal(hash(body),packed.sha256);
+    const contents=JSON.parse(zlib.gunzipSync(body));
+    for(const rel of wanted)if(contents[rel])entries.set(rel,contents[rel].json);
+    if(entries.size===wanted.size)break;
+  }
+  assert.equal(entries.size,wanted.size);
+  for(const form of forms){
     const rel=manifest.sprites["homun_"+form+"_h"],data=JSON.parse(await read(rel));
-    assert.deepEqual(entries[rel].json,data);
+    assert.deepEqual(entries.get(rel),data);
     const png=await read("sprites/"+data.image),w=png.readUInt32BE(16),h=png.readUInt32BE(20);
     for(const [x,y,fw,fh] of data.frames)assert.ok(x>=0&&y>=0&&x+fw<=w&&y+fh<=h);
     for(const action of Object.values(data.actions)){
@@ -367,17 +378,21 @@ test("death mark prioritizes MVP; direct evolved strikes mirror 30% once; bleed 
 });
 test("elemental orbit does not stack four hits on an enemy or apply elemental statuses",()=>{
   const {game,weapon,engine,enemies,hits,visuals,setDeity}=fixture("homun_vanilmirth");
-  class Sprite {anchor={set(){}};scale={set(){}};}
-  engine.Container=class {addChild(){}};engine.Sprite=Sprite;
+  const renderer=filirRenderer();Object.assign(engine,renderer.engine);
   const pet=weapon.ensurePet(game);pet.x=1000;pet.y=1000;game.player.x=20;game.player.y=30;setDeity(1);
   const scans=[];game.enemiesInRadius=(x,y,r)=>{scans.push([x,y,r]);return enemies;};
   tickDeities(game,engine);assert.equal(hits.length,2);assert.ok(hits.every(h=>h.n===22&&h.options.mochiHomunSecondary&&!h.options.burn));
   assert.deepEqual(scans[0].slice(0,2),[20,30]);assert.deepEqual(scans[1].slice(0,2),[110,30]);
+  assert.equal(scans[1][2],40);
   assert.equal(visuals[0].anchor.x,110);game.player.x+=100;assert.equal(visuals[0].anchor.x,210);
 
   game.time=.4;tickDeities(game,engine);assert.equal(hits.length,2);
-  game.time=1.1;tickDeities(game,engine);assert.equal(hits.length,4);
-  game.time=11;tickDeities(game,engine);assert.equal(hits.length,4);
+  game.time=.6;tickDeities(game,engine);assert.equal(hits.length,4);
+  weapon.haste=1;game.time=1.2;tickDeities(game,engine);assert.equal(hits.length,6);
+  game.time=1.49;tickDeities(game,engine);assert.equal(hits.length,6);
+  game.time=1.5;tickDeities(game,engine);assert.equal(hits.length,8);
+  const before=scans.length;game.time=1.51;tickDeities(game,engine);assert.equal(scans.length,before+4);
+  game.time=11;tickDeities(game,engine);assert.equal(hits.length,8);assert.equal(visuals[0].update(16),true);
 });
 test("armor break applies native mark without damage, leaf veil respects source and uses native hiding",()=>{
   const {game,weapon,engine,enemies,hits,setDeity}=fixture("homun_amistr");
@@ -475,4 +490,172 @@ test("Filir atlas is registered with valid grid dimensions",async()=>{
   const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
   const png=await fs.readFile(new URL(manifest.fxTextures.tex_mochi_filir_combat,root));
   assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),1408);
+});
+
+import {magicCircle,bombFlight,bombPulse} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/vanilmirth-fx.js";
+test("P7.2 native target decals follow targets, dispose once; bomb travels a fixed parabola",()=>{
+  const {game,engine,pet}=filirRenderer();
+  const decals=[];game.groundSprite=()=>{const d={disposed:0,dispose(){this.disposed++;}};decals.push(d);return d;};
+  const target={x:200,y:100};let active=true;
+  assert.ok(magicCircle(game,engine,target,97,1,()=>active,"water"));
+  assert.equal(decals[0].size,194);target.x=250;
+  game.time=.2;game.fx[0].update(16);assert.equal(decals[0].x,250);
+  active=false;assert.equal(game.fx[0].update(16),true);game.fx[0].destroy();game.fx[0].destroy();assert.equal(decals[0].disposed,1);
+  const point={x:200,y:100};bombFlight(game,engine,pet,point,"fire",()=>true);
+  const flight=game.fx[1];game.time=.425;flight.update(16);
+  assert.ok(Math.abs(flight.anchor.x-100)<1e-8);assert.ok(Math.abs(flight.anchor.y-50)<1e-8);assert.ok(Math.abs(flight.lift-102)<1e-8);
+  game.time=.651;assert.equal(flight.update(16),true);
+  bombPulse(game,engine,point,97,"wind",()=>true);const burst=game.fx.at(-1);
+  assert.equal(burst.anchor,point);assert.equal(burst.view.children[0].texture.frame.y,1536);
+  game.stageId++;assert.equal(burst.update(16),true);
+});
+test("P7.2 cast circle centers on Vanilmirth; base bolt circles follow distinct targets once",()=>{
+  const f=fixture("homun_vanilmirth"),r=filirRenderer();
+  const original=f.engine.effectTexture;Object.assign(f.engine,r.engine);
+  f.engine.effectTexture=k=>k==="tex_magic_target"||k==="tex_mochi_vanilmirth_combat"?r.engine.effectTexture(k):original(k);
+  const decals=[];f.game.groundSprite=()=>{const d={dispose(){}};decals.push(d);return d;};
+  f.weapon.ensurePet(f.game).x=17;f.weapon.pet.y=28;
+  f.weapon.beginCast(f.game);assert.deepEqual([decals[0].x,decals[0].y],[17,28]);
+  f.weapon.rank=5;f.weapon.endCast(f.game,true);
+  assert.equal(decals.length,3);assert.equal(f.visuals[0].update(16),true);
+  f.enemies[0].x=111;f.visuals[1].update(16);assert.equal(decals[1].x,111);
+  f.drain();assert.equal(f.hits.length,4);
+});
+test("Vanilmirth atlas is registered with valid 80-frame grid",async()=>{
+  const fs=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
+  const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
+  const png=await fs.readFile(new URL(manifest.fxTextures.tex_mochi_vanilmirth_combat,root));
+  assert.equal(png.readUInt32BE(16),512);assert.equal(png.readUInt32BE(20),2560);
+});
+
+import {beginStampede,stampedeDamage} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/mechanics/amistr-stampede.js";
+import {amistrCall,amistrBurst,miniAmistr,amistrDust} from "../ro-survivors-frontend-2026-12-02/mochi-skills/alchemist/amistr-fx.js";
+test("P7.3 Amistr deity starts eight temporary directions after the taunt burst; one hit per enemy per wave",()=>{
+  const f=fixture("homun_amistr"),{game,engine,weapon,enemies,hits}=f;
+  const near={x:10,y:0,addMark(){}},far={x:210,y:0,addMark(){}},diagonal={x:135,y:135,addMark(){}},gap={x:180,y:74,addMark(){}};
+  enemies.splice(0,enemies.length,near,far,diagonal,gap);
+  game.enemiesInRadius=(x,y,r)=>enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  weapon.ensurePet(game);f.setDeity(3);
+  const r=filirRenderer();Object.assign(engine,r.engine);
+  const actors=[],options=[];engine.summonCreature=(g,o)=>{options.push(o);const a={x:o.x,y:o.y,alive:true,attack(){},effect:{view:{children:[{play(){}}]}}};actors.push(a);return a;};
+  weapon.act(game);assert.equal(actors.length,0);f.drain();
+  assert.equal(actors.length,8);assert.ok(options.every(o=>o.controlled&&!o.follow&&o.sheet==="homun_amistr"&&o.life===2&&o.scale===1.2));
+  assert.equal(hits.length,4);assert.equal(hits[0].enemy,near);
+  const release=game.time;game.time=release+.1;tickDeities(game,engine);
+  assert.equal(hits.length,5);assert.equal(hits[4].enemy,near);assert.equal(hits[4].n,stampedeDamage(3));
+  assert.ok(Math.abs(actors[0].x-12.88)<.1);
+  game.time=release+1.51;tickDeities(game,engine);
+  assert.deepEqual(hits.slice(4).map(h=>h.enemy),[near,far,diagonal]);
+  assert.ok(hits.slice(4).every(h=>h.options.knock===50&&h.options.mochiHomunSecondary));
+  assert.ok(actors.every(a=>!a.alive));assert.equal(game.weapons.length,1);
+  tickDeities(game,engine);assert.equal(hits.length,7);
+});
+test("P7.3 stampede area scales distance and width; stage change cancels pending hits",()=>{
+  const f=fixture("homun_amistr"),{game,engine,weapon,enemies,hits}=f;
+  weapon.ensurePet(game);f.setDeity(1);game.stageId=12;
+  const e={x:235,y:44};enemies.splice(0,enemies.length,e);
+  game.enemiesInRadius=(x,y,r)=>enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5,1);
+  game.time=1.51;tickDeities(game,engine);assert.equal(hits.length,0);
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5*1.5,1);
+  game.time=3.02;tickDeities(game,engine);assert.equal(hits.length,1);
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5*1.5,1);
+  game.stageId=13;game.time=4.6;tickDeities(game,engine);assert.equal(hits.length,1);
+});
+test("P7.3 native Amistr decal uses actual lure extent, cleans up when lure ends",()=>{
+  const {game,engine}=filirRenderer(),point={x:12,y:20};let active=true;
+  const decals=[];game.groundSprite=()=>{const d={dispose(){this.disposed=(this.disposed??0)+1;}};decals.push(d);return d;};
+  engine.spriteEffect=()=>{throw Error("no flash during taunt");};engine.groundRing=()=>{throw Error("no redundant ring");};
+  amistrCall(game,engine,point,241.5,3.5,()=>active);
+  assert.equal(decals[0].size,483);assert.equal(decals[0].x,12);assert.equal(decals[0].alpha,.58);
+  game.time=.9;game.fx[0].update(16);assert.equal(decals[0].alpha,.58);assert.equal(game.fx.length,1);
+  active=false;assert.equal(game.fx[0].update(16),true);game.fx[0].destroy();game.fx[0].destroy();assert.equal(decals[0].disposed,1);
+  amistrBurst(game,engine,point,241.5,()=>true,true);
+  assert.equal(decals[1].tint,0xaac6ff);game.stageId++;
+  assert.equal(game.fx[1].update(16),true);
+});
+test("P7.3 orbit uses fixed earth as fourth ball, without affecting elemental arrows",()=>{
+  const f=fixture("homun_vanilmirth"),{game,engine,weapon,enemies,hits,visuals}=f;
+  Object.assign(engine,filirRenderer().engine);weapon.ensurePet(game);f.setDeity(1);
+  enemies.splice(0,enemies.length,{x:0,y:-90});
+  game.enemiesInRadius=(x,y,r)=>enemies.filter(e=>Math.hypot(e.x-x,e.y-y)<=r);
+  engine.combatRandom=()=>{throw Error("four fixed elements must not roll random");};
+  tickDeities(game,engine);assert.equal(hits.length,1);assert.equal(hits[0].options.elementOverride,"earth");
+  assert.equal(visuals[3].view.children[0].texture.frame.y,1920);
+  assert.ok(!hits[0].options.slow&&!hits[0].options.burn);
+});
+test("P7.3 original Amistr decals are registered and have valid PNG dimensions",async()=>{
+  const fs=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/assets/",import.meta.url);
+  const manifest=JSON.parse(await fs.readFile(new URL("manifest.json",root)));
+  for(const [kind,size] of [["call",256],["shock",256],["broken",128]]){
+    const png=await fs.readFile(new URL(manifest.fxTextures["tex_mochi_amistr_"+kind],root));
+    assert.equal(png.readUInt32BE(16),size);assert.equal(png.readUInt32BE(20),size);
+  }
+});
+
+test("P7.3 mini sheep suppress only their own native eight-sprite additive spawn FX",async()=>{
+  const {game,engine}=filirRenderer();
+  const marker={view:{destroy(){throw Error("unrelated FX must survive");}}};game.fx.push(marker);
+  const tex={};engine.effectTexture=()=>tex;
+  let destroyed=0,emission,actor;
+  engine.summonCreature=(g,o)=>{
+    actor={alive:true,attack(){},effect:{view:{children:[{play(){}}]}}};
+    emission={upright:true,view:{children:Array.from({length:8},()=>({texture:tex,blendMode:"add"})),destroy(){destroyed++;}}};
+    game.fx.push(actor.effect,emission);return actor;
+  };
+  miniAmistr(game,engine,{x:0,y:0},{x:100,y:0},1.5);
+  assert.deepEqual(game.fx,[marker,actor.effect]);assert.equal(destroyed,1);assert.ok(actor.alive);
+  const summon=engine.summonCreature;engine.summonCreature=(g,o)=>{const a=summon(g,o);emission.view.children[0].blendMode="normal";return a;};
+  miniAmistr(game,engine,{x:0,y:0},{x:0,y:100},1.5);
+  assert.equal(destroyed,1);assert.equal(game.fx.at(-1),emission);
+  const {readFile}=await import("node:fs/promises");
+  const source=await readFile(new URL("../ro-survivors-frontend-2026-12-02/build/soul_linker-JI7_ZzFw.js",import.meta.url),"utf8");
+  const start=source.indexOf("function i5("),end=source.indexOf("const SC=",start);
+  assert.ok(source.slice(start,end).includes('t.addFx(es(e.x,e.y,Xa("tex_pok3"),8,14221264,600,64,.4)),s}'));
+});
+
+test("P7.3 mini sheep dust is small and starts only after lanes separate",()=>{
+  const f=fixture("homun_amistr"),{game,engine,weapon}=f;
+  weapon.ensurePet(game);f.setDeity(1);
+  const dust=[];engine.spriteEffect=(id,x,y,size)=>{if(id==="str_dust")dust.push({x,y,size});return null;};
+  beginStampede(game,engine,weapon,{x:0,y:0},241.5,1);
+  game.time=.3;tickDeities(game,engine);assert.equal(dust.length,0);
+  game.time=.45;tickDeities(game,engine);assert.equal(dust.length,8);
+  assert.ok(dust.every(d=>d.size===.27&&Math.hypot(d.x,d.y)>50));
+  assert.equal(new Set(dust.map(d=>d.x.toFixed(2)+","+d.y.toFixed(2))).size,8);
+  game.time=.46;tickDeities(game,engine);assert.equal(dust.length,8);
+});
+
+test("P7.3 Amistr dust keeps only small clouds, never the additive blast layers",async()=>{
+  const {game,engine,visuals}=fixture("homun_amistr");
+  const sprites=Array.from({length:46},()=>({blendMode:"add"}));
+  let chosen;
+  engine.spriteEffect=(id,x,y,size)=>{
+    assert.equal(id,"str_dust");assert.equal(size,.38);
+    return {sprites,view:{alpha:1},only(layers){chosen=layers;for(let i=0;i<sprites.length;i++)if(!layers.includes(i))sprites[i]=null;},
+      update(){for(const s of sprites)if(s)s.blendMode="add";return false;}};
+  };
+  amistrDust(game,engine,{x:0,y:0});
+  assert.deepEqual(chosen,[8,10,12]);assert.equal(visuals.length,1);
+  const fx=visuals[0];
+  assert.equal(sprites[43],null); // t5: the bright dome
+  assert.equal(sprites[42],null);assert.equal(sprites[38],null);
+  assert.equal(fx.update(200),false);
+  assert.ok(sprites.filter(Boolean).every(s=>s.blendMode==="normal"&&s.tint===0xc4ad91));
+  assert.equal(fx.update(240),true);assert.equal(fx.view.alpha,0);
+  let disposed=false;
+  engine.spriteEffect=()=>({view:{destroy(){disposed=true;}}});
+  amistrDust(game,engine,{x:0,y:0});
+  assert.equal(disposed,true);assert.equal(visuals.length,1);
+  // Verify the selected layers against the actual native STR asset.
+  const {readFile}=await import("node:fs/promises");
+  const root=new URL("../ro-survivors-frontend-2026-12-02/",import.meta.url);
+  const data=JSON.parse(await readFile(new URL("assets/str/str_dust/str.json",root)));
+  assert.ok(chosen.every(i=>data.layers[i].tex.length===1&&data.layers[i].tex[0]==="t0.png"));
+  assert.deepEqual(data.layers[43].tex,["t5.png"]);
+  const native=await readFile(new URL("build/soul_linker-JI7_ZzFw.js",root),"utf8");
+  assert.ok(native.includes("only(e){return this.onlyLayers=e,this.sprites=this.sprites.map"));
+  assert.ok(native.includes("this.onlyLayers&&!this.onlyLayers.includes(a)"));
 });

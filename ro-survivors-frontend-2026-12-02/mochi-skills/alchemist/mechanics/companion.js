@@ -1,3 +1,4 @@
+import {magicCircle} from "../vanilmirth-fx.js";
 import {companionOffset,resonate} from "./synergy.js";
 
 export function makeCompanion(engine, spec) {
@@ -77,7 +78,8 @@ export function makeCompanion(engine, spec) {
       const pet=this.pet;
       pet.holdUntil=Math.max(pet.holdUntil??0,game.time+total);
       engine.sound.play("ef_beginspell",.3,2);
-      engine.persistentGroundRing(game,pet,46,0x93c9ff,total*1000);
+      if(spec.id!=="homun_vanilmirth"||!magicCircle(game,engine,pet,46,total,()=>!st.done&&pet.alive&&this.pet===pet))
+        engine.persistentGroundRing(game,pet,46,0x93c9ff,total*1000);
     }
     retire(game) {
       if (!this.pet) return;
